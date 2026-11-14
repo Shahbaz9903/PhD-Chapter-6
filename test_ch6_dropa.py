@@ -165,7 +165,9 @@ def test_c4r(cosim):
     p2 = ch6_c4r.params_for("src7_pv1", 1, st2)
     ok(p2.floor_soc == 40.0 and p2.topup_pct == 90.0 and all(v == 0.0 for v in p2.floor_kwh.values()), "optional candidate")
     for bad in ({"floor_soc": 40.0, "floor_mult": 1.0, "ceiling_pct": 90.0}, {"ceiling_pct": 90.0},
-                {"floor_soc": 99.0, "ceiling_pct": 90.0}, {"floor_mult": 1.0, "topup_pct": 5.0, "ceiling_pct": 90.0}):
+                {"floor_soc": 99.0, "ceiling_pct": 90.0}, {"floor_mult": 1.0, "topup_pct": 5.0, "ceiling_pct": 90.0},
+                {"floor_soc": 46.0, "ceiling_pct": 90.0}, {"floor_soc": 76.0, "topup_pct": 90.0, "ceiling_pct": 80.0},
+                {"floor_soc": 86.0, "topup_pct": 90.0, "ceiling_pct": 95.0}):
         st2["candidates"]["1"] = bad
         try:
             ch6_c4r.params_for("src7_pv1", 1, st2)
@@ -255,8 +257,15 @@ def test_runs():
     s = [r for r in p1 if r["block"] == "seeds" and r["arm"] == "C4" and r["seed"] == 44][0]
     ok(ch6_runs.ch5_args(s, 220)[-4:] == ["--uv-target", "220", "--ev-seed", "44"] and
        ch6_runs.file_tag(s, 220) == "CH6R1_C4_pv1_src7_U1_uv220_evs44", "selected target enters arguments and name")
-    for pert, args in ch6_runs._PERT_ARGS.items():
-        ok(pert in ch6_runs.PERT, "perturbation %s is registered" % pert)
+    ok(ch6_runs._PERT_ARGS == {
+        "ks0.5": ["--k-scale", "0.5"], "ks0.7": ["--k-scale", "0.7"], "ks1.3": ["--k-scale", "1.3"],
+        "ks1.5": ["--k-scale", "1.5"], "kp0.3s1": ["--k-perturb", "0.3", "--k-seed", "1"],
+        "vn0.5": ["--v-noise-sd", "0.5"], "vn1": ["--v-noise-sd", "1"],
+        "age2": ["--v-age-min", "2"], "age5": ["--v-age-min", "5"]}, "perturbation arguments")
+    for r in p1:
+        if r["pert"]:
+            ok(ch6_runs.ch5_args(r, 222)[-len(ch6_runs._PERT_ARGS[r["pert"]]):] == ch6_runs._PERT_ARGS[r["pert"]],
+               "perturbation arguments of " + r["name"])
     ok(set(ch6_runs._PERT_ARGS) == set(ch6_runs.PERT), "every perturbation has arguments")
     for t4 in ch6_runs.TARGETS:
         for t4r in ch6_runs.TARGETS:
@@ -355,8 +364,13 @@ def test_driver_wiring():
         seen["tag"] = run_ch5.run_tag("CH5-R18", "C4", 1, "7", 2, False)
         cosim = run_ch5.load_module("g2b_engine", ch5_guard.input_path("g2b_engine.py", fake_manifest()))
         seen["step"] = cosim.BESSController.tou_step
-        with open(os.path.join(cosim.OUTPUT_DIR, seen["tag"] + "_meta.json"), "w") as f:
+        mp = os.path.join(cosim.OUTPUT_DIR, seen["tag"] + "_meta.json")
+        if os.path.exists(mp) and "--overwrite" not in sys.argv:
+            return 2                                      # as the Chapter 5 driver: results already exist
+        import datetime
+        with open(mp, "w") as f:
             json.dump({"run": seen["tag"], "status": "complete", "release": "CH5-R18",
+                       "started": datetime.datetime.now().isoformat(timespec="seconds"),
                        "twin_check": {"fmu_dead": {"a": False}, "frozen_from": None}}, f)
         open(os.path.join(cosim.OUTPUT_DIR, seen["tag"] + "_results.csv"), "w").write("minute\n")
         return 0
@@ -395,6 +409,23 @@ def test_driver_wiring():
         ok(meta["ch6"]["c4r"]["setting"] == 4 and meta["ch6"]["c4r"]["ceiling_pct"] == 90.0 and
            abs(meta["ch6"]["c4r"]["floor_kwh"]["BESS_SBRC"] - 1.25 * f0) < 1e-9, "C4R record in the metadata")
         ok("--overwrite" in (run(name, ["--overwrite"]), seen["argv"])[1], "--overwrite is passed on")
+        # an older run's metadata is never stamped by a refused call
+        old = "CH6R1_C4_pv1_src7_D_uv222_gate8_passthrough_age5"
+        json.dump({"run": old, "status": "complete", "started": "2020-01-01T00:00:00"},
+                  open(os.path.join(out, old + "_meta.json"), "w"))
+        ok(run(old) == 2 and "ch6" not in json.load(open(os.path.join(out, old + "_meta.json"))),
+           "a refused call leaves existing metadata alone")
+        import ch6_campaign as _cc
+        open(os.path.join(out, old + "_results.csv"), "w").write("minute\n")
+        ok(_cc.state(ch6_runs.by_name()[old], out, {})[0] == "no Chapter 6 record in the metadata",
+           "a run without the Chapter 6 record is not complete")
+        os.remove(os.path.join(out, old + "_results.csv"))
+        os.remove(os.path.join(out, old + "_meta.json"))
+        ok(run("CH6R1_C4R_pv1_src7_SMOKE_uv222_smoke") == 2 and not seen, "the smoke window is not a drop A window")
+        real_sha = run_ch6.CH5_MANIFEST_SHA256
+        run_ch6.CH5_MANIFEST_SHA256 = "0" * 64
+        ok(run("CH6R1_C4_pv1_src7_D_uv222_gate7a_carryover") == 2 and not seen, "another Chapter 5 manifest is refused")
+        run_ch6.CH5_MANIFEST_SHA256 = real_sha
         # selections
         ok(run("CH6R1_C4R_pv1_src7_D_uv220") == 2 and not seen, "C4R on D needs the kept setting")
         ok(run("CH6R1_C4_pv1_src7_U1_uvsel_evs43") == 2 and not seen, "a selected target needs the selection")
@@ -423,6 +454,60 @@ def test_driver_wiring():
         ok(ch6_campaign.state(by["CH6R1_C4_pv1_src7_U5_uv222"], out, sel)[0] == "missing", "state missing")
         ok(ch6_campaign.state(by["CH6R1_C4_pv1_src7_U1_uvsel_evs44"], out, {})[0] == "needs selection", "state needs selection")
         ok(ch6_campaign.twin_ok(out, "CH6R1_C4R_pv1_src7_W_uv222_setting4"), "twin ok")
+        mp4 = os.path.join(out, "CH6R1_C4R_pv1_src7_W_uv222_setting4_meta.json")
+        m4 = json.load(open(mp4)); keep4 = json.dumps(m4)
+        m4["ch6"]["c4r"]["setting"] = 1; json.dump(m4, open(mp4, "w"))
+        ok(ch6_campaign.state(by["CH6R1_C4R_pv1_src7_W_uv222_setting4"], out, sel)[0].startswith("C4R schedule record"),
+           "a C4R run made with another setting is not complete")
+        m4["ch6"]["c4r"] = None; json.dump(m4, open(mp4, "w"))
+        ok(ch6_campaign.state(by["CH6R1_C4R_pv1_src7_W_uv222_setting4"], out, sel)[0].startswith("C4R schedule record"),
+           "a C4R run without its schedule record is not complete")
+        open(mp4, "w").write(keep4)
+        # the runner: stage c4r_W has setting 4 complete; the stand-in makes the others
+        import subprocess
+        real_call, calls, mode = subprocess.call, [], ["ok"]
+
+        def fake_call(cmd, cwd=None, stdout=None, stderr=None):
+            nm = cmd[cmd.index("--run") + 1]
+            calls.append(nm)
+            if mode[0] == "rc":
+                return 3
+            twin = {"fmu_dead": {"a": mode[0] == "twin"}, "frozen_from": None}
+            json.dump({"run": nm, "status": "complete", "twin_check": twin,
+                       "ch6": {"matrix_name": nm, "c4r": {"setting": int(nm[-1])}}},
+                      open(os.path.join(out, nm + "_meta.json"), "w"))
+            if mode[0] != "nofile":
+                open(os.path.join(out, nm + "_results.csv"), "w").write("minute\n")
+            return 0
+        subprocess.call = fake_call
+        try:
+            W = ["CH6R1_C4R_pv1_src7_W_uv222_setting%d" % k for k in (1, 2, 3, 4)]
+            mode[0] = "rc"
+            ok(ch6_campaign.cmd_run(out, "c4r_W", None) == 1 and calls == W[:1], "a non-zero exit stops the campaign")
+            mode[0] = "twin"
+            ok(ch6_campaign.cmd_run(out, "c4r_W", None) == 1 and calls == W[:1] * 2, "a failed twin stops the campaign")
+            def wipe(nm):
+                for f_ in os.listdir(out):
+                    if f_.startswith(nm) and "_console" not in f_:
+                        os.remove(os.path.join(out, f_))
+            ok(ch6_campaign.state(by[W[0]], out, sel)[0] == "building twin check failed or absent", "a dead twin is not complete")
+            calls.clear(); mode[0] = "nofile"
+            wipe(W[0])
+            ok(ch6_campaign.cmd_run(out, "c4r_W", None) == 1 and calls == W[:1], "a missing results file stops the campaign")
+            calls.clear(); mode[0] = "ok"
+            ok(ch6_campaign.cmd_run(out, "c4r_W", None) == 1 and calls == [], "a run in a bad state is not made again or skipped")
+            wipe(W[0])
+            ok(ch6_campaign.cmd_run(out, "c4r_W", 1) == 0 and calls == W[:1], "--max limits the runs made")
+            ok(ch6_campaign.cmd_run(out, "c4r_W", None) == 0 and calls == W[:3], "complete runs are skipped, missing ones made")
+            ok(len([f_ for f_ in os.listdir(out) if f_.startswith(W[0] + "_console")]) >= 3, "console logs of earlier attempts are kept")
+            open(ch6_campaign.STOP_FILE, "w").close()
+            try:
+                calls.clear()
+                ok(ch6_campaign.cmd_run(out, "c4r_D", None) == 0 and calls == [], "STOP_CH6 stops before the next run")
+            finally:
+                os.remove(ch6_campaign.STOP_FILE)
+        finally:
+            subprocess.call = real_call
         json.dump({"run": "x", "status": "INVALID: building twin failed", "twin_check": {"fmu_dead": {"a": True},
                   "frozen_from": 5}}, open(os.path.join(out, "CH6R1_C4_pv1_src7_U2_uv222_meta.json"), "w"))
         ok(ch6_campaign.state(by["CH6R1_C4_pv1_src7_U2_uv222"], out, sel)[0].startswith("INVALID") and
@@ -526,7 +611,32 @@ def test_select_and_gates():
         ok("row counts differ" in ch6_gates.compare_csv(a, b)[1][0], "row counts")
         df.drop(columns=["x"]).to_csv(b, index=False)
         ok("columns differ" in ch6_gates.compare_csv(a, b)[1][0], "column sets")
+        d4 = df.copy(); d4.loc[1, "x"] = 0.2; d4.to_csv(b, index=False)
+        ok(len(ch6_gates.compare_csv(a, b)[1]) == 1, "a number against a missing value differs")
         ok(ch6_gates.gate_pair(tmp, "7a") == 2, "gate 7a is not scored before its run exists")
+        new, oldn = ch6_gates.PAIRS["7a"][0], "CH5R17_C4_pv1_src7_w2"
+        args = ch6_runs.ch5_args(ch6_runs.by_name()[new], 222)
+
+        def put(res_new, log_new, meta):
+            for nm, r_, l_ in ((new, res_new, log_new), (oldn, df, df)):
+                r_.to_csv(os.path.join(tmp, nm + "_results.csv"), index=False)
+                l_.to_csv(os.path.join(tmp, nm + "_ch5log.csv"), index=False)
+            json.dump(meta, open(os.path.join(tmp, new + "_meta.json"), "w"))
+        good = {"status": "complete", "ch6": {"ch5_args": args}}
+        put(df, df, good)
+        ok(ch6_gates.gate_pair(tmp, "7a") == 0, "gate 7a passes on equal files")
+        put(df, d2, good)
+        ok(ch6_gates.gate_pair(tmp, "7a") == 1, "gate 7a fails on a differing side log")
+        put(d2, df, good)
+        ok(ch6_gates.gate_pair(tmp, "7a") == 1, "gate 7a fails on differing results")
+        put(df, df, {"status": "INVALID", "ch6": {"ch5_args": args}})
+        ok(ch6_gates.gate_pair(tmp, "7a") == 1, "gate 7a fails on an incomplete run")
+        put(df, df, {"status": "complete", "ch6": {"ch5_args": args + ["--uv-target", "220"]}})
+        ok(ch6_gates.gate_pair(tmp, "7a") == 1, "gate 7a fails on other arguments")
+        put(df.iloc[:0], df.iloc[:0], good)
+        df.iloc[:0].to_csv(os.path.join(tmp, oldn + "_results.csv"), index=False)
+        df.iloc[:0].to_csv(os.path.join(tmp, oldn + "_ch5log.csv"), index=False)
+        ok(ch6_gates.gate_pair(tmp, "7a") == 1, "gate 7a fails when nothing is compared")
     finally:
         ch6_guard.verify = saved
         shutil.rmtree(tmp)

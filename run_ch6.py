@@ -131,14 +131,17 @@ def check(man):
             if set(ch6_c4r.params_for(cell, k, st).floor_kwh) != names:
                 print("[ch6] ABORT: C4R floors of %s do not name the engine's batteries" % cell)
                 return 2
-    out_dir = cosim.OUTPUT_DIR
+    out_dir = os.path.join(INPUT_ROOT, "OpenDSS_CSV_Exports", "results")
+    if os.path.normcase(os.path.abspath(cosim.OUTPUT_DIR)) != os.path.normcase(os.path.abspath(out_dir)):
+        print("[ch6] ABORT: the engine writes to %s, not %s" % (cosim.OUTPUT_DIR, out_dir))
+        return 2
     print("[ch6] results folder: %s" % out_dir)
     miss = 0
-    for label, names in sorted(ch6_runs.reused_names().items()):
-        have = [n_ for n_ in names if os.path.isfile(os.path.join(out_dir, n_ + "_results.csv"))
+    for label, cands in sorted(ch6_runs.reused_names().items()):
+        have = [n_ for n_ in cands if os.path.isfile(os.path.join(out_dir, n_ + "_results.csv"))
                 and os.path.isfile(os.path.join(out_dir, n_ + "_meta.json"))]
         miss += not have
-        print("   reused %-22s %s" % (label, have[0] if have else "NOT FOUND (%s)" % " or ".join(names)))
+        print("   reused %-22s %s" % (label, have[0] if have else "NOT FOUND (%s)" % " or ".join(cands)))
     print("[ch6] check complete: %d of %d reused Chapter 5 runs found; phase 1 has %d runs to make"
           % (len(ch6_runs.reused_names()) - miss, len(ch6_runs.reused_names()), len(ch6_runs.phase1())))
     return 0 if miss == 0 else 1
@@ -162,6 +165,9 @@ def main():
     r = runs[a.run]
     if r["arm"] not in ch6_runs.DROP_A_ARMS:
         print("[ch6] ABORT: arm %s needs the planner release (drop B)" % r["arm"])
+        return 2
+    if r["window"] not in _LABEL:
+        print("[ch6] ABORT: window %s is not a drop A window" % r["window"])
         return 2
     ch5_guard, run_ch5 = load_ch5()
     eng = ch5_guard.input_path("g2b_engine.py", ch5_guard.load_manifest())
@@ -195,20 +201,23 @@ def main():
           % (man["version"], r["arm"], target, r["window"], ALL[r["window"]]["start_min"],
              ALL[r["window"]]["end_min"] - 1, tag))
     sys.argv = [os.path.join(R18, "run_ch5.py")] + argv
+    import datetime
+    t_before = datetime.datetime.now().isoformat(timespec="seconds")
     rc = run_ch5.main()
     cosim = sys.modules.get("g2b_engine")
-    if cosim is None:
+    if cosim is None or rc not in (0, 1):          # refused before the simulation: no metadata of this call
         return rc
     if r["arm"] == "C4R":
         c4r_rec = getattr(run_ch5.load_module, "record", None)
-        if c4r_rec is None:
+        if c4r_rec is None:                         # the metadata then carries no C4R record: never "complete"
             print("[ch6] ABORT: the C4R schedule was not installed")
-            return 2
+            rc = 2
     mpath = os.path.join(cosim.OUTPUT_DIR, tag + "_meta.json")
     if os.path.isfile(mpath):
         with open(mpath, "r", encoding="utf-8") as f:
             meta = json.load(f)
-        if meta.get("run") == tag and "ch6" not in meta:
+        # only the metadata this call has just written is amended, never an older run's
+        if meta.get("run") == tag and "ch6" not in meta and str(meta.get("started", "")) >= t_before:
             meta["ch6"] = {"version": man["version"], "git_commit": man["git_commit"],
                            "manifest_sha256": ch6_guard.sha256(os.path.join(ROOT, ch6_guard.MANIFEST)),
                            "matrix_name": r["name"], "arm": r["arm"], "block": r["block"],

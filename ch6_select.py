@@ -117,9 +117,10 @@ def main(argv=None, out_dir=None):
     entry["release"] = man["version"]
     sel[arm] = entry
     path = os.path.join(out_dir, run_ch6.SELECTION)
-    with open(path, "w", encoding="utf-8") as f:
+    with open(path + ".tmp", "w", encoding="utf-8") as f:
         json.dump(sel, f, indent=1)
         f.write("\n")
+    os.replace(path + ".tmp", path)                    # the record is complete or unchanged, never half written
     print("[select] %s: %s recorded in %s" % (arm, {k: entry[k] for k in keys}, path))
     return 0
 

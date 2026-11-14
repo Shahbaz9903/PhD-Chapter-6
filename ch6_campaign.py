@@ -35,13 +35,15 @@ def results_dir():
 
 def state(r, out_dir, selection):
     """('complete' | 'missing' | 'needs selection' | other status text, file tag or None)."""
+    setting = None
     try:
         if r["target"] == "sel":
             target = int(selection[r["arm"]]["target"])
         else:
             target = int(r["target"])
-        if r["arm"] == "C4R" and not r["variant"].startswith("setting"):
-            int(selection["C4R"]["setting"])
+        if r["arm"] == "C4R":
+            setting = (int(r["variant"][len("setting"):]) if r["variant"].startswith("setting")
+                       else int(selection["C4R"]["setting"]))
     except Exception:
         return "needs selection", None
     tag = ch6_runs.file_tag(r, target)
@@ -54,8 +56,17 @@ def state(r, out_dir, selection):
     except Exception:
         return "unreadable metadata", tag
     st = str(meta.get("status", "no status"))
-    if st == "complete" and not os.path.isfile(os.path.join(out_dir, tag + "_results.csv")):
-        return "results file missing", tag
+    if st == "complete":
+        c6 = meta.get("ch6") or {}
+        if not os.path.isfile(os.path.join(out_dir, tag + "_results.csv")):
+            return "results file missing", tag
+        if c6.get("matrix_name") != r["name"]:
+            return "no Chapter 6 record in the metadata", tag
+        if r["arm"] == "C4R" and (c6.get("c4r") or {}).get("setting") != setting:
+            return "C4R schedule record missing or of another setting", tag
+        tw = meta.get("twin_check", {})
+        if any(tw.get("fmu_dead", {"x": True}).values()) or tw.get("frozen_from", 0) is not None:
+            return "building twin check failed or absent", tag
     return st, tag
 
 
@@ -98,8 +109,11 @@ def cmd_run(out_dir, stage, max_runs):
         t0 = time.time()
         print("\n[campaign] %s  START %s (%d simulated days)" % (time.strftime("%Y-%m-%d %H:%M"), r["name"],
                                                                ALL[r["window"]]["sim_days"]), flush=True)
-        log = os.path.join(out_dir, tag + "_console.log")
-        with open(log, "w", encoding="utf-8", errors="replace") as fh:
+        log, k = os.path.join(out_dir, tag + "_console.log"), 1
+        while os.path.exists(log):                     # an earlier attempt's log is kept
+            k += 1
+            log = os.path.join(out_dir, tag + "_console_attempt%d.log" % k)
+        with open(log, "x", encoding="utf-8", errors="replace") as fh:
             rc = subprocess.call([sys.executable, os.path.join(ROOT, "run_ch6.py"), "--run", r["name"]],
                                  cwd=ROOT, stdout=fh, stderr=subprocess.STDOUT)
         st, _ = state(r, out_dir, run_ch6.read_selection(out_dir))

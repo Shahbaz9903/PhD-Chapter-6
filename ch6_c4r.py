@@ -142,6 +142,11 @@ def params_for(cell, setting, settings=None):
     for k in ("floor_soc", "topup_pct"):
         if cand.get(k) is not None and not (10.0 <= float(cand[k]) <= 95.0):
             raise ValueError("%s must lie between 10 and 95" % k)
+    fs, tp = cand.get("floor_soc"), cand.get("topup_pct")
+    if fs is not None and float(fs) > float(cand["ceiling_pct"]) - 5.0:
+        raise ValueError("floor_soc must lie at least 5 points under the ceiling")
+    if fs is not None and float(fs) > (50.0 if tp is None else float(tp)) - 5.0:
+        raise ValueError("floor_soc must lie at least 5 points under the top-up level")
     return C4RParams(floor_kwh=floors, ceiling_pct=float(cand["ceiling_pct"]), spread=True,
                      floor_soc=None if cand.get("floor_soc") is None else float(cand["floor_soc"]),
                      topup_pct=None if cand.get("topup_pct") is None else float(cand["topup_pct"]))

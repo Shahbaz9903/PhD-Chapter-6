@@ -105,3 +105,10 @@ equal to the cloud workspace to the printed digits.
 ## 7. Measured here (cloud workspace, not the PC)
 - Campus-size synthetic instance (9 buses, 7 batteries, 12 loads, 3 PV groups, 108 steps; 8,431 variables,
   5,628 rows): 0.55 to 1.02 s per re-plan for the three-stage cascade, bit-identical on repeat. Gate 6 measures the PC.
+- dev3, 15 Nov 2026: independent review of commit 71d9b61 (drop A). No blocking defect. The reviewer read the
+  C4R step against the engine's tou_step line by line, traced run_ch5.main() under the four replacements,
+  recomputed F0 at 7 MVA from the log and ran a 21-day closed-loop schedule simulation (no chatter, no
+  stranded battery). Ten findings (four medium), all fixed in the next commit except one: the Chapter 5
+  driver's real main() is not executed with the new period names in any test here, because it needs the
+  engine and the twins. Gate 7a on the PC is the executable check of that path.
+  Not verified anywhere yet: behaviour on Windows, and `run_ch6.py --check` against the real engine.

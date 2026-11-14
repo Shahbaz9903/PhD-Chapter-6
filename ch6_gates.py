@@ -60,6 +60,15 @@ def gate_pair(out_dir, gate):
         print("gate %s: NOT SCORED, the Chapter 5 run %s is not in %s" % (gate, ch6_runs.reused_names()[key], out_dir))
         return 2
     bad = []
+    mpath = os.path.join(out_dir, new + "_meta.json")
+    if os.path.isfile(mpath):
+        with open(mpath, "r", encoding="utf-8") as f:
+            meta = json.load(f)
+        want = ch6_runs.ch5_args(ch6_runs.by_name()[new], 222)
+        if meta.get("status") != "complete":
+            bad.append("the new run is not complete: %s" % meta.get("status"))
+        if (meta.get("ch6") or {}).get("ch5_args") != want:
+            bad.append("the new run was not made with the arguments %s" % want)
     for suffix in ("_results.csv", "_ch5log.csv"):
         pa, pb = os.path.join(out_dir, new + suffix), os.path.join(out_dir, old + suffix)
         if not os.path.isfile(pa):
@@ -69,6 +78,8 @@ def gate_pair(out_dir, gate):
         print("gate %s: %s against %s: %d cells compared, %d columns differ" % (gate, new + suffix, old + suffix,
                                                                              cells, len(diff)))
         bad += [suffix + " " + d for d in diff]
+        if cells == 0 and not diff:
+            bad.append(suffix + " nothing was compared")
     for d in bad[:30]:
         print("   " + d)
     print("gate %s: %s" % (gate, "PASS" if not bad else "FAIL"))

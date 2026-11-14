@@ -36,7 +36,12 @@ Nothing is edited in place after a tag.
 - ch6_runs.py: final run names, the 17 reused Chapter 5 run names, phase 1 stages and running order.
 - ch6_campaign.py (list, run by stage), ch6_select.py (the selection rules applied to open runs),
   ch6_gates.py (gates 7a, 8 and 9).
-- test_ch6_dropa.py: 221 checks, including exact agreement of the C4R step with the engine's own
+- test_ch6_dropa.py: 254 checks, including exact agreement of the C4R step with the engine's own
   tou_step when its rules are off.
 - Each build now unpacks into its own folder (this one: ch6_R1_dev3), so nothing is overwritten.
 - No campaign run may be made with a development build: phase 1 starts after registration Part 1.
+- After independent review (10 findings, none blocking): a refused call no longer stamps older metadata; a
+  run counts as complete only with its Chapter 6 record, the expected C4R setting and a passed twin check;
+  gates 7a and 8 also check the run's status and arguments and fail when nothing was compared; `--check`
+  confirms the engine's results folder; console logs of earlier attempts are kept; the selection record is
+  written atomically; the smoke window and unsafe optional schedule settings are refused.
