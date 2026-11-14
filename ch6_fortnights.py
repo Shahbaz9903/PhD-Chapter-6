@@ -17,6 +17,9 @@ _DEF = {
     "U4": (date(2023, 6, 19), 14, "evaluation", "Chapter 5 winter test"),
     "U5": (date(2023, 8, 14), 14, "evaluation", "never"),
 }
+# gate windows (never analysed): smoke runs log 1 to 2 January; the switch-on gate stops one day after
+# the planner switches on for U1, at the start of U1
+_GATE = {"SMOKE": (0, 2880, 0), "G7B": (30240, 31680, 30240)}      # start, end, switch-on
 EVALUATION = ("U1", "U2", "U3", "U4", "U5")
 UNSEEN = ("U2", "U3", "U5")
 
@@ -32,4 +35,11 @@ def window(label):
             "replans": (end - max(0, start - 1440)) // 15}
 
 
+def gate_window(label):
+    start, end, on = _GATE[label]
+    return {"label": label, "role": "gate", "start_min": start, "end_min": end, "switch_on_min": on,
+            "sim_days": end // 1440, "replans": (end - on) // 15}
+
+
 ALL = {k: window(k) for k in _DEF}
+ALL.update({k: gate_window(k) for k in _GATE})

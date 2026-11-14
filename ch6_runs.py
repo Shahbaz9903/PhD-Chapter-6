@@ -1,8 +1,10 @@
 """The registered run matrix of CH6-R1 (proposal v2, Section 6 and Section 10).
 
 Each run is a dict: block, phase, arm, src (MVA), pv, window, target (V or 'sel' = the arm's
-selected target, known at registration Part 2), seed, variant, perturbation, new (False = an
-existing Chapter 5 run is reused and is not counted here).
+selected target, known at registration Part 2), seed, variant, perturbation. Chapter 5 runs that
+are reused are listed by reused() and are not part of the matrix.
+Choices recorded in CH6_RECORD.md (C-11): gate and smoke runs use the 222 V target; the 25 MVA runs
+use 222 V (no undervoltage there, so no target is selected); C4E runs at C4's selected target.
 Run NAMES are provisional until the CH5-R18 runner's name grammar has been read; the matrix
 and its counts are what Part 1 registers.
 """
@@ -27,11 +29,11 @@ def matrix():
     # gates and smoke
     R.append(_r("gates", 1, "C4", "D", 222, variant="gate7a_carryover"))
     R.append(_r("gates", 1, "C4", "D", 222, variant="gate8_passthrough", pert="age5"))
-    R.append(_r("gates", 2, "C5", "U1", 222, variant="gate7b_switch_on"))
+    R.append(_r("gates", 2, "C5", "G7B", 222, variant="gate7b_switch_on"))
     R.append(_r("gates", 2, "C5", "D", 222, variant="determinism_repeat"))
-    R.append(_r("gates", 2, "C5", "smoke", 222, variant="smoke"))
-    R.append(_r("gates", 2, "C5", "smoke", 222, src=25, pv=9, variant="smoke"))
-    R.append(_r("gates", 2, "C4R", "smoke", 222, variant="smoke"))
+    R.append(_r("gates", 2, "C5", "SMOKE", 222, variant="smoke"))
+    R.append(_r("gates", 2, "C5", "SMOKE", 222, src=25, pv=9, variant="smoke"))
+    R.append(_r("gates", 2, "C4R", "SMOKE", 222, variant="smoke"))
     # development: four settings on W at 222 V, then the kept setting at four targets on D
     for arm, ph in (("C4R", 1), ("C5", 2)):
         R += [_r("development", ph, arm, "W", 222, variant="setting%d" % i) for i in (1, 2, 3, 4)]
@@ -87,6 +89,24 @@ def name(r):
     if r["pert"]:
         parts.append(r["pert"])
     return "_".join(parts)
+
+
+PLANNER_ARMS = ("C5", "C5NV", "C5_OFO")
+
+
+def replans(r):
+    """Re-plans of one run: planner arms only; the planner-alone variant still plans."""
+    from ch6_fortnights import ALL
+    return ALL[r["window"]]["replans"] if r["arm"] in PLANNER_ARMS else 0
+
+
+def reused():
+    """Chapter 5 C4 runs the analysis reuses (7 MVA, PV x1, seed 42 unless stated). Names follow the
+    Chapter 5 grammar and are confirmed against the PC's results folder before Part 1."""
+    out = [("primary", "D", t) for t in TARGETS] + [("primary", "U1", t) for t in TARGETS] + [("primary", "U4", 222)]
+    out += [("robustness", "D", 222, p) for p in PERT_R17]
+    out += [("source_pv", "D", 222, "src9")]
+    return out
 
 
 EXPECTED = {"gates": 7, "development": 16, "primary": 55, "seeds": 6, "c5nv": 9, "robustness": 26,

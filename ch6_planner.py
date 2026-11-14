@@ -43,6 +43,7 @@ TIERS = ("H1", "H2", "A", "B", "C")
 TOL_ABS = {"H1": 1e-5, "H2": 1e-4, "A": 1e-5, "B": 1e-4}      # cap = optimum + TOL_ABS + TOL_REL * |optimum|
 TOL_REL = 1e-7
 ZERO_TIER = 1e-9                                               # a tier optimum at or below this is capped at exactly zero
+E_TOL_FRAC = 0.01                                              # measured energy may lie this share of capacity outside the limits
 SIMULT_KW = 1e-4                                               # charge and discharge both above this = simultaneous
 INF = np.inf
 
@@ -91,6 +92,8 @@ class Planner:
         self.Kpv = np.asarray(s["Kpv"], float).reshape(B, -1)
         self.G, self.P = self.Kdr.shape[1], self.Kpv.shape[1]
         self.pv_buses = np.asarray(s.get("pv_buses", []), int)
+        if len(self.pv_buses) and (self.pv_buses.min() < 0 or self.pv_buses.max() >= B):
+            raise ValueError("pv_buses must index the monitored buses")
         self.Q = len(self.pv_buses)
         self.voltage_rows = bool(s.get("voltage_rows", True))
         self.envelope = bool(s.get("envelope", False))
@@ -205,7 +208,7 @@ class Planner:
         return self._models[binaries]
 
     # ------------------------------------------------------------------ solve
-    def solve(self, dyn, use_binaries=False, time_limit=20.0):
+    def solve(self, dyn, use_binaries=False, time_budget=60.0, _deadline=None):
         """One re-plan. dyn keys (all arrays over the K steps unless noted):
           e0 (J,) kWh measured; p_prev (J,) kW net discharge in the last minute;
           p_tou (J,K) kW net discharge of the TOU schedule (the no-action reference);
@@ -217,8 +220,12 @@ class Planner:
           price (K,) per kWh; price_exp (default 0); reserve (J,) kWh at the end of the horizon;
           omega (per kWh of reserve shortfall); rho (per kW of power change);
           imp_env, exp_env (K,) kW when the planner was built with envelope=True.
+        time_budget: seconds for the WHOLE re-plan (every stage and a re-solve with binaries share it).
         Returns a dict; ok is False when any stage failed (the interface then falls back)."""
         t_start = time.perf_counter()
+        if not (np.isfinite(time_budget) and time_budget > 0):
+            raise ValueError("time_budget must be positive and finite")
+        deadline = _deadline if _deadline is not None else t_start + float(time_budget)
         d = self._check(dyn)
         M = self._model(bool(use_binaries))
         ix, n, g = M["ix"], M["n"], M["groups"]
@@ -279,8 +286,13 @@ class Planner:
         def run(tier, ub_now):
             i = TIERS.index(tier)
             t0 = time.perf_counter()
+            left = deadline - t0
+            if left <= 0.01:
+                stages.append({"tier": tier, "status": 1, "ok": False, "value": None, "seconds": 0.0,
+                               "binaries": bool(use_binaries)})
+                return None
             res = milp(T[i], constraints=LinearConstraint(M["A"], lo, hi), bounds=Bounds(lb, ub_now),
-                       integrality=integrality, options={"time_limit": float(time_limit), "presolve": True,
+                       integrality=integrality, options={"time_limit": float(left), "presolve": True,
                                                          "mip_rel_gap": 0.0})
             st = {"tier": tier, "status": int(res.status), "ok": bool(res.success and res.x is not None),
                   "value": float(res.fun) if res.success else None, "seconds": time.perf_counter() - t0,
@@ -292,7 +304,7 @@ class Planner:
             xx = None
             for tier in order:
                 res = run(tier, ub_now)
-                if not stages[-1]["ok"]:
+                if res is None or not stages[-1]["ok"]:
                     return None
                 xx = res.x
                 if tier != "C":
@@ -309,7 +321,7 @@ class Planner:
             ub_fast[ix(nm)] = 0.0
         x = cascade(main, ub_fast)
         relaxed = False
-        if x is None and stages[-1]["status"] == 2 and len(stages) == 1:      # infeasible at the first stage
+        if x is None and stages[-1]["status"] in (2, 4) and len(stages) == 1:  # infeasible at the first stage
             relaxed = True
             hi[cap_rows] = INF
             pre = (("H1",) if self.voltage_rows else ()) + (("H2",) if self.envelope else ())
@@ -323,7 +335,7 @@ class Planner:
         pcv, pdv = x[ix("pc")], x[ix("pd")]
         simult = np.argwhere(np.minimum(pcv, pdv) > SIMULT_KW)
         if len(simult) and not use_binaries:
-            again = self.solve(dyn, use_binaries=True, time_limit=time_limit)
+            again = self.solve(dyn, use_binaries=True, time_budget=time_budget, _deadline=deadline)
             again["stages"] = stages + again["stages"]
             again["simultaneous_steps_relaxed"] = int(len(simult))
             again["seconds"] = time.perf_counter() - t_start
@@ -336,7 +348,8 @@ class Planner:
             lever = lever - self.Kpv @ x[ix("cpv")]
         out.update({
             "p": p, "pc": pcv, "pd": pdv, "e": x[ix("e")], "cev": x[ix("cev")], "r": x[ix("r")], "cpv": x[ix("cpv")],
-            "V": d["V0"] + lever, "V_hi": d["V0_hi"] + lever, "imp": x[ix("imp")], "exp": x[ix("exp")],
+            "V": d["V0"] + lever if self.voltage_rows else None,
+            "V_hi": d["V0_hi"] + lever if self.voltage_rows else None, "imp": x[ix("imp")], "exp": x[ix("exp")],
             "sT": x[ix("sT")], "sP": x[ix("sP")], "sig": x[ix("sig")],
             "tiers": {t: float(T[i] @ x) for i, t in enumerate(TIERS)},
             "simultaneous_steps": int(len(simult)), "seconds": time.perf_counter() - t_start,
@@ -370,6 +383,8 @@ class Planner:
                 raise ValueError("m must lie between 0 and %.1f V" % (V_PV - V_LO))
             if (d["V0_hi"] < d["V0"] - 1e-9).any():
                 raise ValueError("V0_hi must not be below V0")
+            if (d["beta_lo"] > d["m"] + 1e-9).any():
+                raise ValueError("beta_lo must not exceed m (the hard row would bind before the target row)")
         else:
             d["V0"] = d["V0_hi"] = np.zeros((B, K)); d["m"] = 0.0
         if self.envelope:
@@ -378,6 +393,11 @@ class Planner:
             d[key] = float(dyn.get(key, 0.0))
             if d[key] < 0 or not np.isfinite(d[key]):
                 raise ValueError("%s must be finite and non-negative" % key)
+        if d["price_exp"] > d["price"].min() + 1e-12:
+            raise ValueError("price_exp above the import price would make tier C unbounded")
+        tol = E_TOL_FRAC * self.emax
+        if (d["e0"] < self.emin - tol).any() or (d["e0"] > self.emax + tol).any():
+            raise ValueError("measured energy is more than %.0f %% of capacity outside the effective limits" % (100 * E_TOL_FRAC))
         if (np.abs(d["p_tou"]) > self.pmax[:, None] + 1e-9).any():
             raise ValueError("p_tou exceeds the battery rating")
         return d

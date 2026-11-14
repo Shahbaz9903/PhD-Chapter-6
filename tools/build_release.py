@@ -26,7 +26,9 @@ def main():
         sys.exit("refused: HEAD is not tagged %s (tags here: %s)" % (version, tags or "none"))
     files = [f for f in git("ls-files").splitlines()
              if not f.startswith("tools/") and f not in (".gitignore", ".gitattributes")]
-    man = {"release": "CH6-R1", "version": version, "git_commit": commit,
+    import scipy
+    man = {"release": "CH6-R1", "version": version, "git_commit": commit, "dev_build": version not in tags,
+           "requires": {"scipy": scipy.__version__},
            "built_utc": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
            "files": {}}
     for f in files:
@@ -37,10 +39,12 @@ def main():
     with zipfile.ZipFile(zpath, "w", zipfile.ZIP_DEFLATED) as z:
         for f in files:
             z.write(os.path.join(ROOT, f), f)
-        z.writestr("ch6_manifest.json", json.dumps(man, indent=1, sort_keys=True))
+        mtxt = json.dumps(man, indent=1, sort_keys=True)
+        z.writestr("ch6_manifest.json", mtxt)
     digest = hashlib.sha256(open(zpath, "rb").read()).hexdigest()
     open(zpath + ".sha256", "w").write(digest + "  " + os.path.basename(zpath) + "\n")
-    print("built %s  files %d  commit %s\nSHA-256 %s" % (zpath, len(files), commit[:12], digest))
+    print("built %s  files %d  commit %s\nzip SHA-256      %s\nmanifest SHA-256 %s" % (
+        zpath, len(files), commit[:12], digest, hashlib.sha256(mtxt.encode("utf-8")).hexdigest()))
 
 
 if __name__ == "__main__":

@@ -24,23 +24,43 @@ def dyn1(K, V0, e0=500.0, m=7.0, ev=200.0, **kw):
     return d
 
 def invariants(pl, st, d, r, tag):
-    """Recompute every row and tier from the returned arrays, independently of the model matrices."""
+    """Recompute every row and tier from the inputs and the returned levers, independently of the model matrices."""
     dt, eta = np.asarray(st["dt"], float), st.get("eta", 0.95)
-    e_prev = np.concatenate([np.asarray(d["e0"], float)[:, None], r["e"][:, :-1]], axis=1)
+    K = len(dt); pmax = np.asarray(st["pmax"], float)
+    e0 = np.asarray(d["e0"], float); ptou = np.asarray(d["p_tou"], float)
+    e_prev = np.concatenate([e0[:, None], r["e"][:, :-1]], axis=1)
     ok(np.abs(r["e"] - e_prev - dt * (eta * r["pc"] - r["pd"] / eta)).max() < 1e-6, tag + ": energy balance")
-    ok((r["pc"] > -1e-9).all() and (r["pd"] > -1e-9).all() and (r["pc"] <= np.asarray(st["pmax"])[:, None] + 1e-7).all()
-       and (r["pd"] <= np.asarray(st["pmax"])[:, None] + 1e-7).all(), tag + ": power limits")
-    ok((r["e"] >= np.minimum(st["emin"], d["e0"])[:, None] - 1e-6).all() and (r["e"] <= np.maximum(st["emax"], d["e0"])[:, None] + 1e-6).all(), tag + ": energy limits")
-    ok((r["cev"] <= 0.8 * np.asarray(d["ev_fc"]) + 1e-7).all() and (r["cev"] > -1e-9).all(), tag + ": EV limit")
-    u = (r["p"] - d["p_tou"]).sum(axis=0) + r["cev"] + r["r"].sum(axis=0) - r["cpv"].sum(axis=0)
-    ok(np.abs(r["imp"] - r["exp"] - (np.asarray(d["pnet"]) - u)).max() < 1e-6, tag + ": feeder-head balance")
-    if pl.voltage_rows:
-        b_lo = np.broadcast_to(np.asarray(d.get("beta_lo", 0.0), float), r["V"].shape)
-        sT = np.maximum(0.0, 216.0 + d["m"] - r["V"])
-        ok(close((dt * sT).sum() + (dt * np.maximum(0.0, r["V_hi"][pl.pv_buses] - 245.5)).sum(), r["tiers"]["A"], 1e-4), tag + ": tier A recomputed")
+    ok(np.abs(r["p"] - (r["pd"] - r["pc"])).max() < 1e-12, tag + ": p = pd - pc")
+    ok((r["pc"] > -1e-9).all() and (r["pd"] > -1e-9).all() and (r["pc"] <= pmax[:, None] + 1e-7).all() and (r["pd"] <= pmax[:, None] + 1e-7).all(), tag + ": power limits")
+    ok((r["e"] >= np.minimum(st["emin"], e0)[:, None] - 1e-6).all() and (r["e"] <= np.maximum(st["emax"], e0)[:, None] + 1e-6).all(), tag + ": energy limits")
+    load = np.broadcast_to(np.asarray(d.get("load_fc", 0.0), float), r["r"].shape)
+    pv = np.broadcast_to(np.asarray(d.get("pv_fc", 0.0), float), r["cpv"].shape)
+    ok((r["cev"] <= 0.8 * np.asarray(d["ev_fc"]) + 1e-7).all() and (r["cev"] > -1e-9).all(), tag + ": EV limit 80 %")
+    ok((r["r"] <= 0.3 * load + 1e-7).all() and (r["r"] > -1e-9).all() and (r["cpv"] <= pv + 1e-7).all() and (r["cpv"] > -1e-9).all(), tag + ": load 30 % and PV limits")
+    u = (r["p"] - ptou).sum(axis=0) + r["cev"] + r["r"].sum(axis=0) - r["cpv"].sum(axis=0)
+    ok(np.abs(r["imp"] - r["exp"] - (np.asarray(d["pnet"]) - u)).max() < 1e-6 and (r["imp"] > -1e-9).all() and (r["exp"] > -1e-9).all(), tag + ": feeder-head balance")
+    if "imp_env" in d:
         if not r["relaxed_hard_rows"]:
-            ok((r["V"] >= 216.0 + b_lo - 1e-6).all() and (r["V_hi"] <= 253.0 + 1e-6).all(), tag + ": hard rows")
+            ok((r["imp"] - r["exp"] <= np.asarray(d["imp_env"]) + 1e-6).all() and (r["exp"] - r["imp"] <= np.asarray(d["exp_env"]) + 1e-6).all(), tag + ": envelope")
+    if pl.voltage_rows:
+        Kb, Kev = np.atleast_2d(np.asarray(st["Kb"], float)), np.asarray(st["Kev"], float).reshape(-1)
+        B = Kb.shape[0]
+        lever = Kb @ (r["p"] - ptou) + Kev[:, None] * r["cev"][None, :] + np.asarray(st["Kdr"], float).reshape(B, -1) @ r["r"] - np.asarray(st["Kpv"], float).reshape(B, -1) @ r["cpv"]
+        V0 = np.broadcast_to(np.asarray(d["V0"], float), (B, K)); V0h = np.broadcast_to(np.asarray(d.get("V0_hi", d["V0"]), float), (B, K))
+        ok(np.abs(r["V"] - (V0 + lever)).max() < 1e-9 and np.abs(r["V_hi"] - (V0h + lever)).max() < 1e-9, tag + ": V recomputed from the sensitivities")
+        b_lo = np.broadcast_to(np.asarray(d.get("beta_lo", 0.0), float), (B, K)); b_hi = np.broadcast_to(np.asarray(d.get("beta_hi", 0.0), float), (B, K))
+        a_phys = (dt * np.maximum(0.0, 216.0 + d["m"] - (V0 + lever))).sum() + (dt * np.maximum(0.0, (V0h + lever)[pl.pv_buses] - 245.5)).sum()
+        ok(close(a_phys, r["tiers"]["A"], 1e-4), tag + ": tier A recomputed")
+        h_phys = (dt * (np.maximum(0.0, 216.0 + b_lo - (V0 + lever)) + np.maximum(0.0, (V0h + lever) - (253.0 - b_hi)))).sum()
+        ok(close(h_phys, r["tiers"]["H1"], 1e-4), tag + ": tier H1 recomputed")
+        if not r["relaxed_hard_rows"]:
+            ok(h_phys < 1e-5, tag + ": hard rows hold with both back-offs")
     ok(close((dt * (r["cev"] + r["r"].sum(axis=0) + r["cpv"].sum(axis=0))).sum(), r["tiers"]["B"], 1e-6), tag + ": tier B recomputed")
+    price = np.broadcast_to(np.asarray(d["price"], float), (K,))
+    dp = np.diff(np.concatenate([np.broadcast_to(np.asarray(d.get("p_prev", 0.0), float), e0.shape)[:, None], r["p"]], axis=1), axis=1)
+    resv = np.broadcast_to(np.asarray(d.get("reserve", 0.0), float), e0.shape)
+    c_phys = (dt * (price * r["imp"] - d.get("price_exp", 0.0) * r["exp"])).sum() + d.get("omega", 0.0) * np.maximum(0.0, resv - r["e"][:, -1]).sum() + d.get("rho", 0.0) * np.abs(dp).sum()
+    ok(abs(c_phys - r["tiers"]["C"]) <= 1e-6 * max(1.0, abs(c_phys)), tag + ": tier C recomputed (%.6f vs %.6f)" % (c_phys, r["tiers"]["C"]))
     ok(r["simultaneous_steps"] == 0, tag + ": no simultaneous charge and discharge")
 
 # --- T1 quiet system: nothing to do, the plan is the TOU schedule
@@ -90,7 +110,7 @@ ok([s["tier"] for s in r["stages"]] == ["A", "H1", "A", "B", "C"], "T5 stage ord
 
 # --- T6 brute force on a tiny instance (2 steps of 1 h, one battery, EV), independent of the model
 st = one_bus(K=2, dt=1.0, P=50.0, E=(0.0, 200.0)); pl = PL.Planner(st)
-for V0, e0, ev in (([221.0, 222.0], 40.0, 50.0), ([222.5, 220.0], 20.0, 100.0), ([224.0, 221.0], 0.0, 60.0), ([219.0, 219.0], 500.0, 0.0)):
+for V0, e0, ev in (([221.0, 222.0], 40.0, 50.0), ([222.5, 220.0], 20.0, 100.0), ([224.0, 221.0], 0.0, 60.0), ([219.0, 219.0], 200.0, 0.0)):
     d = dyn1(2, V0, e0=e0, ev=ev, rho=0.0, price=np.zeros(2))
     r = pl.solve(d)
     best = None
@@ -146,8 +166,68 @@ ok(r["ok"] and r["e"][0, -1] >= 50.0 - 1e-5 and r["sig"][0] < 1e-6, "T10 reserve
 ok(r["p"][0, :4].sum() < -1e-3 and r["p"][0, 4:].sum() > 1e-3, "T10 charges when cheap and discharges when dear")
 invariants(pl, st, d, r, "T10")
 
+# --- T13 load shed is the only lever: 1 V short needs 50 kW; the 30 % limit binds at 45 kW
+st = one_bus(K=4, P=0.0, Kdr=[[0.02]]); pl = PL.Planner(st)
+d = dyn1(4, 222.0, e0=0.0, ev=0.0, load_fc=np.full((1, 4), 200.0)); r = pl.solve(d)
+ok(r["ok"] and close(r["tiers"]["A"], 0.0) and close(r["tiers"]["B"], 50.0, 1e-3) and close(r["r"].max(), 50.0, 1e-3), "T13 50 kW of load shed lifts 1 V: %s" % r["tiers"])
+invariants(pl, st, d, r, "T13")
+d = dyn1(4, 222.0, e0=0.0, ev=0.0, load_fc=np.full((1, 4), 150.0)); r = pl.solve(d)
+ok(r["ok"] and close(r["tiers"]["A"], 0.1, 1e-4) and close(r["tiers"]["B"], 45.0, 1e-3), "T13 the 30 %% limit binds: %s" % r["tiers"])
+
+# --- T14 lower back-off: hard row at 216.5 V, EV can lift 216.2 V by 0.16 V only, so 0.14 V x 1 h stays outside
+st = one_bus(K=4, P=0.0); pl = PL.Planner(st)
+d = dyn1(4, 216.2, e0=0.0, ev=10.0, m=1.0, beta_lo=0.5); r = pl.solve(d)
+ok(r["ok"] and r["relaxed_hard_rows"] and close(r["tiers"]["H1"], 0.14, 1e-4), "T14 back-off raises the hard row: %s" % r["tiers"])
+invariants(pl, st, d, r, "T14")
+r = pl.solve(dyn1(4, 216.2, e0=0.0, ev=10.0, m=1.0, beta_lo=0.0))
+ok(r["ok"] and not r["relaxed_hard_rows"], "T14 without the back-off the hard row is met")
+
+# --- T15 upper hard row uses V0_hi and the upper back-off: 252.8 V against 253 - 0.5 needs 15 kW of PV curtailed
+st = one_bus(K=4, P=0.0, Kpv=[[0.02]], pv_buses=[]); pl = PL.Planner(st)
+d = dyn1(4, 250.0, e0=0.0, ev=0.0, V0_hi=252.8, beta_hi=0.5, pv_fc=np.full((1, 4), 100.0)); r = pl.solve(d)
+ok(r["ok"] and not r["relaxed_hard_rows"] and close(r["cpv"].min(), 15.0, 1e-4) and close(r["tiers"]["B"], 15.0, 1e-3), "T15 15 kW curtailed in every step: %s" % r["tiers"])
+invariants(pl, st, d, r, "T15")
+d = dyn1(4, 250.0, e0=0.0, ev=0.0, V0_hi=252.8, beta_hi=0.5, pv_fc=np.full((1, 4), 5.0)); r = pl.solve(d)
+ok(r["ok"] and r["relaxed_hard_rows"] and close(r["tiers"]["H1"], 0.2, 1e-4) and close(r["cpv"].min(), 5.0, 5e-3), "T15 PV limit binds; 0.2 V x 1 h outside: %s" % r["tiers"])
+#     PV-bus target: 247 V, at most 50 kW to curtail (1 V), so 0.5 V x 1 h stays above 245.5 V
+st = one_bus(K=4, P=0.0, Kpv=[[0.02]], pv_buses=[0]); pl = PL.Planner(st)
+d = dyn1(4, 247.0, e0=0.0, ev=0.0, pv_fc=np.full((1, 4), 50.0)); r = pl.solve(d)
+ok(r["ok"] and close(r["tiers"]["A"], 0.5, 1e-4) and close(r["tiers"]["B"], 50.0, 1e-3), "T15 PV-bus target shortfall: %s" % r["tiers"])
+invariants(pl, st, d, r, "T15b")
+
+# --- T16 export: the campus exports 100 kW; export is paid less than import costs; envelopes on both sides
+st = one_bus(K=4, dt=1.0, P=50.0, E=(0.0, 400.0), envelope=True); pl = PL.Planner(st)
+d = dyn1(4, 230.0, e0=0.0, ev=0.0, pnet=np.full(4, -100.0), price_exp=0.05, imp_env=np.zeros(4), exp_env=np.full(4, 200.0), p_prev=[20.0], rho=0.01)
+r = pl.solve(d)
+ok(r["ok"] and not r["relaxed_hard_rows"] and close(r["exp"].min(), 100.0, 1e-5) and np.abs(r["p"]).max() < 1e-6, "T16 exporting inside the envelope, battery idle: %s" % r["tiers"])
+invariants(pl, st, d, r, "T16")
+d["exp_env"] = np.full(4, 60.0); r = pl.solve(d)
+ok(r["ok"] and not r["relaxed_hard_rows"] and (r["exp"] <= 60.0 + 1e-6).all() and (r["p"] <= -40.0 + 1e-5).all(), "T16 the export envelope makes the battery charge 40 kW")
+invariants(pl, st, d, r, "T16b")
+
+# --- T17 measured energy just outside the effective limits is accepted; far outside is refused
+st = one_bus(K=4, E=(100.0, 400.0)); pl = PL.Planner(st)
+r = pl.solve(dyn1(4, 230.0, e0=97.0)); ok(r["ok"] and r["e"].min() >= 97.0 - 1e-6, "T17 within 1 % of capacity")
+for e0 in (20.0, 405.0):
+    try:
+        pl.solve(dyn1(4, 230.0, e0=e0)); ok(False, "T17 should refuse e0 = %s" % e0)
+    except ValueError:
+        ok(True, "")
+
+# --- T18 the time budget covers the whole re-plan
+st, d = None, None
+pl = PL.Planner(one_bus(K=4, P=100.0, E=(0.0, 100.0), Kpv=[[0.02]], pv_buses=[0]))
+dd = dyn1(4, 247.0, e0=100.0, ev=0.0, pv_fc=np.full((1, 4), 300.0))
+t0 = time.perf_counter(); r = pl.solve(dd, time_budget=0.02)
+ok(not r["ok"] or time.perf_counter() - t0 < 1.0, "T18 a tiny budget fails cleanly")
+for bad in (0.0, -1.0, float("nan")):
+    try:
+        pl.solve(dd, time_budget=bad); ok(False, "T18 should refuse")
+    except ValueError:
+        ok(True, "")
+
 # --- T11 input checks
-for bad in ({"e0": [np.nan]}, {"ev_fc": -np.ones(8)}, {"m": 40.0}, {"p_tou": np.full((1, 8), 500.0)}):
+for bad in ({"e0": [np.nan]}, {"ev_fc": -np.ones(8)}, {"m": 40.0}, {"p_tou": np.full((1, 8), 500.0)}, {"price_exp": 0.2}, {"beta_lo": 8.0}):
     dd = dyn1(8, 230.0); dd.update(bad)
     try:
         PL.Planner(one_bus()).solve(dd); ok(False, "should refuse %s" % list(bad))
@@ -207,6 +287,26 @@ ok(len(blo) == 108 and blo[0] == tab["beta_lo"][0, 2] and blo[3] == tab["beta_lo
 ok(blo[4] == tab["beta_lo"][1, 3], "lookup: 18:00 is lead band 1, block 18 to 24")
 ok(blo[96] == max(tab["beta_lo"][3, 2], tab["beta_lo"][3, 3]), "lookup: a 2-hour tail step takes the larger of the blocks it touches")
 ok(blo[-1] == tab["beta_lo"][3, 2] and bhi[0] == tab["beta_hi"][0, 2], "lookup: last step and upper side")
+r3 = np.r_[np.linspace(-3.0, 9.0, 1000)]            # asymmetric residuals: lower 5 % near -2.4, upper 95 % near 8.4
+t3 = TG.calibrate(r3, np.full(1000, 0.5), np.full(1000, 3.0), cap_lo=7.0, min_n=1000, lead_edges=(0.0, 1.0), tod_edges=(0.0, 24.0))
+ok(abs(t3["beta_lo"][0, 0] - 2.4) < 0.02 and t3["beta_hi"][0, 0] == 7.5, "lower side from the lower tail; upper side capped at 7.5 V, not at cap_lo")
+t4 = TG.calibrate(r3 - 8.0, np.full(1000, 0.5), np.full(1000, 3.0), cap_lo=7.0, min_n=1000, lead_edges=(0.0, 1.0), tod_edges=(0.0, 24.0))
+ok(t4["beta_lo"][0, 0] == 7.0 and abs(t4["beta_hi"][0, 0] - 0.4) < 0.02, "lower cap; a mostly negative residual gives a small upper back-off")
+t5 = TG.calibrate(r3 + 4.0, np.full(1000, 0.5), np.full(1000, 3.0), cap_lo=7.0, min_n=1000, lead_edges=(0.0, 1.0), tod_edges=(0.0, 24.0))
+ok(t5["beta_lo"][0, 0] == 0.0, "a residual that is never negative needs no lower back-off")
+hb2 = TG._band([0.0, 0.99, 1.0, 3.99, 4.0, 23.99, 24.0, 48.0], TG.LEAD_EDGES_H); db2 = TG._band([0.0, 5.99, 6.0, 11.99, 12.0, 18.0, 23.99], TG.TOD_EDGES_H)
+ok(list(hb2) == [0, 0, 1, 1, 2, 2, 3, 3] and list(db2) == [0, 0, 1, 1, 2, 3, 3], "band edges")
+u = {"beta_lo": np.arange(16.0).reshape(4, 4), "beta_hi": 20.0 - np.arange(16.0).reshape(4, 4), "lead_edges": TG.LEAD_EDGES_H, "tod_edges": TG.TOD_EDGES_H}
+l2, h2 = TG.lookup(u, 5.9, PL.horizon())
+ok(l2[0] == 1.0 and h2[0] == 20.0 and l2[3] == 1.0 and l2[4] == 5.0, "lookup off the grid: a step that crosses 06:00 takes the larger cell on each side")
+ok(TG.calibrate(res, lead, tod, cap_lo=7.0, alpha=0.01)["pooled"].all(), "alpha 0.01 pools over time of day by default")
+ok(TG.exceedance([-2.0, 0.0, 3.0, 0.5], 1.0, 2.0) == (0.25, 0.25), "exceedance counts each side")
+for bad in (lambda: TG.calibrate(np.r_[res[:999], np.nan], lead[:1000], tod[:1000], cap_lo=7.0), lambda: TG.calibrate(res, np.where(lead > 47, np.nan, lead), tod, cap_lo=7.0),
+            lambda: TG.lookup(u, 0.0, np.full(50, 1.0)), lambda: TG.exceedance([], 1.0, 1.0)):
+    try:
+        bad(); ok(False, "should refuse")
+    except ValueError:
+        ok(True, "")
 try:
     TG.calibrate(res[:50], lead[:50], tod[:50], cap_lo=7.0); ok(False, "should refuse thin data")
 except ValueError:

@@ -11,3 +11,9 @@ Nothing is edited in place after a tag.
 - ch6_runs.py: the 160-run core matrix (names provisional).
 - ch6_planner.py, ch6_tighten.py: planner core and tightening calibration on plain arrays.
 - No engine, adapter or Chapter 5 controller code is included or touched.
+- After independent review (15 findings, none blocking): rules complete ("no safe setting on D" gives No;
+  inputs validated), energy-limit widening restricted to 1 % of capacity, one time budget per re-plan,
+  guard refuses shadowing files, a malformed or empty manifest and a different scipy, gate windows defined,
+  re-plan counts reproduce the proposal's table (117,312), tests 472 checks.
+- docs/REGISTRATION_PART0_DRAFT.md: draft pass marks for gates 1, 2 and 4 for the author to confirm and deposit.
+- This is a development snapshot. It contains no entry script and makes no run.
