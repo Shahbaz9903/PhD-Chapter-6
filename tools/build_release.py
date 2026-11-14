@@ -3,11 +3,12 @@
   python tools/build_release.py            (refuses a dirty tree or an untagged commit)
   python tools/build_release.py --dev      (allows an untagged commit; still refuses a dirty tree)
 
-Writes dist/<version>.zip holding every tracked top-level release file plus ch6_manifest.json,
+Writes dist/<version>.zip holding every tracked release file plus ch6_manifest.json, all inside the folder ch6_R1/,
 and dist/<version>.zip.sha256. tools/ and docs/ are tracked in git but only docs/ ships.
 """
 import hashlib, json, os, subprocess, sys, zipfile, datetime
 
+FOLDER = "ch6_R1"          # the release unpacks into Downloads\\ch6_R1 (author's decision 5A, 15 Nov 2026)
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
@@ -38,9 +39,9 @@ def main():
     zpath = os.path.join(ROOT, "dist", version.replace(".", "_") + ".zip")
     with zipfile.ZipFile(zpath, "w", zipfile.ZIP_DEFLATED) as z:
         for f in files:
-            z.write(os.path.join(ROOT, f), f)
+            z.write(os.path.join(ROOT, f), FOLDER + "/" + f)
         mtxt = json.dumps(man, indent=1, sort_keys=True)
-        z.writestr("ch6_manifest.json", mtxt)
+        z.writestr(FOLDER + "/ch6_manifest.json", mtxt)
     digest = hashlib.sha256(open(zpath, "rb").read()).hexdigest()
     open(zpath + ".sha256", "w").write(digest + "  " + os.path.basename(zpath) + "\n")
     print("built %s  files %d  commit %s\nzip SHA-256      %s\nmanifest SHA-256 %s" % (

@@ -1,12 +1,16 @@
-# Chapter 6 registration, Part 0 (DRAFT for the author to confirm and deposit on OSF)
+# Chapter 6 registration, Part 0
 
-Status: draft of 14 November 2026. Part 0 was planned for 11 November. It must be deposited before
-gate 1, 2 or 4 is scored. The pass marks below are proposals made under the author's delegation of
-7 November; they become binding only when the author deposits this file.
+Study: two-layer grid-to-building voltage control on a campus feeder (thesis Chapter 6), release CH6-R1.
+Author: Muhammad Shahbaz Aziz, University of Wollongong. Confirmed by the author on 15 November 2026.
+This file is deposited before gate 1, 2 or 4 is scored. No gate had been scored when it was confirmed.
+Scoring code at the time of deposit: CH6-R1.dev2 (ch6_kpi.py, ch6_rules.py, ch6_tighten.py); the
+release's manifest SHA-256 is printed by ch6_guard.py and stated beside this file on OSF.
 
 ## 1. Thresholds of the primary analysis
 - Materiality floor: a fortnight is material when the comparator's services cut is at least 100 kWh.
 - Smallest effect of interest: the larger of 5 % of the comparator's services cut and 10 kWh.
+- A fortnight in which the comparator cuts under 100 kWh still counts against the planner when the planner
+  cuts 100 kWh or more there and exceeds the comparator by more than the smallest effect.
 - Volt-minutes below 216 V are taken at the lowest of the nine monitored buses in each minute.
 
 ## 2. Tightening

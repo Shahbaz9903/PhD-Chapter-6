@@ -17,3 +17,10 @@ Nothing is edited in place after a tag.
   re-plan counts reproduce the proposal's table (117,312), tests 472 checks.
 - docs/REGISTRATION_PART0_DRAFT.md: draft pass marks for gates 1, 2 and 4 for the author to confirm and deposit.
 - This is a development snapshot. It contains no entry script and makes no run.
+
+## CH6-R1.dev2 (15 Nov 2026)
+- Author's decisions 1A, 2A, 3A, 4B, 5A, 6 recorded (CH6_RECORD.md section 3a).
+- ch6_rules.score_fortnight: guard for fortnights in which the comparator cuts under 100 kWh (3A).
+- The release now unpacks into its own folder ch6_R1 (5A).
+- docs/REGISTRATION_PART0.md replaces the draft (1A).
+- Still a development snapshot: no entry script, makes no run.

@@ -58,7 +58,8 @@ def select_target(rows):
 def score_fortnight(c5, comp):
     """One evaluation fortnight, safety first, then services.
     Returns one of: 'against_c5' (only C5 has a minute below 216 V, or both are safe and C5 cuts
-    more by more than the smallest effect), 'for_c5', 'tie', 'both_unsafe', 'not_material'."""
+    more by more than the smallest effect, including a fortnight in which the comparator cuts under
+    100 kWh and C5 cuts 100 kWh or more), 'for_c5', 'tie', 'both_unsafe', 'not_material'."""
     _chk(c5, comp)
     u5, uc = c5["N216"] > 0, comp["N216"] > 0
     if u5 and uc:
@@ -68,6 +69,9 @@ def score_fortnight(c5, comp):
     if uc:
         return "for_c5"
     if comp["S"] < MATERIAL_KWH:
+        # guard (author's decision 3A, 15 Nov 2026): a cost C5 adds where the comparator has almost none counts
+        if c5["S"] >= MATERIAL_KWH and c5["S"] - comp["S"] > smallest_effect(comp["S"]):
+            return "against_c5"
         return "not_material"
     d, se = c5["S"] - comp["S"], smallest_effect(comp["S"])
     if d < -se:
