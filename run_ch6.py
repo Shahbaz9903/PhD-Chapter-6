@@ -76,7 +76,7 @@ def load_ch5():
                     return None, "%s has sha256 %s..., expected %s... (%s)" % (
                         p, got[:12], spec["sha256"][:12], spec["what"])
                 return p, ""
-        return None, "not found in %s (%s)" % (tried, spec["what"])
+        return None, "not found in %s (%s)" % ("; ".join(tried), spec["what"])
 
     ch5_guard.find_input = find_input
     import run_ch5

@@ -45,3 +45,14 @@ Nothing is edited in place after a tag.
   gates 7a and 8 also check the run's status and arguments and fail when nothing was compared; `--check`
   confirms the engine's results folder; console logs of earlier attempts are kept; the selection record is
   written atomically; the smoke window and unsafe optional schedule settings are refused.
+
+## CH6-R1.dev4 (15 Nov 2026): one correction after the first check on the PC
+- On the PC, dev3 verified, `run_ch6.py --check` passed against the real engine (90 Chapter 5 files and four
+  inputs verified, C4R step equal to the engine's schedule over 211,680 steps, 17 of 17 reused runs found) and
+  the campaign list showed 69 runs (24 missing, 45 needing a selection).
+- test_ch6_dropa.py stopped at "inputs are looked up above the release". Cause: the "not found" message printed
+  the list of folders tried as a Python list, which doubles every backslash, so the test's comparison with the
+  plain path failed on Windows only. The lookup itself was right. The message now prints plain paths.
+- The commit hook runs test_ch6_dropa.py a second time with a temporary folder whose name holds a backslash
+  and a space; this reproduces the failure on the build machine and now passes.
+- No change to any run, schedule, rule or name.

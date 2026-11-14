@@ -112,3 +112,8 @@ equal to the cloud workspace to the printed digits.
   driver's real main() is not executed with the new period names in any test here, because it needs the
   engine and the twins. Gate 7a on the PC is the executable check of that path.
   Not verified anywhere yet: behaviour on Windows, and `run_ch6.py --check` against the real engine.
+- dev3 on the PC, 15 Nov 2026 (author's console output): guard VERIFIED; `run_ch6.py --check` passed against
+  the real engine on Windows; campaign list correct (24 missing, 45 needing a selection; the guide's expected
+  "10 and 59" was my miscount, the program was right). test_ch6_dropa.py failed at one check for the reason
+  given in the changelog under dev4; the checks after it (driver wiring, runner, selection, gates, C4R
+  schedule against the engine file) had therefore not yet run on the PC when dev4 was built.
