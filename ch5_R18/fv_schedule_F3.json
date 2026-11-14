@@ -1,0 +1,111 @@
+{
+ "id": "F3",
+ "period": "feb",
+ "weeks": 2,
+ "events": [
+  {
+   "event": "F3-S01",
+   "building": "SBRC",
+   "mode": 6,
+   "start_minute": 32280,
+   "duration_min": 240,
+   "start": "Mon 23 Jan 2023 10:00"
+  },
+  {
+   "event": "F3-S02",
+   "building": "SBRC",
+   "mode": 1,
+   "start_minute": 33900,
+   "duration_min": 240,
+   "start": "Tue 24 Jan 2023 13:00"
+  },
+  {
+   "event": "F3-S03",
+   "building": "SBRC",
+   "mode": 1,
+   "start_minute": 35160,
+   "duration_min": 60,
+   "start": "Wed 25 Jan 2023 10:00"
+  },
+  {
+   "event": "F3-S04",
+   "building": "SBRC",
+   "mode": 6,
+   "start_minute": 36780,
+   "duration_min": 60,
+   "start": "Thu 26 Jan 2023 13:00"
+  },
+  {
+   "event": "F3-S05",
+   "building": "SBRC",
+   "mode": 1,
+   "start_minute": 38040,
+   "duration_min": 240,
+   "start": "Fri 27 Jan 2023 10:00"
+  },
+  {
+   "event": "F3-S06",
+   "building": "SBRC",
+   "mode": 6,
+   "start_minute": 41100,
+   "duration_min": 60,
+   "start": "Sun 29 Jan 2023 13:00"
+  },
+  {
+   "event": "F3-S07",
+   "building": "SBRC",
+   "mode": 1,
+   "start_minute": 42540,
+   "duration_min": 120,
+   "start": "Mon 30 Jan 2023 13:00"
+  },
+  {
+   "event": "F3-S08",
+   "building": "SBRC",
+   "mode": 2,
+   "start_minute": 43800,
+   "duration_min": 240,
+   "start": "Tue 31 Jan 2023 10:00"
+  },
+  {
+   "event": "F3-S09",
+   "building": "SBRC",
+   "mode": 2,
+   "start_minute": 45420,
+   "duration_min": 120,
+   "start": "Wed 01 Feb 2023 13:00"
+  },
+  {
+   "event": "F3-S10",
+   "building": "SBRC",
+   "mode": 5,
+   "start_minute": 46680,
+   "duration_min": 120,
+   "start": "Thu 02 Feb 2023 10:00"
+  },
+  {
+   "event": "F3-E01",
+   "building": "Ent1",
+   "mode": 2,
+   "start_minute": 48060,
+   "duration_min": 60,
+   "start": "Fri 03 Feb 2023 09:00"
+  },
+  {
+   "event": "F3-S11",
+   "building": "SBRC",
+   "mode": 2,
+   "start_minute": 48300,
+   "duration_min": 240,
+   "start": "Fri 03 Feb 2023 13:00"
+  },
+  {
+   "event": "F3-S12",
+   "building": "SBRC",
+   "mode": 4,
+   "start_minute": 51000,
+   "duration_min": 60,
+   "start": "Sun 05 Feb 2023 10:00"
+  }
+ ]
+}

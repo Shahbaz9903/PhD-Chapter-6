@@ -1,0 +1,80 @@
+{
+ "what": "C4R candidate settings and evening floors (proposal v2, Section 6). Floors are computed by ch6_f0.py from the named Chapter 5 C4 run (222 V) of the development fortnight D in each cell.",
+ "definition": {
+  "from_h": 16.0,
+  "to_h": 22.0,
+  "percentile": 90.0,
+  "quantity": "discharge energy delivered beyond the schedule, kWh at the terminals, per day"
+ },
+ "unit_to_battery": {
+  "sbrc": "BESS_SBRC",
+  "mikecodd": "BESS_MikeCodd",
+  "scispace": "BESS_SciSpace",
+  "iaccel": "BESS_iAccel",
+  "aiim": "BESS_AIIM",
+  "central": "BESS_Central",
+  "ent1": "BESS_Ent1"
+ },
+ "candidates": {
+  "1": {
+   "floor_mult": 0.75,
+   "ceiling_pct": 80.0
+  },
+  "2": {
+   "floor_mult": 0.75,
+   "ceiling_pct": 90.0
+  },
+  "3": {
+   "floor_mult": 1.25,
+   "ceiling_pct": 80.0
+  },
+  "4": {
+   "floor_mult": 1.25,
+   "ceiling_pct": 90.0
+  }
+ },
+ "f0": {
+  "src7_pv1": {
+   "log": "CH5R17_C4_pv1_src7_w2_ch5log.csv",
+   "sha256": "76f936cb0480cadcbdc17904a8aff39497aea68dcbe4ae82d13c1726d580a712",
+   "window": "D",
+   "f0_kwh": {
+    "sbrc": 104.517,
+    "mikecodd": 2.367,
+    "scispace": 1.833,
+    "iaccel": 1.65,
+    "aiim": 0.647,
+    "central": 0.916,
+    "ent1": 3.46
+   }
+  },
+  "src9_pv1": {
+   "log": "CH5R17_C4_pv1_src9_w2_ch5log.csv",
+   "sha256": "465f1847b198b346f8c7f39c8dba9f0a81f075c21f9495fd9fed247a41df0aef",
+   "window": "D",
+   "f0_kwh": {
+    "sbrc": 121.185,
+    "mikecodd": 0.0,
+    "scispace": 0.0,
+    "iaccel": 0.278,
+    "aiim": 0.0,
+    "central": 0.0,
+    "ent1": 0.0
+   }
+  },
+  "src25_pv9": {
+   "log": "CH5R16_C4_pv9_src25_w2_ch5log.csv",
+   "sha256": "d39507aa7002bd3afa706bb3a7eb89939d8c728f6028a44399b2944fd5b1eb07",
+   "window": "D",
+   "f0_kwh": {
+    "sbrc": 0.955,
+    "mikecodd": 1.082,
+    "scispace": 1.082,
+    "iaccel": 0.738,
+    "aiim": 0.733,
+    "central": 0.913,
+    "ent1": 0.367
+   }
+  }
+ }
+}

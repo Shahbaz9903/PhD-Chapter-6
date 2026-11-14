@@ -1,0 +1,224 @@
+"""run_ch6.py: make one registered Chapter 6 run that needs no planner (drop A: arms C4 and C4R).
+
+    python run_ch6.py --check                 verify the release, the Chapter 5 files and the inputs; no simulation
+    python run_ch6.py --run <matrix name>     make the run (refused if its files exist; --overwrite replaces them)
+
+How it works. The Chapter 5 release CH5-R18 is shipped unchanged in the folder ch5_R18 and does the
+run: its driver run_ch5.py, its adapter and its C4. This script only
+  1. verifies this release (ch6_guard) and lets the Chapter 5 guard verify its own 90 files;
+  2. tells the Chapter 5 guard that the inputs (g2b_engine.py, the network, the tables) are in the
+     folder above this one, where they have always been; every input is still hash-checked;
+  3. adds the Chapter 6 windows to the driver's period table (D, U1 and U4 equal jan, feb and jun);
+  4. names the run by the Chapter 6 matrix;
+  5. for C4R, replaces the engine's TOU battery schedule by the C4R schedule (ch6_c4r.py);
+  6. adds a "ch6" block to the run's metadata.
+g2b_engine.py and every Chapter 5 file stay byte for byte as released.
+"""
+import argparse
+import hashlib
+import json
+import os
+import sys
+
+ROOT = os.path.dirname(os.path.abspath(__file__))
+R18 = os.path.join(ROOT, "ch5_R18")
+INPUT_ROOT = os.path.dirname(ROOT)                 # the folder that holds g2b_engine.py
+SELECTION = "CH6R1_selection.json"
+CH5_MANIFEST_SHA256 = "a7b14e96735829f04bbe2115468d36018ddefb67fe21737c1da2fcdaf3057d48"
+
+import ch6_guard                                    # noqa: E402
+import ch6_runs                                     # noqa: E402
+from ch6_fortnights import ALL                      # noqa: E402
+
+_LABEL = {"D": "Mon 2 Jan 2023", "W": "Mon 16 Jan 2023", "U1": "Mon 23 Jan 2023", "U2": "Mon 20 Feb 2023",
+          "U3": "Mon 17 Apr 2023", "U4": "Mon 19 Jun 2023", "U5": "Mon 14 Aug 2023"}
+
+
+def periods():
+    """Chapter 6 windows in the Chapter 5 driver's form: (first logged day, label, name suffix,
+    declared FMU stop in days = the window's last simulated day)."""
+    out = {}
+    for k, lab in _LABEL.items():
+        w = ALL[k]
+        out[k] = (w["start_min"] // 1440, lab, "_" + k, w["end_min"] // 1440)
+    return out
+
+
+def _sha(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def load_ch5():
+    """Import the Chapter 5 guard and driver from ch5_R18, with inputs looked up in INPUT_ROOT."""
+    from pathlib import Path
+    if _sha(os.path.join(R18, "ch5_manifest.json")) != CH5_MANIFEST_SHA256:
+        print("[ch6] ABORT: ch5_R18/ch5_manifest.json is not the CH5-R18 manifest")
+        raise SystemExit(2)
+    if R18 not in sys.path:
+        sys.path.insert(0, R18)
+    import ch5_guard
+
+    def find_input(name, m):
+        spec = m["inputs"].get(name)
+        if spec is None:
+            return None, "%s is not a registered input of %s" % (name, m["release"])
+        tried = []
+        for sub in spec["search"]:
+            p = Path(INPUT_ROOT) / name if sub == "." else Path(INPUT_ROOT) / sub / name
+            tried.append(str(p))
+            if p.is_file():
+                got = ch5_guard.sha256(p)
+                if got != spec["sha256"]:
+                    return None, "%s has sha256 %s..., expected %s... (%s)" % (
+                        p, got[:12], spec["sha256"][:12], spec["what"])
+                return p, ""
+        return None, "not found in %s (%s)" % (tried, spec["what"])
+
+    ch5_guard.find_input = find_input
+    import run_ch5
+    run_ch5.PERIODS.update(periods())
+    return ch5_guard, run_ch5
+
+
+def read_selection(out_dir):
+    p = os.path.join(out_dir, SELECTION)
+    if not os.path.isfile(p):
+        return {}
+    with open(p, "r", encoding="utf-8") as f:
+        return json.load(f)
+
+
+def resolve(r, selection):
+    """(target V, C4R setting or None) of a matrix run; aborts if a needed selection is missing."""
+    target, setting = r["target"], None
+    if target == "sel":
+        try:
+            target = int(selection[r["arm"]]["target"])
+        except Exception:
+            print("[ch6] ABORT: %s needs the selected target of %s; run ch6_select.py first" % (r["name"], r["arm"]))
+            raise SystemExit(2)
+    if r["arm"] == "C4R":
+        if r["variant"].startswith("setting"):
+            setting = int(r["variant"][len("setting"):])
+        else:
+            try:
+                setting = int(selection["C4R"]["setting"])
+            except Exception:
+                print("[ch6] ABORT: %s needs C4R's selected setting; run ch6_select.py c4r-setting first" % r["name"])
+                raise SystemExit(2)
+    return int(target), setting
+
+
+def check(man):
+    """Everything short of a simulation."""
+    ch5_guard, run_ch5 = load_ch5()
+    m = ch5_guard.require(os.path.join(R18, "run_ch5.py"),
+                          inputs=("g2b_engine.py", "vr_config_week.py", "Innovation Campus.dss",
+                                  "Fb_Lookup_Table_v4.xlsx"))
+    cosim = run_ch5.load_module("g2b_engine", ch5_guard.input_path("g2b_engine.py", m))
+    import ch6_c4r
+    import test_ch6_dropa
+    n = test_ch6_dropa.engine_equivalence(cosim)
+    print("[ch6] C4R schedule equals the engine's TOU schedule when its three rules are off (%d steps compared)" % n)
+    st = ch6_c4r.load_settings()
+    names = {c["name"] for c in cosim.BESS_CONFIGS}
+    for cell in ("src7_pv1", "src9_pv1", "src25_pv9"):
+        for k in ("1", "2", "3", "4"):
+            if set(ch6_c4r.params_for(cell, k, st).floor_kwh) != names:
+                print("[ch6] ABORT: C4R floors of %s do not name the engine's batteries" % cell)
+                return 2
+    out_dir = cosim.OUTPUT_DIR
+    print("[ch6] results folder: %s" % out_dir)
+    miss = 0
+    for label, names in sorted(ch6_runs.reused_names().items()):
+        have = [n_ for n_ in names if os.path.isfile(os.path.join(out_dir, n_ + "_results.csv"))
+                and os.path.isfile(os.path.join(out_dir, n_ + "_meta.json"))]
+        miss += not have
+        print("   reused %-22s %s" % (label, have[0] if have else "NOT FOUND (%s)" % " or ".join(names)))
+    print("[ch6] check complete: %d of %d reused Chapter 5 runs found; phase 1 has %d runs to make"
+          % (len(ch6_runs.reused_names()) - miss, len(ch6_runs.reused_names()), len(ch6_runs.phase1())))
+    return 0 if miss == 0 else 1
+
+
+def main():
+    ap = argparse.ArgumentParser(description="Chapter 6 run driver (drop A)")
+    ap.add_argument("--run", help="a run name of the registered matrix (python ch6_campaign.py list)")
+    ap.add_argument("--check", action="store_true", help="verify everything; no simulation")
+    ap.add_argument("--overwrite", action="store_true")
+    a = ap.parse_args()
+    if bool(a.run) == bool(a.check):
+        ap.error("give exactly one of --run or --check")
+    man = ch6_guard.verify()
+    if a.check:
+        return check(man)
+    runs = ch6_runs.by_name()
+    if a.run not in runs:
+        print("[ch6] ABORT: %s is not a run of the registered matrix" % a.run)
+        return 2
+    r = runs[a.run]
+    if r["arm"] not in ch6_runs.DROP_A_ARMS:
+        print("[ch6] ABORT: arm %s needs the planner release (drop B)" % r["arm"])
+        return 2
+    ch5_guard, run_ch5 = load_ch5()
+    eng = ch5_guard.input_path("g2b_engine.py", ch5_guard.load_manifest())
+    out_dir = os.path.join(os.path.dirname(str(eng)), "OpenDSS_CSV_Exports", "results")
+    selection = read_selection(out_dir)
+    target, setting = resolve(r, selection)
+    tag = ch6_runs.file_tag(r, target)
+    c4r_rec, params, cell = None, None, "src%d_pv%d" % (r["src"], r["pv"])
+    if r["arm"] == "C4R":
+        import ch6_c4r
+        params = ch6_c4r.params_for(cell, setting)
+    base_load = run_ch5.load_module
+
+    def load_module(name, path):
+        mod = base_load(name, path)
+        if name == "g2b_engine":
+            if os.path.normcase(os.path.abspath(mod.OUTPUT_DIR)) != os.path.normcase(os.path.abspath(out_dir)):
+                print("[ch6] ABORT: the engine writes to %s, not %s" % (mod.OUTPUT_DIR, out_dir))
+                raise SystemExit(2)
+            if params is not None:
+                rec = ch6_c4r.install(mod, params)
+                rec.update({"setting": setting, "cell": cell})
+                load_module.record = rec
+                print("[ch6] C4R schedule installed: setting %d, ceiling %.0f %%, floors (kWh) %s"
+                      % (setting, params.ceiling_pct, {k: round(v, 1) for k, v in params.floor_kwh.items()}))
+        return mod
+    run_ch5.load_module = load_module
+    run_ch5.run_tag = lambda *x, **k: tag
+    argv = ch6_runs.ch5_args(r, target) + (["--overwrite"] if a.overwrite else [])
+    print("[ch6] %s: %s at %d V, window %s (minutes %d to %d), files %s"
+          % (man["version"], r["arm"], target, r["window"], ALL[r["window"]]["start_min"],
+             ALL[r["window"]]["end_min"] - 1, tag))
+    sys.argv = [os.path.join(R18, "run_ch5.py")] + argv
+    rc = run_ch5.main()
+    cosim = sys.modules.get("g2b_engine")
+    if cosim is None:
+        return rc
+    if r["arm"] == "C4R":
+        c4r_rec = getattr(run_ch5.load_module, "record", None)
+        if c4r_rec is None:
+            print("[ch6] ABORT: the C4R schedule was not installed")
+            return 2
+    mpath = os.path.join(cosim.OUTPUT_DIR, tag + "_meta.json")
+    if os.path.isfile(mpath):
+        with open(mpath, "r", encoding="utf-8") as f:
+            meta = json.load(f)
+        if meta.get("run") == tag and "ch6" not in meta:
+            meta["ch6"] = {"version": man["version"], "git_commit": man["git_commit"],
+                           "manifest_sha256": ch6_guard.sha256(os.path.join(ROOT, ch6_guard.MANIFEST)),
+                           "matrix_name": r["name"], "arm": r["arm"], "block": r["block"],
+                           "window": r["window"], "target_v": target, "stage": ch6_runs.stage(r),
+                           "c4r": c4r_rec, "ch5_args": argv,
+                           "selection_used": {k: selection.get(k) for k in ("C4", "C4R") if k in selection}}
+            with open(mpath, "wb") as f:
+                f.write((json.dumps(meta, indent=1, default=str) + "\n").encode("utf-8"))
+    return rc
+
+
+if __name__ == "__main__":
+    sys.exit(main())

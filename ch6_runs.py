@@ -5,8 +5,8 @@ selected target, known at registration Part 2), seed, variant, perturbation. Cha
 are reused are listed by reused() and are not part of the matrix.
 Choices recorded in CH6_RECORD.md (C-11): gate and smoke runs use the 222 V target; the 25 MVA runs
 use 222 V (no undervoltage there, so no target is selected); C4E runs at C4's selected target.
-Run NAMES are provisional until the CH5-R18 runner's name grammar has been read; the matrix
-and its counts are what Part 1 registers.
+Run names: CH6R1_<arm>_pv<n>_src<MVA>_<window>_uv<target>[_evs<seed>][_<variant>][_<perturbation>].
+A matrix name with 'uvsel' is the run's identity before selection; its files carry the selected target.
 """
 from ch6_fortnights import EVALUATION
 
@@ -80,7 +80,7 @@ def matrix():
 
 
 def name(r):
-    """Provisional run name (final grammar follows the CH5-R18 runner once it has been read)."""
+    """Run name (identity in the matrix)."""
     parts = ["CH6R1", r["arm"], "pv%d" % r["pv"], "src%d" % r["src"], r["window"], "uv%s" % r["target"]]
     if r["seed"] != 42:
         parts.append("evs%d" % r["seed"])
@@ -101,12 +101,83 @@ def replans(r):
 
 
 def reused():
-    """Chapter 5 C4 runs the analysis reuses (7 MVA, PV x1, seed 42 unless stated). Names follow the
-    Chapter 5 grammar and are confirmed against the PC's results folder before Part 1."""
+    """Chapter 5 C4 runs the analysis reuses (7 MVA, PV x1, seed 42 unless stated)."""
     out = [("primary", "D", t) for t in TARGETS] + [("primary", "U1", t) for t in TARGETS] + [("primary", "U4", 222)]
     out += [("robustness", "D", 222, p) for p in PERT_R17]
     out += [("source_pv", "D", 222, "src9")]
     return out
+
+
+_CH5_SUF = {"D": "_w2", "U1": "_w2_feb", "U4": "_w2_jun"}
+
+
+def reused_names():
+    """{label: tuple of acceptable Chapter 5 run names}, 17 entries. The 222 V runs of R16 were carried
+    into R17 unchanged, so either release's name is accepted where both may exist."""
+    out = {}
+    for w in ("D", "U1"):
+        for t in TARGETS:
+            if t == 222:
+                out["C4_%s_uv222" % w] = tuple("CH5%s_C4_pv1_src7%s" % (r, _CH5_SUF[w]) for r in ("R17", "R16"))
+            else:
+                out["C4_%s_uv%d" % (w, t)] = ("CH5R17_C4_pv1_src7%s_uv%d" % (_CH5_SUF[w], t),)
+    out["C4_U4_uv222"] = tuple("CH5%s_C4_pv1_src7_w2_jun" % r for r in ("R16", "R17"))
+    for p in PERT_R17:
+        out["C4_D_uv222_" + p] = ("CH5R17_C4_pv1_src7_w2_" + p,)
+    out["C4_src9_D_uv222"] = ("CH5R17_C4_pv1_src9_w2",)
+    return out
+
+
+# ---------------------------------------------------------------- drop A: the runs that need no planner
+DROP_A_ARMS = ("C4", "C4R")
+_PERT_ARGS = {"ks0.5": ["--k-scale", "0.5"], "ks0.7": ["--k-scale", "0.7"], "ks1.3": ["--k-scale", "1.3"],
+              "ks1.5": ["--k-scale", "1.5"], "kp0.3s1": ["--k-perturb", "0.3", "--k-seed", "1"],
+              "vn0.5": ["--v-noise-sd", "0.5"], "vn1": ["--v-noise-sd", "1"],
+              "age2": ["--v-age-min", "2"], "age5": ["--v-age-min", "5"]}
+
+
+def by_name():
+    return {r["name"]: r for r in matrix()}
+
+
+def stage(r):
+    """Stage of a phase 1 run. Order of work: gates, C4R settings on W, C4R targets on D, then the rest.
+    Runs of stage 'sealed' are checked for completion and twin health only until Part 2 is deposited."""
+    if r["phase"] != 1 or r["arm"] not in DROP_A_ARMS:
+        return None
+    if r["block"] == "gates":
+        return "gates"
+    if r["block"] == "development":
+        return "c4r_W" if r["window"] == "W" else "c4r_D"
+    return "sealed"
+
+
+def phase1(stage_name=None):
+    """Phase 1 runs in running order: by stage, then shortest simulation first."""
+    from ch6_fortnights import ALL
+    order = {"gates": 0, "c4r_W": 1, "c4r_D": 2, "sealed": 3}
+    rows = [r for r in matrix() if stage(r) and (stage_name is None or stage(r) == stage_name)]
+    return sorted(rows, key=lambda r: (order[stage(r)], ALL[r["window"]]["sim_days"], r["name"]))
+
+
+def ch5_args(r, target):
+    """Arguments of the Chapter 5 driver for a drop A run at a resolved target (V)."""
+    if r["arm"] not in DROP_A_ARMS:
+        raise ValueError("%s is not a drop A arm" % r["arm"])
+    a = ["--controller", "C4", "--source", "%d" % r["src"], "--pv-scale", "%d" % r["pv"],
+         "--weeks", "1" if r["window"] == "W" else "2", "--period", r["window"]]
+    if int(target) != 222:                       # 222 V is the driver's default; omitted as in the R17 runs
+        a += ["--uv-target", "%d" % int(target)]
+    if r["seed"] != 42:
+        a += ["--ev-seed", "%d" % r["seed"]]
+    if r["pert"]:
+        a += _PERT_ARGS[r["pert"]]
+    return a
+
+
+def file_tag(r, target):
+    """Name of the run's files: the matrix name with the resolved target."""
+    return r["name"].replace("_uvsel", "_uv%d" % int(target))
 
 
 EXPECTED = {"gates": 7, "development": 16, "primary": 55, "seeds": 6, "c5nv": 9, "robustness": 26,

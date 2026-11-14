@@ -1,0 +1,116 @@
+{
+ "campaign": "R17 preparation: probe runs for the 9 and 11 MVA cells, and the R17 carry-over gate",
+ "campaign_release": "CH5-R17P",
+ "release_rule": "every run below is made by CH5-R17P. The R17 campaign itself is a separate plan (campaign_plan_r17.json), shipped with CH5-R17 once the matrices of these probe runs are registered and the FV registration is approved.",
+ "approved": "author, 25 Oct 2026: go ahead with R17 (the 74 runs of 22 Oct plus the validation of the Chapter 4 surface); 9 and 11 MVA source voltage interpolated; all 24 FS runs; two winter FV runs; FV predictions registered before running.",
+ "periods": {
+  "jan": "2-15 Jan 2023 (development; 1 spin-up day); probe runs log Mon 2 Jan only"
+ },
+ "runs": [
+  {
+   "block": "KP",
+   "controller": "C0",
+   "source": "9",
+   "pv": 1,
+   "weeks": 1,
+   "smoke": true,
+   "probe_every": 5,
+   "period": "jan",
+   "ev_seed": 42,
+   "replicate": 1,
+   "twin": null,
+   "note": "probe run (Block E method): measured sensitivity matrix for the new source cell; one logged day, Mon 2 Jan 2023, probes every 5 minutes"
+  },
+  {
+   "block": "KP",
+   "controller": "C0",
+   "source": "9",
+   "pv": 6,
+   "weeks": 1,
+   "smoke": true,
+   "probe_every": 5,
+   "period": "jan",
+   "ev_seed": 42,
+   "replicate": 1,
+   "twin": null,
+   "note": "probe run (Block E method): measured sensitivity matrix for the new source cell; one logged day, Mon 2 Jan 2023, probes every 5 minutes"
+  },
+  {
+   "block": "KP",
+   "controller": "C0",
+   "source": "11",
+   "pv": 1,
+   "weeks": 1,
+   "smoke": true,
+   "probe_every": 5,
+   "period": "jan",
+   "ev_seed": 42,
+   "replicate": 1,
+   "twin": null,
+   "note": "probe run (Block E method): measured sensitivity matrix for the new source cell; one logged day, Mon 2 Jan 2023, probes every 5 minutes"
+  },
+  {
+   "block": "KP",
+   "controller": "C0",
+   "source": "11",
+   "pv": 6,
+   "weeks": 1,
+   "smoke": true,
+   "probe_every": 5,
+   "period": "jan",
+   "ev_seed": 42,
+   "replicate": 1,
+   "twin": null,
+   "note": "probe run (Block E method): measured sensitivity matrix for the new source cell; one logged day, Mon 2 Jan 2023, probes every 5 minutes"
+  },
+  {
+   "block": "G17",
+   "controller": "C1",
+   "source": "7",
+   "pv": 1,
+   "weeks": 2,
+   "period": "jan",
+   "ev_seed": 42,
+   "replicate": 1,
+   "twin": "CH5R11_C1_pv1_src7_w2",
+   "note": "carry-over gate: R17 code with every R17 option at its default must reproduce this run bit for bit"
+  },
+  {
+   "block": "G17",
+   "controller": "C3",
+   "source": "7",
+   "pv": 1,
+   "weeks": 2,
+   "period": "jan",
+   "sensing": "post",
+   "ev_seed": 42,
+   "replicate": 1,
+   "twin": "CH5R16_C3_pv1_src7_w2_sp",
+   "note": "carry-over gate: R17 code with every R17 option at its default must reproduce this run bit for bit"
+  },
+  {
+   "block": "G17",
+   "controller": "C4",
+   "source": "7",
+   "pv": 1,
+   "weeks": 2,
+   "period": "jan",
+   "ev_seed": 42,
+   "replicate": 1,
+   "twin": "CH5R16_C4_pv1_src7_w2",
+   "note": "carry-over gate: R17 code with every R17 option at its default must reproduce this run bit for bit"
+  },
+  {
+   "block": "G17",
+   "controller": "C4OPT",
+   "source": "25",
+   "pv": 9,
+   "weeks": 2,
+   "period": "jan",
+   "ev_seed": 42,
+   "replicate": 1,
+   "twin": "CH5R16_C4OPT_pv9_src25_w2",
+   "note": "carry-over gate: R17 code with every R17 option at its default must reproduce this run bit for bit"
+  }
+ ]
+}

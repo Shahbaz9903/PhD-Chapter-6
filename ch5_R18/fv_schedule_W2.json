@@ -1,0 +1,111 @@
+{
+ "id": "W2",
+ "period": "jun",
+ "weeks": 2,
+ "events": [
+  {
+   "event": "W2-E01",
+   "building": "Ent1",
+   "mode": 2,
+   "start_minute": 243900,
+   "duration_min": 120,
+   "start": "Mon 19 Jun 2023 09:00"
+  },
+  {
+   "event": "W2-E02",
+   "building": "Ent1",
+   "mode": 2,
+   "start_minute": 245310,
+   "duration_min": 120,
+   "start": "Tue 20 Jun 2023 08:30"
+  },
+  {
+   "event": "W2-E03",
+   "building": "Ent1",
+   "mode": 0,
+   "start_minute": 246780,
+   "duration_min": 120,
+   "start": "Wed 21 Jun 2023 09:00"
+  },
+  {
+   "event": "W2-E04",
+   "building": "Ent1",
+   "mode": 2,
+   "start_minute": 248280,
+   "duration_min": 120,
+   "start": "Thu 22 Jun 2023 10:00"
+  },
+  {
+   "event": "W2-E05",
+   "building": "Ent1",
+   "mode": 2,
+   "start_minute": 249660,
+   "duration_min": 120,
+   "start": "Fri 23 Jun 2023 09:00"
+  },
+  {
+   "event": "W2-E06",
+   "building": "Ent1",
+   "mode": 2,
+   "start_minute": 251100,
+   "duration_min": 120,
+   "start": "Sat 24 Jun 2023 09:00"
+  },
+  {
+   "event": "W2-E07",
+   "building": "Ent1",
+   "mode": 2,
+   "start_minute": 252600,
+   "duration_min": 120,
+   "start": "Sun 25 Jun 2023 10:00"
+  },
+  {
+   "event": "W2-E08",
+   "building": "Ent1",
+   "mode": 2,
+   "start_minute": 253980,
+   "duration_min": 120,
+   "start": "Mon 26 Jun 2023 09:00"
+  },
+  {
+   "event": "W2-E09",
+   "building": "Ent1",
+   "mode": 2,
+   "start_minute": 255480,
+   "duration_min": 120,
+   "start": "Tue 27 Jun 2023 10:00"
+  },
+  {
+   "event": "W2-E10",
+   "building": "Ent1",
+   "mode": 2,
+   "start_minute": 256860,
+   "duration_min": 120,
+   "start": "Wed 28 Jun 2023 09:00"
+  },
+  {
+   "event": "W2-E11",
+   "building": "Ent1",
+   "mode": 2,
+   "start_minute": 258300,
+   "duration_min": 60,
+   "start": "Thu 29 Jun 2023 09:00"
+  },
+  {
+   "event": "W2-E12",
+   "building": "Ent1",
+   "mode": 0,
+   "start_minute": 259800,
+   "duration_min": 120,
+   "start": "Fri 30 Jun 2023 10:00"
+  },
+  {
+   "event": "W2-E13",
+   "building": "Ent1",
+   "mode": 2,
+   "start_minute": 261180,
+   "duration_min": 120,
+   "start": "Sat 01 Jul 2023 09:00"
+  }
+ ]
+}

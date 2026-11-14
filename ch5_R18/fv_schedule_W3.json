@@ -1,0 +1,95 @@
+{
+ "id": "W3",
+ "period": "jun",
+ "weeks": 2,
+ "events": [
+  {
+   "event": "W3-S01",
+   "building": "SBRC",
+   "mode": 6,
+   "start_minute": 243990,
+   "duration_min": 120,
+   "start": "Mon 19 Jun 2023 10:30"
+  },
+  {
+   "event": "W3-S02",
+   "building": "SBRC",
+   "mode": 6,
+   "start_minute": 245370,
+   "duration_min": 60,
+   "start": "Tue 20 Jun 2023 09:30"
+  },
+  {
+   "event": "W3-S03",
+   "building": "SBRC",
+   "mode": 6,
+   "start_minute": 246900,
+   "duration_min": 240,
+   "start": "Wed 21 Jun 2023 11:00"
+  },
+  {
+   "event": "W3-S04",
+   "building": "SBRC",
+   "mode": 6,
+   "start_minute": 248280,
+   "duration_min": 120,
+   "start": "Thu 22 Jun 2023 10:00"
+  },
+  {
+   "event": "W3-S05",
+   "building": "SBRC",
+   "mode": 6,
+   "start_minute": 249660,
+   "duration_min": 60,
+   "start": "Fri 23 Jun 2023 09:00"
+  },
+  {
+   "event": "W3-S06",
+   "building": "SBRC",
+   "mode": 6,
+   "start_minute": 253950,
+   "duration_min": 120,
+   "start": "Mon 26 Jun 2023 08:30"
+  },
+  {
+   "event": "W3-S07",
+   "building": "SBRC",
+   "mode": 6,
+   "start_minute": 255360,
+   "duration_min": 120,
+   "start": "Tue 27 Jun 2023 08:00"
+  },
+  {
+   "event": "W3-S08",
+   "building": "SBRC",
+   "mode": 6,
+   "start_minute": 256890,
+   "duration_min": 240,
+   "start": "Wed 28 Jun 2023 09:30"
+  },
+  {
+   "event": "W3-S09",
+   "building": "SBRC",
+   "mode": 6,
+   "start_minute": 258300,
+   "duration_min": 60,
+   "start": "Thu 29 Jun 2023 09:00"
+  },
+  {
+   "event": "W3-S10",
+   "building": "SBRC",
+   "mode": 6,
+   "start_minute": 259830,
+   "duration_min": 240,
+   "start": "Fri 30 Jun 2023 10:30"
+  },
+  {
+   "event": "W3-S11",
+   "building": "SBRC",
+   "mode": 6,
+   "start_minute": 261180,
+   "duration_min": 60,
+   "start": "Sat 01 Jul 2023 09:00"
+  }
+ ]
+}

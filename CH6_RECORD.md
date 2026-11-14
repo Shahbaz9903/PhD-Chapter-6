@@ -35,6 +35,15 @@ claude/ch6_proposal_v2.md), formulation of rev 123 Section 5.2 (claude/ch6_propo
 | C-13 | Time and repeatability | One 60 s budget covers every stage of a re-plan, including a re-solve with binaries. scipy.optimize.milp exposes no thread count or seed; repeatability is tested (bit-identical repeat solves) and gate 6 repeats the test on the PC |
 | C-14 | Release layout | The zip unpacks into its own folder, Downloads\ch6_R1 (decision 5A). The guard refuses any unlisted file in that folder that shadows an imported module, checks the scipy version and prints the manifest's SHA-256 for comparison with the registered value. g2b_engine.py stays in Downloads and is not copied |
 
+| C-15 | C4R's floor F0 | Per battery and day of D: discharge energy delivered beyond the schedule between 16:00 and 22:00, sum of max(0, max(actual, 0) - max(schedule, 0)) / 60; charging less than scheduled is not delivery. F0 is the 90th percentile over the 14 days, taken as an observed day. Each cell uses the C4 run at 222 V of D in that cell (ch6_c4r_settings.json holds the values and the logs' SHA-256) |
+| C-16 | C4R's three rules | Spread: off-peak grid top-up sized to finish at the next 07:00 (any day), at least 15 minutes assumed left, up to rated. Floor: active over the whole peak window, on scheduled discharge only; the corrector is not bound; the top-up level is raised to the floor when the floor lies above 50 %. Ceiling: no scheduled charging at the PV-bus batteries from midnight to 13:00 while at or above the ceiling. Everything else of the engine's schedule is repeated line for line |
+| C-17 | How the Chapter 5 code is used | CH5-R18 is shipped unchanged in ch5_R18 and makes every drop A run. run_ch6.py replaces four things at run time: where the Chapter 5 guard looks for inputs (the folder above the release, still hash-checked), the period table, the run name, and for C4R the engine's tou_step |
+| C-18 | Declared FMU stop | The last simulated day of the run's window: 15 (D), 22 (W), 36 (U1), 64 (U2), 120 (U3), 183 (U4), 239 (U5). D, U1 and U4 equal the Chapter 5 values |
+| C-19 | Run names | CH6R1_arm_pvN_srcM_window_uvT, then seed, variant and perturbation. A run at a selected target is listed as uvsel and its files carry the target |
+| C-20 | C4R outside the primary cell | At 9 MVA and at 25 MVA, PV x9, C4R runs its kept setting with that cell's own F0 |
+| C-21 | Kept setting and selected targets | Written once by ch6_select.py to CH6R1_selection.json in the results folder, with the KPI rows and the SHA-256 of each results file used; a later call must reproduce the entry |
+| C-22 | Installation | Each build unpacks into a folder named after its version (ch6_R1_dev3, finally ch6_R1) |
+
 ## 3a. Author's decisions of 15 November 2026
 | # | Decision |
 |---|---|
@@ -65,13 +74,23 @@ equal to the cloud workspace to the printed digits.
   the last digit may fall either side. Not expected to matter with measured kWh values.
 - D-3. Reported tier values are model values; they can exceed the recomputed physical value by the cap tolerance.
 
+- D-6 (open, needs the author before Part 1). What the Chapter 5 logs of D say about C4R as proposed. At
+  7 MVA, PV x1, C4 at 222 V cut 7,020 of its 8,766 kWh between 07:00 and 16:00, 1,746 kWh between 16:00 and
+  22:00 and 1 kWh after 22:00; at 220 V, 440 of 489 kWh fell between 07:00 and 16:00. In the minutes with a
+  cut the mean battery state of charge was 11.5 % (222 V) and 16.1 % (220 V), against a lower rail of 10 %:
+  services are cut on weekdays once the batteries are empty. F0 as defined is 104.5 kWh at the SBRC battery and
+  0.6 to 3.5 kWh at the other six. C4R as proposed (spread from 22:00, an evening floor of F0, a morning
+  ceiling) therefore changes little at the hours and batteries where the cut arises, and would be a weak
+  baseline. The code accepts two further parameters (an off-peak top-up level and a floor as a state of
+  charge), so a stronger rule can be registered by changing ch6_c4r_settings.json only.
+
 ## 5. Not yet built, and what each needs
 | Item | Needs |
 |---|---|
-| Drop A: new fortnights, C4R, perturbation pass-through, runner plan, gates 7a, 8, 9 | The CH5-R18 release source (ch5_R18.zip): run_ch5.py, vr_c4.py, the adapter, campaign_runner.py, ch5_guard.py |
-| KPI cross-check | analysis_ref kpis.py from the same zip: ch6_kpi.primary must reproduce the Chapter 5 values (C4, 7 MVA, D: 8,766 kWh) |
+| Drop A | Built in dev3. Its runs wait for registration Part 1 |
+| KPI cross-check | Done 15 Nov (section 3a) |
 | Interface layer (corridor, power tracking, schedule with floors), forecasts, K in planner units | The same source, plus K_probe_src7_pv1.json and one logged C4 run of D |
-| Final run names | The runner's name grammar |
+| Final run names | Done in dev3 (C-19) |
 | Gates 1, 2, 4 | Logged Chapter 5 runs of D (C1 and C4 at 7 MVA) |
 
 ## 6. Reviews

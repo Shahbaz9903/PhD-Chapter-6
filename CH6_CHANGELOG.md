@@ -24,3 +24,19 @@ Nothing is edited in place after a tag.
 - The release now unpacks into its own folder ch6_R1 (5A).
 - docs/REGISTRATION_PART0.md replaces the draft (1A).
 - Still a development snapshot: no entry script, makes no run.
+
+## CH6-R1.dev3 (15 Nov 2026): drop A, the runs that need no planner
+- ch5_R18/: the 90 code files of CH5-R18 and its manifest, byte for byte (run_ch5.py, the adapter, C4).
+- run_ch6.py: entry script. Verifies this release and lets the Chapter 5 guard verify its files and the inputs
+  in the folder above; adds the Chapter 6 windows to the Chapter 5 driver; names the run by the matrix; for
+  C4R installs the rule-based schedule; adds a "ch6" block to the metadata. `--check` does all of that
+  without a simulation.
+- ch6_c4r.py, ch6_c4r_settings.json, ch6_f0.py: the C4R schedule (spread, floor, ceiling), its four candidate
+  settings and the evening floors computed from the Chapter 5 C4 logs of D in three cells.
+- ch6_runs.py: final run names, the 17 reused Chapter 5 run names, phase 1 stages and running order.
+- ch6_campaign.py (list, run by stage), ch6_select.py (the selection rules applied to open runs),
+  ch6_gates.py (gates 7a, 8 and 9).
+- test_ch6_dropa.py: 221 checks, including exact agreement of the C4R step with the engine's own
+  tou_step when its rules are off.
+- Each build now unpacks into its own folder (this one: ch6_R1_dev3), so nothing is overwritten.
+- No campaign run may be made with a development build: phase 1 starts after registration Part 1.

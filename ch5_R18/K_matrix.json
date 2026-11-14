@@ -1,0 +1,150 @@
+{
+ "convention": "pu per kW of NET INJECTION, 250 V L-N base",
+ "buses": [
+  "2",
+  "4",
+  "10",
+  "11",
+  "12",
+  "13",
+  "14",
+  "16",
+  "17"
+ ],
+ "K": {
+  "2": {
+   "bess:SBRC": NaN,
+   "bess:MikeCodd": NaN,
+   "bess:SciSpace": NaN,
+   "bess:iAccel": NaN,
+   "bess:AIIM": NaN,
+   "bess:Central": NaN,
+   "bess:Ent1": NaN,
+   "resp_dr": NaN,
+   "sbrc_hvac": NaN,
+   "ent1_hvac": NaN,
+   "ev": NaN
+  },
+  "4": {
+   "bess:SBRC": NaN,
+   "bess:MikeCodd": NaN,
+   "bess:SciSpace": NaN,
+   "bess:iAccel": NaN,
+   "bess:AIIM": NaN,
+   "bess:Central": NaN,
+   "bess:Ent1": NaN,
+   "resp_dr": NaN,
+   "sbrc_hvac": NaN,
+   "ent1_hvac": NaN,
+   "ev": NaN
+  },
+  "10": {
+   "bess:SBRC": 2.238039765e-07,
+   "bess:MikeCodd": 1.712e-07,
+   "bess:SciSpace": 1.712e-07,
+   "bess:iAccel": 2.017333333e-07,
+   "bess:AIIM": 1.400566667e-05,
+   "bess:Central": 1.679333333e-07,
+   "bess:Ent1": 1.837987034e-07,
+   "resp_dr": 4.034805963e-06,
+   "sbrc_hvac": 2.238039765e-07,
+   "ent1_hvac": 1.837987034e-07,
+   "ev": 2.238039765e-07
+  },
+  "11": {
+   "bess:SBRC": 2.081524133e-07,
+   "bess:MikeCodd": 2.102e-07,
+   "bess:SciSpace": 2.1e-07,
+   "bess:iAccel": 1.507606667e-05,
+   "bess:AIIM": 2.018e-07,
+   "bess:Central": 2.034666667e-07,
+   "bess:Ent1": 2.230343853e-07,
+   "resp_dr": 1.115837396e-06,
+   "sbrc_hvac": 2.081524133e-07,
+   "ent1_hvac": 2.230343853e-07,
+   "ev": 2.081524133e-07
+  },
+  "12": {
+   "bess:SBRC": 1.765817388e-07,
+   "bess:MikeCodd": 1.512373333e-05,
+   "bess:SciSpace": 1.512586667e-05,
+   "bess:iAccel": 2.092e-07,
+   "bess:AIIM": 1.706e-07,
+   "bess:Central": 2.748666667e-07,
+   "bess:Ent1": 1.284594197e-06,
+   "resp_dr": 2.792692218e-06,
+   "sbrc_hvac": 1.765817388e-07,
+   "ent1_hvac": 1.284594197e-06,
+   "ev": 1.765817388e-07
+  },
+  "13": {
+   "bess:SBRC": 1.731036137e-07,
+   "bess:MikeCodd": 2.752e-07,
+   "bess:SciSpace": 2.750666667e-07,
+   "bess:iAccel": 2.029333333e-07,
+   "bess:AIIM": 1.673333333e-07,
+   "bess:Central": 1.408126667e-05,
+   "bess:Ent1": 7.132308186e-07,
+   "resp_dr": 2.33028464e-06,
+   "sbrc_hvac": 1.731036137e-07,
+   "ent1_hvac": 7.132308186e-07,
+   "ev": 1.731036137e-07
+  },
+  "14": {
+   "bess:SBRC": 1.729698396e-07,
+   "bess:MikeCodd": 2.749333333e-07,
+   "bess:SciSpace": 2.748666667e-07,
+   "bess:iAccel": 2.028666667e-07,
+   "bess:AIIM": 1.672e-07,
+   "bess:Central": 2.826e-07,
+   "bess:Ent1": 9.4554e-06,
+   "resp_dr": 1.424654132e-06,
+   "sbrc_hvac": 1.729698396e-07,
+   "ent1_hvac": 9.4554e-06,
+   "ev": 1.729698396e-07
+  },
+  "16": {
+   "bess:SBRC": 1.43080036e-05,
+   "bess:MikeCodd": 1.716666667e-07,
+   "bess:SciSpace": 1.712e-07,
+   "bess:iAccel": 2.018666667e-07,
+   "bess:AIIM": 2.172e-07,
+   "bess:Central": 1.678e-07,
+   "bess:Ent1": 1.838985397e-07,
+   "resp_dr": 7.894958597e-07,
+   "sbrc_hvac": 1.43080036e-05,
+   "ent1_hvac": 1.838985397e-07,
+   "ev": 1.43080036e-05
+  },
+  "17": {
+   "bess:SBRC": 5.834468e-05,
+   "bess:MikeCodd": 1.728666667e-07,
+   "bess:SciSpace": 1.712666667e-07,
+   "bess:iAccel": 2.016666667e-07,
+   "bess:AIIM": 2.167333333e-07,
+   "bess:Central": 1.674666667e-07,
+   "bess:Ent1": 1.841980488e-07,
+   "resp_dr": 7.872532885e-07,
+   "sbrc_hvac": 5.834468e-05,
+   "ent1_hvac": 1.841980488e-07,
+   "ev": 5.834468e-05
+  }
+ },
+ "provenance": {
+  "bess:SBRC": "own-bus 5.8345e-05 pu/kW (workbook dVdP_Network, summer); cross terms as CSV ratios from 3 qualified probes; csv own 5.8152e-05 (-0.33 %% vs workbook)",
+  "bess:MikeCodd": "own-bus 1.5124e-05 pu/kW (workbook dVdP_Network, summer); cross terms as CSV ratios from 3 qualified probes; csv own 1.5124e-05 (+0.00 %% vs workbook)",
+  "bess:SciSpace": "own-bus 1.5126e-05 pu/kW (workbook dVdP_Network, summer); cross terms as CSV ratios from 4 qualified probes; csv own 1.5126e-05 (-0.00 %% vs workbook)",
+  "bess:iAccel": "own-bus 1.5076e-05 pu/kW (workbook dVdP_Network, summer); cross terms as CSV ratios from 3 qualified probes; csv own 1.5076e-05 (-0.00 %% vs workbook)",
+  "bess:AIIM": "own-bus 1.4006e-05 pu/kW (workbook dVdP_Network, summer); cross terms as CSV ratios from 3 qualified probes; csv own 1.4006e-05 (-0.00 %% vs workbook)",
+  "bess:Central": "own-bus 1.4081e-05 pu/kW (workbook dVdP_Network, summer); cross terms as CSV ratios from 3 qualified probes; csv own 1.4081e-05 (-0.00 %% vs workbook)",
+  "bess:Ent1": "own-bus 9.4554e-06 pu/kW (workbook dVdP_Network, summer); cross terms as CSV ratios from 4 qualified probes; csv own 9.4709e-06 (+0.16 %% vs workbook)",
+  "resp_dr": "fleet coefficient per bus from 14 resp_dr rows (storage_shift excluded), sign flipped to net injection",
+  "sbrc_hvac": "co-located with BESS_SBRC at bus 17: same coefficients",
+  "ent1_hvac": "co-located with BESS_Ent1 at bus 14: same coefficients",
+  "ev": "EV charger at bus 17: same coefficients as BESS_SBRC"
+ },
+ "unmeasured_buses": [
+  "2",
+  "4"
+ ]
+}

@@ -3,12 +3,15 @@
   python tools/build_release.py            (refuses a dirty tree or an untagged commit)
   python tools/build_release.py --dev      (allows an untagged commit; still refuses a dirty tree)
 
-Writes dist/<version>.zip holding every tracked release file plus ch6_manifest.json, all inside the folder ch6_R1/,
+Writes dist/<version>.zip holding every tracked release file plus ch6_manifest.json, all inside one folder named after the version,
 and dist/<version>.zip.sha256. tools/ and docs/ are tracked in git but only docs/ ships.
 """
 import hashlib, json, os, subprocess, sys, zipfile, datetime
 
-FOLDER = "ch6_R1"          # the release unpacks into Downloads\\ch6_R1 (author's decision 5A, 15 Nov 2026)
+# The release unpacks into its own folder in Downloads (author's decision 5A, 15 Nov 2026). Each build has
+# its own folder name (CH6-R1.dev3 -> ch6_R1_dev3, CH6-R1 -> ch6_R1), so installing one never overwrites another.
+def folder_of(version):
+    return version.replace("CH6-", "ch6_").replace(".", "_")
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
@@ -22,6 +25,7 @@ def main():
         sys.exit("refused: the git tree has uncommitted changes")
     commit = git("rev-parse", "HEAD")
     version = open(os.path.join(ROOT, "VERSION")).read().strip()
+    FOLDER = folder_of(version)
     tags = git("tag", "--points-at", "HEAD").split()
     if version not in tags and not dev:
         sys.exit("refused: HEAD is not tagged %s (tags here: %s)" % (version, tags or "none"))

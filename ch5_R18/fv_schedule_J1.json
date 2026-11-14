@@ -1,0 +1,71 @@
+{
+ "id": "J1",
+ "period": "jan",
+ "weeks": 2,
+ "events": [
+  {
+   "event": "J1-S01",
+   "building": "SBRC",
+   "mode": 5,
+   "start_minute": 12120,
+   "duration_min": 60,
+   "start": "Mon 09 Jan 2023 10:00"
+  },
+  {
+   "event": "J1-S02",
+   "building": "SBRC",
+   "mode": 6,
+   "start_minute": 13740,
+   "duration_min": 60,
+   "start": "Tue 10 Jan 2023 13:00"
+  },
+  {
+   "event": "J1-S03",
+   "building": "SBRC",
+   "mode": 4,
+   "start_minute": 15000,
+   "duration_min": 60,
+   "start": "Wed 11 Jan 2023 10:00"
+  },
+  {
+   "event": "J1-S04",
+   "building": "SBRC",
+   "mode": 5,
+   "start_minute": 16620,
+   "duration_min": 60,
+   "start": "Thu 12 Jan 2023 13:00"
+  },
+  {
+   "event": "J1-S05",
+   "building": "SBRC",
+   "mode": 6,
+   "start_minute": 17880,
+   "duration_min": 120,
+   "start": "Fri 13 Jan 2023 10:00"
+  },
+  {
+   "event": "J1-E01",
+   "building": "Ent1",
+   "mode": 2,
+   "start_minute": 18120,
+   "duration_min": 120,
+   "start": "Fri 13 Jan 2023 14:00"
+  },
+  {
+   "event": "J1-S06",
+   "building": "SBRC",
+   "mode": 5,
+   "start_minute": 19320,
+   "duration_min": 60,
+   "start": "Sat 14 Jan 2023 10:00"
+  },
+  {
+   "event": "J1-S07",
+   "building": "SBRC",
+   "mode": 5,
+   "start_minute": 20940,
+   "duration_min": 60,
+   "start": "Sun 15 Jan 2023 13:00"
+  }
+ ]
+}
