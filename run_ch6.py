@@ -84,6 +84,11 @@ def load_ch5():
     return ch5_guard, run_ch5
 
 
+def campaign_build(man):
+    """True for a release build (tagged, and not a development snapshot such as CH6-R1.dev6)."""
+    return ".dev" not in str(man.get("version", ".dev")) and not man.get("dev_build", False)
+
+
 def read_selection(out_dir):
     p = os.path.join(out_dir, SELECTION)
     if not os.path.isfile(p):
@@ -158,6 +163,10 @@ def main():
     man = ch6_guard.verify()
     if a.check:
         return check(man)
+    if not campaign_build(man):
+        print("[ch6] ABORT: %s is a development build; campaign runs are made with a release build only"
+              % man.get("version"))
+        return 2
     runs = ch6_runs.by_name()
     if a.run not in runs:
         print("[ch6] ABORT: %s is not a run of the registered matrix" % a.run)

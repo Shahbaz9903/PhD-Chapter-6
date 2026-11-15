@@ -135,7 +135,7 @@ def main():
     ap.add_argument("--stage", choices=STAGES)
     ap.add_argument("--max", type=int, default=None)
     a = ap.parse_args()
-    ch6_guard.verify()
+    man = ch6_guard.verify()
     out_dir = results_dir()
     if not os.path.isdir(out_dir):
         print("[campaign] ABORT: results folder not found: %s" % out_dir)
@@ -144,6 +144,10 @@ def main():
         return cmd_list(out_dir)
     if not a.stage:
         ap.error("run needs --stage")
+    if not run_ch6.campaign_build(man):
+        print("[campaign] ABORT: %s is a development build; campaign runs are made with a release build only"
+              % man.get("version"))
+        return 2
     return cmd_run(out_dir, a.stage, a.max)
 
 

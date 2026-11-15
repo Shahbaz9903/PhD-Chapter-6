@@ -468,6 +468,12 @@ def test_driver_wiring():
         ok(run("CH6R1_C4R_pv9_src25_U1_uv222") == 0 and seen["argv"][1:7] ==
            ["--controller", "C4", "--source", "25", "--pv-scale", "9"], "25 MVA cell")
         ok(run("CH6R1_C5_pv1_src7_D_uv222") == 2 and run("nonsense") == 2, "planner arms and unknown names refused")
+        for bad_man in ({"version": "CH6-R1.dev6", "git_commit": "0" * 40}, {"version": "CH6-R1.A", "dev_build": True}, {}):
+            ch6_guard.verify = lambda *a, **k: bad_man
+            ok(run("CH6R1_C4_pv1_src7_D_uv222_gate8_passthrough_age5") == 2 and not seen, "a development build makes no campaign run")
+        ok(run_ch6.campaign_build({"version": "CH6-R1.A", "dev_build": False}) and run_ch6.campaign_build({"version": "CH6-R1"}),
+           "a release build may run")
+        ch6_guard.verify = lambda *a, **k: {"version": "TEST", "git_commit": "0" * 40}
         # the engine must write where the selection was read
         open(os.path.join(tmp, "g2b_engine.py"), "w").write(FAKE_ENGINE.replace('"results"', '"elsewhere"'))
         fake_sha = hashlib.sha256(open(os.path.join(tmp, "g2b_engine.py"), "rb").read()).hexdigest()
