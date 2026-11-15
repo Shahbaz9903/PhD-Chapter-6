@@ -367,6 +367,11 @@ class BESSController:
 '''
 
 
+def meta_of(out, tag):
+    with open(os.path.join(out, tag + "_meta.json")) as f:
+        return json.load(f)
+
+
 def test_driver_wiring():
     """run_ch6.main with the Chapter 5 driver's main replaced by a stand-in that records what it was given."""
     import ch6_guard
@@ -392,6 +397,7 @@ def test_driver_wiring():
         seen["tag"] = run_ch5.run_tag("CH5-R18", "C4", 1, "7", 2, False)
         cosim = run_ch5.load_module("g2b_engine", ch5_guard.input_path("g2b_engine.py", fake_manifest()))
         seen["step"] = cosim.BESSController.tou_step
+        seen["summary"] = getattr(cosim, "print_summary", None)
         mp = os.path.join(cosim.OUTPUT_DIR, seen["tag"] + "_meta.json")
         if os.path.exists(mp) and "--overwrite" not in sys.argv:
             return 2                                      # as the Chapter 5 driver: results already exist
@@ -424,7 +430,15 @@ def test_driver_wiring():
         ok(run(name) == 0, "C4 run returns 0")
         ok(seen["tag"] == name and seen["argv"][1:] == ["--controller", "C4", "--source", "7", "--pv-scale", "1",
                                                         "--weeks", "2", "--period", "D"], "C4 tag and arguments")
-        ok(seen["step"].__name__ == "tou_step", "C4 keeps the engine's schedule")
+        ok(seen["step"].__name__ == "tou_step" and seen["summary"] is None, "C4 keeps the engine's schedule; an open run keeps its summary")
+        ok(meta_of(out, name)["ch6"]["attempt"] == 1, "first attempt recorded")
+        ok(run(name, ["--attempt", "2"]) == 0 and seen["tag"] == name + "_a2" and meta_of(out, name + "_a2")["ch6"]["attempt"] == 2
+           and os.path.isfile(os.path.join(out, name + "_meta.json")), "a second attempt gets a new name; the first stays")
+        ok(run("CH6R1_C4_pv1_src7_D_uv222_gate8_passthrough_age5", ["--attempt", "2"]) == 2 and not seen,
+           "no second attempt without a first")
+        for f_ in os.listdir(out):
+            if "_a2" in f_:
+                os.remove(os.path.join(out, f_))
         meta = json.load(open(os.path.join(out, name + "_meta.json")))
         ok(meta["ch6"]["version"] == "TEST" and meta["ch6"]["manifest_sha256"] == "m" * 64 and
            meta["ch6"]["c4r"] is None and meta["ch6"]["target_v"] == 222 and meta["ch6"]["stage"] == "gates" and
@@ -463,6 +477,10 @@ def test_driver_wiring():
         ok(run("CH6R1_C4R_pv1_src7_D_uv220") == 0 and
            json.load(open(os.path.join(out, "CH6R1_C4R_pv1_src7_D_uv220_meta.json")))["ch6"]["c4r"]["setting"] == 2,
            "kept setting is used")
+        ok(run("CH6R1_C4_pv1_src7_U1_uvsel_evs43") == 0 and callable(seen["summary"]), "a sealed run prints no summary")
+        for f_ in os.listdir(out):
+            if f_.startswith("CH6R1_C4_pv1_src7_U1_uv220_evs43"):
+                os.remove(os.path.join(out, f_))
         ok(run("CH6R1_C4_pv1_src7_U1_uvsel_evs43") == 0 and seen["tag"] == "CH6R1_C4_pv1_src7_U1_uv220_evs43"
            and seen["argv"][-4:] == ["--uv-target", "220", "--ev-seed", "43"], "selected target resolved")
         ok(run("CH6R1_C4R_pv9_src25_U1_uv222") == 0 and seen["argv"][1:7] ==
@@ -504,52 +522,90 @@ def test_driver_wiring():
 
         def fake_call(cmd, cwd=None, stdout=None, stderr=None):
             nm = cmd[cmd.index("--run") + 1]
-            calls.append(nm)
+            att = int(cmd[cmd.index("--attempt") + 1])
+            tag = nm + ("" if att == 1 else "_a%d" % att)
+            calls.append(tag)
             if mode[0] == "rc":
                 return 3
             twin = {"fmu_dead": {"a": mode[0] == "twin"}, "frozen_from": None}
-            json.dump({"run": nm, "status": "complete", "twin_check": twin,
-                       "ch6": {"matrix_name": nm, "c4r": {"setting": int(nm[-1])}}},
-                      open(os.path.join(out, nm + "_meta.json"), "w"))
+            json.dump({"run": tag, "status": "complete", "twin_check": twin,
+                       "ch6": {"matrix_name": nm, "attempt": att, "c4r": {"setting": int(nm[-1])}}},
+                      open(os.path.join(out, tag + "_meta.json"), "w"))
             if mode[0] != "nofile":
-                open(os.path.join(out, nm + "_results.csv"), "w").write("minute\n")
+                open(os.path.join(out, tag + "_results.csv"), "w").write("minute\n")
             return 0
         subprocess.call = fake_call
+
+        def wipe(nm):
+            for f_ in os.listdir(out):
+                if f_.startswith(nm) and "_console" not in f_:
+                    os.remove(os.path.join(out, f_))
         try:
             W = ["CH6R1_C4R_pv1_src7_W_uv222_setting%d" % k for k in (1, 2, 3, 4)]
+            run_w = lambda mx=None, retry=False: ch6_campaign.cmd_run(out, "c4r_W", mx, retry)
+            ok(run_w() == 1 and calls == [], "no later stage before gates 7a and 8 are scored")
+            ch6_gates.record(out, "7a", "PASS", {}); ch6_gates.record(out, "8", "FAIL", {})
+            ok(run_w() == 1 and calls == [] and not ch6_campaign.gates_passed(out), "a failed gate 8 holds the later stages")
+            ch6_gates.record(out, "8", "PASS", {})
+            ok(ch6_campaign.gates_passed(out), "the latest scoring of each gate decides")
             mode[0] = "rc"
-            ok(ch6_campaign.cmd_run(out, "c4r_W", None) == 1 and calls == W[:1], "a non-zero exit stops the campaign")
+            ok(run_w() == 1 and calls == W[:1], "a non-zero exit stops the campaign")
             mode[0] = "twin"
-            ok(ch6_campaign.cmd_run(out, "c4r_W", None) == 1 and calls == W[:1] * 2, "a failed twin stops the campaign")
-            def wipe(nm):
-                for f_ in os.listdir(out):
-                    if f_.startswith(nm) and "_console" not in f_:
-                        os.remove(os.path.join(out, f_))
+            ok(run_w() == 1 and calls == W[:1] * 2, "a failed twin stops the campaign")
             ok(ch6_campaign.state(by[W[0]], out, sel)[0] == "building twin check failed or absent", "a dead twin is not complete")
-            calls.clear(); mode[0] = "nofile"
-            wipe(W[0])
-            ok(ch6_campaign.cmd_run(out, "c4r_W", None) == 1 and calls == W[:1], "a missing results file stops the campaign")
             calls.clear(); mode[0] = "ok"
-            ok(ch6_campaign.cmd_run(out, "c4r_W", None) == 1 and calls == [], "a run in a bad state is not made again or skipped")
+            ok(run_w() == 1 and calls == [], "without --retry a run in a bad state is neither made again nor skipped")
+            mode[0] = "nofile"
+            ok(run_w(retry=True) == 1 and calls == [W[0] + "_a2"], "--retry makes it again under a new name")
+            ok(ch6_campaign.latest(by[W[0]], out, sel) == ("results file missing", W[0] + "_a2", 2), "the latest attempt decides")
+            mode[0] = "twin"
+            ok(run_w(retry=True) == 1 and calls == [W[0] + "_a2", W[0] + "_a3"], "third attempt")
+            mode[0] = "ok"
+            ok(run_w(retry=True) == 1 and len(calls) == 2, "three attempts at most")
+            ok(all(os.path.isfile(os.path.join(out, W[0] + s + "_meta.json")) for s in ("", "_a2", "_a3")), "every attempt's files stay")
             wipe(W[0])
-            ok(ch6_campaign.cmd_run(out, "c4r_W", 1) == 0 and calls == W[:1], "--max limits the runs made")
-            ok(ch6_campaign.cmd_run(out, "c4r_W", None) == 0 and calls == W[:3], "complete runs are skipped, missing ones made")
-            ok(len([f_ for f_ in os.listdir(out) if f_.startswith(W[0] + "_console")]) >= 3, "console logs of earlier attempts are kept")
+            calls.clear()
+            ok(run_w(mx=1) == 0 and calls == W[:1], "--max limits the runs made")
+            open(os.path.join(out, W[1] + "_ch5log.csv"), "w").write("minute\n")       # an interrupted run: files, no metadata
+            ok(ch6_campaign.state(by[W[1]], out, sel)[0].startswith("files without metadata") and run_w() == 1 and calls == W[:1],
+               "an interrupted run is seen and not overwritten")
+            ok(run_w(retry=True) == 0 and calls == [W[0], W[1] + "_a2", W[2]], "complete runs are skipped, the interrupted one remade, missing ones made")
+            ok(ch6_campaign.state(by[W[1]], out, sel) == ("complete", W[1] + "_a2"), "the remade run is the run")
+            ok(len([f_ for f_ in os.listdir(out) if f_.startswith(W[0] + "_console")]) >= 3, "console logs of earlier tries are kept")
+            calls.clear()
+            json.dump({}, open(os.path.join(out, run_ch6.SELECTION), "w"))
+            ok(ch6_campaign.cmd_run(out, "c4r_D", None) == 1 and calls == [], "a stage that needs a selection stops and says so")
+            json.dump(sel, open(os.path.join(out, run_ch6.SELECTION), "w"))
             open(ch6_campaign.STOP_FILE, "w").close()
             try:
-                calls.clear()
                 ok(ch6_campaign.cmd_run(out, "c4r_D", None) == 0 and calls == [], "STOP_CH6 stops before the next run")
             finally:
                 os.remove(ch6_campaign.STOP_FILE)
         finally:
             subprocess.call = real_call
-        json.dump({"run": "x", "status": "INVALID: building twin failed", "twin_check": {"fmu_dead": {"a": True},
-                  "frozen_from": 5}}, open(os.path.join(out, "CH6R1_C4_pv1_src7_U2_uv222_meta.json"), "w"))
-        ok(ch6_campaign.state(by["CH6R1_C4_pv1_src7_U2_uv222"], out, sel)[0].startswith("INVALID") and
-           not ch6_campaign.twin_ok(out, "CH6R1_C4_pv1_src7_U2_uv222"), "a failed twin is seen")
-        ok(ch6_gates.gate9(out) == 1, "gate 9 fails on a failed twin")
-        os.remove(os.path.join(out, "CH6R1_C4_pv1_src7_U2_uv222_meta.json"))
-        ok(ch6_gates.gate9(out) == 2, "gate 9 is not scored without runs in every new fortnight")
+        # gate 9
+        u2 = "CH6R1_C4_pv1_src7_U2_uv222"
+        bad_meta = {"run": "x", "status": "INVALID: building twin failed", "twin_check": {"fmu_dead": {"a": True}, "frozen_from": 5}}
+        ok(ch6_gates.gate9(out) == 2, "gate 9 is not scored while runs of the new windows are missing")
+        json.dump(bad_meta, open(os.path.join(out, u2 + "_meta.json"), "w"))
+        ok(ch6_campaign.state(by[u2], out, sel)[0].startswith("INVALID") and not ch6_campaign.twin_ok(out, u2), "a failed twin is seen")
+        ok(ch6_gates.gate9(out) == 2, "one failed attempt does not fail gate 9: the run is made again")
+        json.dump(bad_meta, open(os.path.join(out, u2 + "_a2_meta.json"), "w"))
+        json.dump(bad_meta, open(os.path.join(out, u2 + "_a3_meta.json"), "w"))
+        ok(ch6_gates.gate9(out) == 1 and not ch6_campaign.gates_passed(out, ("9",)), "three failed attempts fail gate 9")
+        for s in ("", "_a2", "_a3"):
+            os.remove(os.path.join(out, u2 + s + "_meta.json"))
+        for r in ch6_runs.phase1():
+            if r["window"] in ch6_gates.NEW_WINDOWS:
+                st, tag = ch6_campaign.state(r, out, sel)
+                if st != "complete":
+                    c6 = {"matrix_name": r["name"], "attempt": 1, "c4r": {"setting": sel["C4R"]["setting"]} if r["arm"] == "C4R" else None}
+                    json.dump({"status": "complete", "twin_check": {"fmu_dead": {"a": False}, "frozen_from": None}, "ch6": c6},
+                              open(os.path.join(out, tag + "_meta.json"), "w"))
+                    open(os.path.join(out, tag + "_results.csv"), "w").write("minute\n")
+        ok(ch6_gates.gate9(out) == 0 and ch6_campaign.gates_passed(out, ("9",)), "gate 9 passes when every run of the new windows is complete")
+        os.remove(os.path.join(out, "CH6R1_C4R_pv1_src7_U5_uv224_results.csv"))
+        ok(ch6_gates.gate9(out) == 2, "one incomplete run of a new window withholds gate 9")
     finally:
         run_ch6.INPUT_ROOT, ch6_guard.verify, ch6_guard.sha256 = saved[0], saved[1], saved[2]
         sys.argv = saved[3]
@@ -591,6 +647,11 @@ def test_select_and_gates():
         sel = run_ch6.read_selection(tmp)
         ok(sel["C4"]["target"] == 220 and sel["C4"]["safe_on_D"] is True and len(sel["C4"]["rows"]) == 4, "C4 selects 220 V")
         ok(ch6_select.main(["c4-target"], tmp) == 0, "a second call confirms")
+        n224 = ch6_runs.reused_names()["C4_D_uv224"][0]
+        _results(os.path.join(tmp, n224 + "_results.csv"), 27000.0, 0.88, D["start_min"], D["end_min"])
+        ok(ch6_select.main(["c4-target"], tmp) == 1, "the same answer from other files is not confirmed")
+        _results(os.path.join(tmp, n224 + "_results.csv"), 28000.0, 0.88, D["start_min"], D["end_min"])
+        ok(ch6_select.main(["c4-target"], tmp) == 0, "the original files confirm again")
         try:
             ch6_select.main(["c4r-target"], tmp)
             ok(False, "c4r-target needs the setting first")
@@ -600,13 +661,15 @@ def test_select_and_gates():
         for k, s, v in ((1, 100.0, 0.85), (2, 300.0, 0.87), (3, 250.0, 0.87), (4, 250.0, 0.87)):
             n = "CH6R1_C4R_pv1_src7_W_uv222_setting%d" % k
             _results(os.path.join(tmp, n + "_results.csv"), s, v, W["start_min"], W["end_min"])
-            json.dump({"status": "complete"}, open(os.path.join(tmp, n + "_meta.json"), "w"))
+            json.dump({"status": "complete", "twin_check": {"fmu_dead": {"a": False}, "frozen_from": None},
+                       "ch6": {"matrix_name": n, "attempt": 1, "c4r": {"setting": k}}}, open(os.path.join(tmp, n + "_meta.json"), "w"))
         ok(ch6_select.main(["c4r-setting"], tmp) == 0 and run_ch6.read_selection(tmp)["C4R"]["setting"] == 3,
            "C4R keeps setting 3 (safe, least S, first listed on a tie)")
         for t, s, v, used in ((218, 10.0, 0.87, 3), (220, 400.0, 0.87, 3), (222, 405.0, 0.87, 3), (224, 9000.0, 0.87, 3)):
             n = "CH6R1_C4R_pv1_src7_D_uv%d" % t
             _results(os.path.join(tmp, n + "_results.csv"), s, v, D["start_min"], D["end_min"])
-            json.dump({"status": "complete", "ch6": {"c4r": {"setting": used}}}, open(os.path.join(tmp, n + "_meta.json"), "w"))
+            json.dump({"status": "complete", "twin_check": {"fmu_dead": {"a": False}, "frozen_from": None},
+                       "ch6": {"matrix_name": n, "attempt": 1, "c4r": {"setting": used}}}, open(os.path.join(tmp, n + "_meta.json"), "w"))
         ok(ch6_select.main(["c4r-target"], tmp) == 0, "c4r-target runs")
         sel = run_ch6.read_selection(tmp)
         ok(sel["C4R"]["target"] == 218 and sel["C4R"]["setting"] == 3 and sel["C4"]["target"] == 220, "C4R target; C4 kept")
@@ -617,7 +680,8 @@ def test_select_and_gates():
         ok(ch6_select.main(["c4r-target"], tmp) == 1 and open(os.path.join(tmp, run_ch6.SELECTION)).read() == before,
            "a different recomputation stops and writes nothing")
         # a D run made with another setting is refused
-        json.dump({"status": "complete", "ch6": {"c4r": {"setting": 1}}}, open(os.path.join(tmp, n + "_meta.json"), "w"))
+        json.dump({"status": "complete", "twin_check": {"fmu_dead": {"a": False}, "frozen_from": None},
+                   "ch6": {"matrix_name": n, "attempt": 1, "c4r": {"setting": 1}}}, open(os.path.join(tmp, n + "_meta.json"), "w"))
         try:
             ch6_select.main(["c4r-target"], tmp)
             ok(False, "wrong setting must be refused")
@@ -657,21 +721,35 @@ def test_select_and_gates():
                 r_.to_csv(os.path.join(tmp, nm + "_results.csv"), index=False)
                 l_.to_csv(os.path.join(tmp, nm + "_ch5log.csv"), index=False)
             json.dump(meta, open(os.path.join(tmp, new + "_meta.json"), "w"))
-        good = {"status": "complete", "ch6": {"ch5_args": args}}
+        healthy = {"fmu_dead": {"a": False}, "frozen_from": None}
+        good = {"status": "complete", "twin_check": healthy, "ch6": {"matrix_name": new, "attempt": 1, "ch5_args": args}}
         put(df, df, good)
         ok(ch6_gates.gate_pair(tmp, "7a") == 0, "gate 7a passes on equal files")
         put(df, d2, good)
         ok(ch6_gates.gate_pair(tmp, "7a") == 1, "gate 7a fails on a differing side log")
         put(d2, df, good)
         ok(ch6_gates.gate_pair(tmp, "7a") == 1, "gate 7a fails on differing results")
-        put(df, df, {"status": "INVALID", "ch6": {"ch5_args": args}})
+        import ch6_campaign
+        ok(json.load(open(os.path.join(tmp, ch6_campaign.GATE_RECORD)))[-1]["result"] == "FAIL" and
+           not ch6_campaign.gates_passed(tmp, ("7a",)), "each scoring is recorded; the latest decides")
+        put(df, df, {"status": "INVALID", "twin_check": healthy, "ch6": {"matrix_name": new, "attempt": 1, "ch5_args": args}})
         ok(ch6_gates.gate_pair(tmp, "7a") == 1, "gate 7a fails on an incomplete run")
-        put(df, df, {"status": "complete", "ch6": {"ch5_args": args + ["--uv-target", "220"]}})
+        put(df, df, {"status": "complete", "twin_check": healthy,
+                     "ch6": {"matrix_name": new, "attempt": 1, "ch5_args": args + ["--uv-target", "220"]}})
         ok(ch6_gates.gate_pair(tmp, "7a") == 1, "gate 7a fails on other arguments")
         put(df.iloc[:0], df.iloc[:0], good)
         df.iloc[:0].to_csv(os.path.join(tmp, oldn + "_results.csv"), index=False)
         df.iloc[:0].to_csv(os.path.join(tmp, oldn + "_ch5log.csv"), index=False)
         ok(ch6_gates.gate_pair(tmp, "7a") == 1, "gate 7a fails when nothing is compared")
+        put(df, df, good)
+        os.remove(os.path.join(tmp, new + "_meta.json"))
+        ok(ch6_gates.gate_pair(tmp, "7a") == 2, "gate 7a is not scored without the run's metadata")
+        put(df, df, good)
+        ok(ch6_gates.gate_pair(tmp, "7a") == 0 and ch6_campaign.gates_passed(tmp, ("7a",)), "gate 7a passes again and is recorded")
+        d2.to_csv(os.path.join(tmp, new + "_a2_results.csv"), index=False)
+        df.to_csv(os.path.join(tmp, new + "_a2_ch5log.csv"), index=False)
+        json.dump(dict(good, ch6=dict(good["ch6"], attempt=2)), open(os.path.join(tmp, new + "_a2_meta.json"), "w"))
+        ok(ch6_gates.gate_pair(tmp, "7a") == 1, "the gate is scored on the latest attempt")
     finally:
         ch6_guard.verify = saved
         shutil.rmtree(tmp)

@@ -175,9 +175,15 @@ def ch5_args(r, target):
     return a
 
 
-def file_tag(r, target):
-    """Name of the run's files: the matrix name with the resolved target."""
-    return r["name"].replace("_uvsel", "_uv%d" % int(target))
+MAX_ATTEMPTS = 3
+
+
+def file_tag(r, target, attempt=1):
+    """Name of the run's files: the matrix name with the resolved target. A run that did not end complete
+    is made again under a new name (suffix _a2, then _a3); nothing is overwritten."""
+    if not 1 <= int(attempt) <= MAX_ATTEMPTS:
+        raise ValueError("attempt must be 1 to %d" % MAX_ATTEMPTS)
+    return r["name"].replace("_uvsel", "_uv%d" % int(target)) + ("" if int(attempt) == 1 else "_a%d" % int(attempt))
 
 
 EXPECTED = {"gates": 7, "development": 16, "primary": 55, "seeds": 6, "c5nv": 9, "robustness": 26,

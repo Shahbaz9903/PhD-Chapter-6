@@ -2,12 +2,13 @@
 
     python ch6_gates.py 7a     carry-over: C4 run by this release on D equals the Chapter 5 run, value for value
     python ch6_gates.py 8      perturbation pass-through: the same with telemetry 5 minutes old
-    python ch6_gates.py 9      new fortnights: every finished run of W, U2, U3 and U5 is complete with healthy twins
+    python ch6_gates.py 9      new windows: every phase 1 run of W, U2, U3 and U5 is complete with healthy twins
     python ch6_gates.py 2 --part0-deposited     common random numbers (ch6_gates_logs.py), from Chapter 5 logs
     python ch6_gates.py 4 --part0-deposited     battery model and corridor half-width, from Chapter 5 logs
 
 Gates 7a and 8 compare every column of the results file and of the side log. Pass = no cell differs
-(a missing value equals a missing value). The run name inside a file is not data and is not compared.
+(a missing value equals a missing value). Columns named run, tag or scenario, if a file has them, hold
+the run name and are not compared. Each scoring of a gate is appended to CH6R1_gates.json in the results folder.
 """
 import json
 import os
@@ -62,15 +63,19 @@ def gate_pair(out_dir, gate):
         print("gate %s: NOT SCORED, the Chapter 5 run %s is not in %s" % (gate, ch6_runs.reused_names()[key], out_dir))
         return 2
     bad = []
+    import ch6_campaign
+    st, new = ch6_campaign.state(ch6_runs.by_name()[new], out_dir, {})       # the latest attempt's files
     mpath = os.path.join(out_dir, new + "_meta.json")
-    if os.path.isfile(mpath):
-        with open(mpath, "r", encoding="utf-8") as f:
-            meta = json.load(f)
-        want = ch6_runs.ch5_args(ch6_runs.by_name()[new], 222)
-        if meta.get("status") != "complete":
-            bad.append("the new run is not complete: %s" % meta.get("status"))
-        if (meta.get("ch6") or {}).get("ch5_args") != want:
-            bad.append("the new run was not made with the arguments %s" % want)
+    if not os.path.isfile(mpath):
+        print("gate %s: NOT SCORED, %s has not been made" % (gate, new + "_meta.json"))
+        return 2
+    with open(mpath, "r", encoding="utf-8") as f:
+        meta = json.load(f)
+    want = ch6_runs.ch5_args(ch6_runs.by_name()[PAIRS[gate][0]], 222)
+    if st != "complete":
+        bad.append("the new run is not complete: %s" % st)
+    if (meta.get("ch6") or {}).get("ch5_args") != want:
+        bad.append("the new run was not made with the arguments %s" % want)
     for suffix in ("_results.csv", "_ch5log.csv"):
         pa, pb = os.path.join(out_dir, new + suffix), os.path.join(out_dir, old + suffix)
         if not os.path.isfile(pa):
@@ -85,37 +90,62 @@ def gate_pair(out_dir, gate):
     for d in bad[:30]:
         print("   " + d)
     print("gate %s: %s" % (gate, "PASS" if not bad else "FAIL"))
+    record(out_dir, gate, "PASS" if not bad else "FAIL", {"new": new, "chapter5": old, "problems": bad[:30]})
     return 0 if not bad else 1
 
 
+def record(out_dir, gate, result, detail):
+    """Append one scoring to CH6R1_gates.json in the results folder (the runner reads the latest per gate)."""
+    import time
+    import ch6_campaign
+    p = os.path.join(out_dir, ch6_campaign.GATE_RECORD)
+    rec = []
+    if os.path.isfile(p):
+        with open(p, "r", encoding="utf-8") as f:
+            rec = json.load(f)
+    rec.append({"gate": gate, "result": result, "time": time.strftime("%Y-%m-%dT%H:%M:%S"), "detail": detail})
+    with open(p + ".tmp", "w", encoding="utf-8") as f:
+        json.dump(rec, f, indent=1)
+        f.write("\n")
+    os.replace(p + ".tmp", p)
+
+
+NEW_WINDOWS = ("W", "U2", "U3", "U5")
+
+
 def gate9(out_dir):
+    """Pass: every phase 1 run of every new window is complete with healthy twins. Fail: a run of a new
+    window did not end complete in three attempts. Otherwise not yet scored."""
     sel = run_ch6.read_selection(out_dir)
     import ch6_campaign
-    seen, bad = {}, []
+    n, done, failed, waiting = {}, {}, [], []
     for r in ch6_runs.phase1():
-        if r["window"] not in ("W", "U2", "U3", "U5"):
+        w = r["window"]
+        if w not in NEW_WINDOWS:
             continue
-        st, tag = ch6_campaign.state(r, out_dir, sel)
-        if st in ("missing", "needs selection"):
-            continue
-        ok = st == "complete" and ch6_campaign.twin_ok(out_dir, tag)
-        seen.setdefault(r["window"], [0, 0])
-        seen[r["window"]][0] += 1
-        seen[r["window"]][1] += ok
-        if not ok:
-            bad.append("%s: %s" % (tag, st))
-    for w in ("W", "U2", "U3", "U5"):
-        n = seen.get(w, [0, 0])
-        print("gate 9: %-2s %d finished runs, %d complete with healthy twins" % (w, n[0], n[1]))
-    for b in bad:
+        n[w] = n.get(w, 0) + 1
+        st, tag, attempt = ch6_campaign.latest(r, out_dir, sel)
+        if st == "complete" and ch6_campaign.twin_ok(out_dir, tag):
+            done[w] = done.get(w, 0) + 1
+        elif st in ("missing", "needs selection"):
+            pass
+        elif attempt >= ch6_runs.MAX_ATTEMPTS:
+            failed.append("%s: %s (attempt %d)" % (tag, st, attempt))
+        else:
+            waiting.append("%s: %s (attempt %d; make it again with --retry)" % (tag, st, attempt))
+    for w in NEW_WINDOWS:
+        print("gate 9: %-2s %d of %d runs complete with healthy twins" % (w, done.get(w, 0), n[w]))
+    for b in failed + waiting:
         print("   " + b)
-    if bad:
+    if failed:
         print("gate 9: FAIL")
+        record(out_dir, "9", "FAIL", {"failed": failed})
         return 1
-    if any(w not in seen for w in ("U2", "U3", "U5")):
-        print("gate 9: NOT YET SCORED for every new fortnight (no finished run in some)")
+    if any(done.get(w, 0) < n[w] for w in NEW_WINDOWS):
+        print("gate 9: NOT YET SCORED (runs of the new windows are still to be made or made again)")
         return 2
     print("gate 9: PASS")
+    record(out_dir, "9", "PASS", {"runs": dict(n)})
     return 0
 
 

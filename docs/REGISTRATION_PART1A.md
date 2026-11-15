@@ -65,9 +65,12 @@ A window must hold every one of its minutes exactly once with finite values, or 
      hours left (at least 0.25 h), up to rated power. The engine charges at rated power from 22:00.
   2. Top-up level and reserve. Off-peak grid charging runs to the top-up level (the engine: 50 %). During
      the peak window, scheduled discharge stops once the state of charge is at or below the reserve floor.
-     The corrector's own voltage action is not bound by the floor. The schedule's last step and ramp-down
-     carry a battery up to about 2.2 points below the floor at the 400 kW battery and under 1 point at the
-     others.
+     The corrector's own voltage action is not bound by the floor. Charging stops 0.5 point under the
+     top-up level. The schedule's last step and ramp-down carry a battery below the floor: at rated
+     discharge by up to 3.5 points at the 400 kW, 600 kWh battery, 2.6 points at the 220 kW, 450 kWh battery
+     and 1.3 points at the five 110 kW batteries.
+     The peak window is the engine's: 07:00 to 22:00, Monday to Friday. Weekends are off-peak throughout, so
+     there is no scheduled discharge and the spread top-up also runs in daytime.
   3. Ceiling. At the batteries on PV buses, no scheduled charging between 00:00 and 13:00 while the state of
      charge is at or above 90 %.
 - C4R's four candidate settings, the same in every cell, in this order:
@@ -79,8 +82,9 @@ A window must hold every one of its minutes exactly once with finite values, or 
   | 3 | 90 % | 75 % |
   | 4 | 70 % | 50 % |
 
-  90 % is the highest level the engine's charge latch lets a battery hold. The levels are tuned candidates:
-  no source was found that prescribes them, and the paper says so.
+  90 % is 5 points under the upper rail, the level at which the engine's charge latch releases; no
+  candidate may exceed it. The levels are tuned candidates: no source was found that prescribes them, and
+  the paper says so.
 - Warm-up: every arm runs its own logic at its own target from minute 0.
 
 ## 6. Targets and selection
@@ -92,7 +96,12 @@ Every arm is run at corrector targets of 218, 220, 222 and 224 V.
   S by less than the smallest effect (the larger of 5 % of the least S and 10 kWh) is a candidate, and the
   highest candidate is selected. If no target has N = 0, the arm takes 224 V and is flagged "no safe setting
   on D".
-- A selection is written once by ch6_select.py with the rows it used. A later call must reproduce it.
+- A selection is written once by ch6_select.py with the rows it used and the SHA-256 of each results file.
+  A later call must reproduce both, or it stops.
+- C5 and C5-NV will take their targets by this same rule from their own four runs of D. This is fixed here
+  and is not left to Part 1b.
+- An arm flagged "no safe setting on D" is reported as such. For C5 it gives the verdict "No" (Section 7);
+  for a comparator it has no effect on the rules, and the comparator runs at 224 V.
 - C4's selected target is expected to be 220 V (Chapter 5: 3 minutes below 216 V at 218 V, none at 220 V).
 
 ## 7. Scoring and verdicts (fixed here; they apply to planner runs that do not yet exist)
@@ -109,15 +118,21 @@ Verdict on RQ1, against C4R (carries the claim) and against C4 (its own verdict)
 - No: two or more fortnights count against C5, or C5 has no safe setting on D.
 - Not testable: otherwise, fewer than three fortnights are counted.
 - Yes: otherwise, no fortnight counts against C5, at most one counted fortnight is a tie, and in U1 the sign
-  holds under EV seeds 43 and 44 (in each seed, only the comparator is unsafe, or neither is unsafe alone
-  and C5's S is lower).
+  holds under EV seeds 43 and 44.
 - Mixed: anything else.
-The verdict is also reported on U2, U3 and U5 alone.
+The seed condition: both seeds are run, and in each of them C5 is favoured. C5 is favoured when only the
+comparator has a minute below 216 V; it is not favoured when only C5 has one; in every other case
+(neither has one, or both have) it is favoured when its S is lower. The condition is computed by
+ch6_rules.seed_check from the two U1 pairs and from nothing else.
+The verdict is also reported on U2, U3 and U5 alone, with the same seed condition from U1.
+A fortnight in which a run of either arm is invalid in all three attempts (Section 9) is not judged; it is
+listed, and it lowers the number of counted fortnights.
 
 If RQ1 is not testable, the headline of the paper is RQ2. A strong C4R may itself remove most of the
 services cut; the four runs of W show early whether that is so.
 
-RQ2, at 222 V on D, over the perturbations of Section 8: the two arms are "equally robust" if neither has a
+RQ2, at 222 V on D, over the nine perturbations of Section 8 (the rule is applied to seven only if the two
+new ones are cut for every arm, which is declared before Part 2): the two arms are "equally robust" if neither has a
 minute below 216 V in any perturbation. Otherwise C5 is "more robust" than a comparator if its summed VM is
 lower, it has no more minutes below 216 V in any perturbation, and its S exceeds the comparator's by more
 than the smallest effect in at most two perturbations. Otherwise "not more robust".
@@ -127,8 +142,8 @@ fortnights.
 
 ## 8. Perturbations (controllers' model and measurements only; the plant is unchanged)
 Sensitivity matrix times 0.5, 0.7, 1.3 and 1.5; each element of the matrix changed by up to 30 % in one draw
-(seed 1); voltage noise with a standard deviation of 0.5 V and of 1 V; telemetry 2 and 5 minutes old. Nine in
-all. C4's runs for seven of them exist from Chapter 5; the two with factors 0.5 and 1.5 are new. The two
+(seed 1); voltage noise with a standard deviation of 0.5 V and of 1 V (the Chapter 5 driver's default noise
+seed); telemetry 2 and 5 minutes old. Nine in all. C4's runs for seven of them exist from Chapter 5; the two with factors 0.5 and 1.5 are new. The two
 harshest (telemetry 5 minutes old, noise of 1 V) are repeated at each arm's selected setting in U1 as a
 descriptive check.
 
@@ -137,11 +152,21 @@ A failed gate is recorded as failed and answered by the response stated here.
 
 | Gate | Check | Pass mark | If it fails |
 |---|---|---|---|
-| 7a | Carry-over: C4 run by this release on D at 222 V against the Chapter 5 run CH5R17_C4_pv1_src7_w2 | The run is complete and made with the stated arguments; every cell of every column of the results file and of the side log is equal (a missing value equals a missing value) | The release is withdrawn; no further run until the cause is found |
-| 8 | Perturbation pass-through: the same with telemetry 5 minutes old, against CH5R17_C4_pv1_src7_w2_age5 | As gate 7a | The robustness runs are held until fixed |
-| 9 | New windows: building twins over the long runs | Every finished run of W, U2, U3 and U5 ends "complete" with both twins alive and no frozen zone, under the Chapter 5 twin check | A fortnight whose runs fail is replaced by the nearest clean fortnight in the same season, before Part 2 |
+| 7a | Carry-over: C4 run by this release on D at 222 V against the Chapter 5 run CH5R17_C4_pv1_src7_w2 | The run is complete and made with the stated arguments; every cell of every data column of the results file and of the side log is equal (a missing value equals a missing value; a column that only holds the run's name is not data) | The release is withdrawn; no further run until the cause is found |
+| 8 | Perturbation pass-through: the same with telemetry 5 minutes old, against CH5R17_C4_pv1_src7_w2_age5 | As gate 7a | No further run until fixed |
+| 9 | New windows: building twins over the long runs | Every phase 1 run of W, U2, U3 and U5 ends "complete" with both twins alive and no frozen zone, under the Chapter 5 twin check. The gate fails when a run of one of these windows does not end complete in three attempts | The window is replaced, see below |
 
-A run whose building twin fails anywhere, lead-in included, is invalid and is not scored.
+The campaign runner makes no run of a later stage until gates 7a and 8 have both been scored as passed.
+
+A run that does not end complete (a building twin failed anywhere, lead-in included, or the run was
+interrupted) is invalid and is not scored. It is made again under a new name (suffix _a2, then _a3); its
+earlier files are kept. The runs are deterministic, so the first complete attempt is the run.
+
+Replacement of a window that fails gate 9: the window is shifted by whole weeks, trying +1, -1, +2 and -2
+weeks in that order, keeping its Monday start and its length. A shift is skipped if it overlaps another
+window of Section 3. The first shift in which the C4 run at 222 V ends complete is taken, for every arm.
+If none of the four does, the window is dropped and the number of evaluation fortnights falls by one.
+The replacement is stated in Part 2. The same rule applies to U1 and U4 should a run there fail three times.
 
 ## 10. Runs of phase 1 and sealing
 69 runs, named CH6R1_arm_pvN_srcM_window_uvT with seed, variant and perturbation where they apply. A run at
@@ -163,10 +188,17 @@ Sealed runs:
 - 9 MVA on D: C4R at 220 and 222 V; C4 at 220 V (3).
 - 25 MVA, PV x9: C4R at 222 V on D and in U1 (2).
 
-Until Part 2 is deposited, a sealed run is checked for completion and twin health only. Its KPIs are not
-computed and its files are not opened for any other purpose. The campaign runner computes no KPI.
-Reused from Chapter 5 (17 runs): C4 on D and in U1 at the four targets, in U4 at 222 V, on D under seven
-perturbations, and on D at 9 MVA.
+Until Part 2 is deposited, a sealed run is checked for completion and twin health only: the campaign runner
+and gate 9 read two fields of its metadata, the status and the twin check, and compute no KPI. Its results
+file, side log, plots and console log are not opened. What the unchanged simulator and Chapter 5 driver
+still write for every run, stated here so that the limits of the seal are known: the console log holds
+progress lines with two bus voltages and the controller state, and the metadata holds counters of the
+controller (minutes per state, clipped battery energy). Neither is read. The simulator's end-of-run summary
+(minutes below 216 V, energy curtailed) is switched off for sealed runs. If a sealed run fails, the last
+lines of its console log are read to find the cause, and that is recorded.
+Reused from Chapter 5 (17 runs): C4 on D and in U1 at the four targets, in U4 at 222 V, on D at 222 V under
+seven perturbations, and on D at 9 MVA at 222 V. For the 222 V runs of D, U1 and U4 the run of either
+Chapter 5 release R16 or R17 is accepted, R16's runs having been carried into R17 unchanged.
 
 ## 11. Order of work
 Gates 7a and 8; the four runs of W; selection of C4R's setting; the four runs of D; selection of both

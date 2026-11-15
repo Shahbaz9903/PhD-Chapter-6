@@ -104,7 +104,14 @@ ok(R.verdict_rq1(V("for_c5", "not_material", "not_material", "both_unsafe", "for
 ok(R.verdict_rq1(V("against_c5", "not_material", "not_material", "not_material", "against_c5"), True)["verdict"] == "No", "No is not hidden by Not testable")
 ok(R.verdict_rq1(V("for_c5", "for_c5", "for_c5", "not_material", "both_unsafe"), True)["verdict"] == "Yes", "three counted")
 ok(R.verdict_rq1(V("for_c5", "for_c5", "for_c5", "for_c5", "for_c5"), True, c5_safe_on_D=False)["verdict"] == "No", "no safe setting on D is No")
-ok(not R.seed_check([(P(100), P(100))]), "equal S does not keep the sign")
+ok(not R.seed_check([(P(90), P(100)), (P(100), P(100))]), "equal S in one seed does not keep the sign")
+for n_pairs in (1, 3):
+    try:
+        R.seed_check([(P(90), P(100))] * n_pairs); ok(False, "the seed check takes exactly two pairs")
+    except ValueError:
+        ok(True, "")
+ok(R.seed_check([(P(90, 1), P(100, 1)), (P(90), P(100))]) and not R.seed_check([(P(100, 1), P(90, 1)), (P(90), P(100))]),
+   "a seed in which both arms are unsafe is decided on S")
 for bad in (lambda: R.seed_check([]), lambda: R.verdict_rq1({"U1": "for_C5"}, True), lambda: R.verdict_rq1({}, True),
             lambda: R.score_fortnight(P(float("nan")), P(5)), lambda: R.verdict_rq2([P(1)] * 3, [P(1)] * 3), lambda: R.rank_rq3({}),
             lambda: R.rank_rq3({"I1": {"U1": P(1)}, "I3": {"U1": P(1), "U2": P(1)}})):
@@ -113,7 +120,8 @@ for bad in (lambda: R.seed_check([]), lambda: R.verdict_rq1({"U1": "for_C5"}, Tr
     except ValueError:
         ok(True, "")
 ok(R.seed_check([(P(90), P(100)), (P(99), P(100))]) and not R.seed_check([(P(90), P(100)), (P(101), P(100))]), "seed sign")
-ok(not R.seed_check([(P(1, 1), P(100))]) and R.seed_check([(P(500), P(100, 1))]), "seed safety first")
+ok(not R.seed_check([(P(1, 1), P(100)), (P(90), P(100))]) and R.seed_check([(P(500), P(100, 1)), (P(90), P(100))]),
+   "seed safety first")
 
 # --- RQ2
 ok(R.verdict_rq2([P(10)] * 9, [P(10)] * 9) == "equally robust", "all safe")

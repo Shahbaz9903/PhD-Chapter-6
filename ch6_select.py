@@ -34,6 +34,20 @@ def kpi(out_dir, tag, window):
     return k
 
 
+def _complete_tag(r, out_dir, sel):
+    """File tag of the run's latest attempt, which must be complete."""
+    import ch6_campaign
+    st, tag = ch6_campaign.state(r, out_dir, sel)
+    if st != "complete":
+        raise SystemExit("[select] ABORT: %s is '%s'" % (r["name"], st))
+    return tag
+
+
+def _same_rows(old_rows, new_rows):
+    key = lambda rows: sorted((x["run"], x["results_sha256"]) for x in rows)
+    return key(old_rows) == key(new_rows)
+
+
 def _first(out_dir, names):
     for n in names:
         if os.path.isfile(os.path.join(out_dir, n + "_results.csv")):
@@ -62,7 +76,7 @@ def c4_target(out_dir, sel):
 def c4r_setting(out_dir, sel):
     rows = []
     for r in ch6_runs.phase1("c4r_W"):
-        k = kpi(out_dir, ch6_runs.file_tag(r, 222), "W")
+        k = kpi(out_dir, _complete_tag(r, out_dir, sel), "W")
         k["setting"] = int(r["variant"][len("setting"):])
         rows.append(k)
     rows.sort(key=lambda x: x["setting"])
@@ -75,7 +89,7 @@ def c4r_target(out_dir, sel):
         raise SystemExit("[select] ABORT: run 'python ch6_select.py c4r-setting' first")
     rows = []
     for r in ch6_runs.phase1("c4r_D"):
-        tag = ch6_runs.file_tag(r, r["target"])
+        tag = _complete_tag(r, out_dir, sel)
         with open(os.path.join(out_dir, tag + "_meta.json"), "r", encoding="utf-8") as f:
             used = json.load(f)["ch6"]["c4r"]["setting"]
         if used != sel["C4R"]["setting"]:
@@ -111,7 +125,12 @@ def main(argv=None, out_dir=None):
             print("[select] STOP: %s %s is recorded as %s but now computes as %s. Nothing was written."
                   % (arm, k, old[k], entry[k]))
             return 1
+    rows_key = "setting_rows" if argv[0] == "c4r-setting" else ("target_rows" if argv[0] == "c4r-target" else "rows")
     if all(k in old for k in keys):
+        if not _same_rows(old.get(rows_key, []), entry.get(rows_key, [])):
+            print("[select] STOP: %s is recorded from other result files than the ones found now. Nothing was written."
+                  % arm)
+            return 1
         print("[select] %s: %s (already recorded, confirmed)" % (arm, {k: old[k] for k in keys}))
         return 0
     entry["release"] = man["version"]

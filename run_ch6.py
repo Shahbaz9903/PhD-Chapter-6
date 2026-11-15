@@ -157,6 +157,8 @@ def main():
     ap.add_argument("--run", help="a run name of the registered matrix (python ch6_campaign.py list)")
     ap.add_argument("--check", action="store_true", help="verify everything; no simulation")
     ap.add_argument("--overwrite", action="store_true")
+    ap.add_argument("--attempt", type=int, default=1, choices=(1, 2, 3),
+                    help="2 or 3 makes the run again under a new name (suffix _a2, _a3); used by the campaign runner")
     a = ap.parse_args()
     if bool(a.run) == bool(a.check):
         ap.error("give exactly one of --run or --check")
@@ -183,7 +185,12 @@ def main():
     out_dir = os.path.join(os.path.dirname(str(eng)), "OpenDSS_CSV_Exports", "results")
     selection = read_selection(out_dir)
     target, setting = resolve(r, selection)
-    tag = ch6_runs.file_tag(r, target)
+    tag = ch6_runs.file_tag(r, target, a.attempt)
+    if a.attempt > 1 and not any(os.path.isfile(os.path.join(out_dir, ch6_runs.file_tag(r, target, a.attempt - 1) + s))
+                                 for s in ("_meta.json", "_results.csv", "_ch5log.csv")):
+        print("[ch6] ABORT: attempt %d asked for, but attempt %d has left no files" % (a.attempt, a.attempt - 1))
+        return 2
+    sealed = ch6_runs.stage(r) == "sealed"
     c4r_rec, params, cell = None, None, "src%d_pv%d" % (r["src"], r["pv"])
     if r["arm"] == "C4R":
         import ch6_c4r
@@ -196,6 +203,9 @@ def main():
             if os.path.normcase(os.path.abspath(mod.OUTPUT_DIR)) != os.path.normcase(os.path.abspath(out_dir)):
                 print("[ch6] ABORT: the engine writes to %s, not %s" % (mod.OUTPUT_DIR, out_dir))
                 raise SystemExit(2)
+            if sealed:
+                # a sealed run's results are not summarised anywhere until Part 2 is deposited
+                mod.print_summary = lambda *x, **k: print("[ch6] summary not printed: sealed run")
             if params is not None:
                 rec = ch6_c4r.install(mod, params)
                 rec.update({"setting": setting, "cell": cell})
@@ -231,6 +241,7 @@ def main():
                            "manifest_sha256": ch6_guard.sha256(os.path.join(ROOT, ch6_guard.MANIFEST)),
                            "matrix_name": r["name"], "arm": r["arm"], "block": r["block"],
                            "window": r["window"], "target_v": target, "stage": ch6_runs.stage(r),
+                           "attempt": a.attempt,
                            "c4r": c4r_rec, "ch5_args": argv,
                            "selection_used": {k: selection.get(k) for k in ("C4", "C4R") if k in selection}}
             with open(mpath, "wb") as f:

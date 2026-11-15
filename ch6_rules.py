@@ -85,8 +85,8 @@ def seed_check(pairs):
     """U1 under EV seeds 43 and 44. pairs: [(c5, comp), ...]. The sign holds when every pair
     favours C5: safety first (only the comparator has a minute below 216 V), otherwise C5's S is
     lower. A pair in which only C5 has a minute below 216 V fails."""
-    if not pairs:
-        raise ValueError("the seed check needs at least one pair")
+    if len(pairs) != 2:
+        raise ValueError("the seed check takes exactly two pairs: EV seeds 43 and 44")
 
     def favours(a, b):
         _chk(a, b)

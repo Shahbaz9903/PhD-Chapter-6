@@ -21,8 +21,8 @@ parameters instead of the proposal's evening floor in kWh: floor_soc (one floor 
 state of charge: the reserve kept for the corrector) and topup_pct (the off-peak grid top-up level,
 50 % in the engine, at most 90 % here).
 The schedule's ramp limit still applies, so a discharge stopped at the floor ramps down over a few
-minutes: the state of charge ends up to about 2.2 points below the floor at the 400 kW, 600 kWh
-battery and under 1 point at the others.
+minutes: at rated discharge the state of charge ends up to 3.5 points below the floor at the 400 kW,
+600 kWh battery, 2.6 points at the 220 kW, 450 kWh battery and 1.3 points at the 110 kW batteries.
 """
 import json
 import os
