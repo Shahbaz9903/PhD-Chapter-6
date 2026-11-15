@@ -122,6 +122,36 @@ Consequences recorded for the design (to be written into the registration that c
   (inside D) and a winter week that the Chapter 5 deck says the June fortnight avoids; its dates are still
   to be confirmed against U5 (14 to 27 August).
 
+## 3c. Gates 2 and 4 scored (author's PC, 15 November 2026, 12:15, CH6-R1.dev6, manifest 2c5ca8d0...e61b)
+Scored by the author with `--part0-deposited`. The OSF deposit of Part 0 and its addendum is to be confirmed
+by the author with its timestamp; if the deposit turns out to be later than the scoring, that is recorded
+here as a deviation (the pass marks were fixed in the tagged releases dev2 and dev6 before the scoring).
+
+- Gate 2: PASS. ev_uncontrolled_kw is identical in all 20,160 minutes of D across CH5R17P_C1_pv1_src7_w2,
+  CH5R17_C4_pv1_src7_w2 and CH5R17_C4_pv1_src7_w2_uv220 (largest absolute difference 0 kW; 14,202.0 kWh each).
+- Gate 4: PASS. Run CH5R17_C4_pv1_src7_w2, 1,248 starts per battery: 95th percentile and maximum of the
+  absolute 24-hour error 0.0000 % of capacity for all seven batteries; no clamp minute.
+  With power averaged over 15-minute steps (no pass mark): 95th percentile 0.19 % (SBRC), 0.11 % (Central),
+  0.08 % (MikeCodd, iAccel), 0.06 % (Ent1), 0.05 % (SciSpace), 0.04 % (AIIM). The planner's battery equation
+  needs no correction for step averaging; this closes note D-7.
+- Corridor half-width as registered (no pass mark), pooled over the four C4 runs of D, in kWh and % of
+  capacity: SBRC 957.08 (159.5 %), MikeCodd 172.24 (37.9 %), SciSpace 212.10 (46.6 %), iAccel 125.18 (27.5 %),
+  AIIM 331.23 (73.6 %), Central 117.06 (25.7 %), Ent1 231.05 (50.8 %). Per target (218, 220, 222, 224 V):
+  SBRC 19.73, 349.63, 746.09, 1560.00; MikeCodd 3.67, 13.16, 76.28, 440.00; SciSpace 3.67, 22.53, 94.46,
+  440.00; iAccel 3.67, 15.05, 84.59, 241.40; AIIM 8.84, 73.74, 268.43, 876.72; Central 3.67, 8.25, 33.00,
+  440.00; Ent1 3.67, 26.74, 143.84, 440.00.
+- F-2 (finding). The registered half-width is not usable as a corridor width: it exceeds what the batteries
+  hold (440 kWh is exactly 110 kW for 4 hours, more than a 455 kWh battery can deliver between its rails).
+  Reason, from the code: the logged schedule is not a fixed reference. tou_step computes it each minute from
+  the battery's present state of charge, so when the corrector holds a battery away from its schedule the
+  schedule keeps asking, and the sum of (command minus schedule) counts the same undelivered request minute
+  after minute. It is not an energy the corrector moved, and not a distance in state of charge from a
+  reference path. (The analyst did not open the logs to look further; this follows from the numbers above
+  and from tou_step.) Consequence: the corridor width cannot be taken from this statistic. It is to be
+  defined with the interface design in the registration that precedes any planner run, on a basis that uses
+  no outcome data, and the change from the proposal and from the Part 0 addendum is disclosed as a deviation.
+  The width sensitivity (zero and twice the width) stays.
+
 ## 4. Open design points
 - D-1. Tier B counts EV, load and PV energy lost but not storage losses. With a full battery under PV
   overvoltage the optimum cycles the battery to turn curtailed PV into losses (test T7: 71.3 kWh against
