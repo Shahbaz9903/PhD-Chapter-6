@@ -79,3 +79,19 @@ Nothing is edited in place after a tag.
 - docs/REGISTRATION_PART0_ADDENDUM.md: how gates 2 and 4 are computed, to be deposited with Part 0.
 - ch6_gates_logs.py is unchanged from dev5. No independent review of this build: the changes are a settings
   file, one limit and tests.
+
+## CH6-R1.A (15 Nov 2026): the release that makes phase 1
+- docs/REGISTRATION_PART1A.md: the registration that covers phase 1 (to be deposited before any run).
+- ch6_state.py (new): state of a run on disk, shared by the driver, the runner, the selection script and the
+  gates. A run that does not end complete is made again under a new name (_a2, _a3); nothing is overwritten;
+  run_ch6.py no longer has an overwrite option.
+- ch6_campaign.py: `--retry`; no later stage before gates 7a and 8 are recorded as passed on the present
+  files; a try that leaves no files is started three times at most.
+- ch6_gates.py: every scoring appended to CH6R1_gates.json with the files it was made on; gates 7a and 8
+  need the run's metadata; gate 9 needs every phase 1 run of the new windows and fails after three attempts.
+- run_ch6.py: the engine's end-of-run summary is switched off for sealed runs; development builds make no
+  campaign run.
+- ch6_select.py: a second call must find the same result files, not only the same answer.
+- ch6_rules.py: the seed check takes exactly the two pairs of seeds 43 and 44. ch6_kpi.py and ch6_tighten.py
+  are unchanged since Part 0.
+- Tests: 131 (scoring), 346 (planner), 510 (drop A), 53 (gates 2 and 4).

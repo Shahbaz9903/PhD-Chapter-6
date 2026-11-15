@@ -364,6 +364,8 @@ def is_tou_peak(m):
 class BESSController:
     def tou_step(self, minute, dt_min=1.0):
         pass
+def print_summary(df, title):
+    pass
 '''
 
 
@@ -430,14 +432,43 @@ def test_driver_wiring():
         ok(run(name) == 0, "C4 run returns 0")
         ok(seen["tag"] == name and seen["argv"][1:] == ["--controller", "C4", "--source", "7", "--pv-scale", "1",
                                                         "--weeks", "2", "--period", "D"], "C4 tag and arguments")
-        ok(seen["step"].__name__ == "tou_step" and seen["summary"] is None, "C4 keeps the engine's schedule; an open run keeps its summary")
+        ok(seen["step"].__name__ == "tou_step" and seen["summary"].__name__ == "print_summary",
+           "C4 keeps the engine's schedule; an open run keeps its summary")
         ok(meta_of(out, name)["ch6"]["attempt"] == 1, "first attempt recorded")
-        ok(run(name, ["--attempt", "2"]) == 0 and seen["tag"] == name + "_a2" and meta_of(out, name + "_a2")["ch6"]["attempt"] == 2
-           and os.path.isfile(os.path.join(out, name + "_meta.json")), "a second attempt gets a new name; the first stays")
-        ok(run("CH6R1_C4_pv1_src7_D_uv222_gate8_passthrough_age5", ["--attempt", "2"]) == 2 and not seen,
-           "no second attempt without a first")
+        ok(run(name) == 2 and not seen, "a run that has files is not made again under the same name")
+        ok(run(name, ["--overwrite"]) == 2 and not seen, "overwriting is not offered")
+        # attempts, on a sealed run
+        import ch6_state
+        u3 = "CH6R1_C4_pv1_src7_U3_uv218"
+        ok(run(u3, ["--attempt", "2"]) == 2 and not seen, "no second attempt without a first")
+        ok(run(u3) == 0 and callable(seen["summary"]) and seen["summary"].__name__ == "<lambda>", "a sealed run prints no summary")
+        ok(run(u3, ["--attempt", "2"]) == 2 and not seen, "no second attempt after a complete first")
+        m_ = meta_of(out, u3); m_["status"] = "INVALID: building twin failed"
+        json.dump(m_, open(os.path.join(out, u3 + "_meta.json"), "w"))
+        ok(run(u3, ["--attempt", "3"]) == 2 and not seen, "no third attempt without a second")
+        ok(run(u3, ["--attempt", "2"]) == 0 and seen["tag"] == u3 + "_a2" and meta_of(out, u3 + "_a2")["ch6"]["attempt"] == 2
+           and meta_of(out, u3)["status"].startswith("INVALID"), "a second attempt gets a new name; the first stays")
+        ok(ch6_state.latest(ch6_runs.by_name()[u3], out, {}) == ("complete", u3 + "_a2", 2), "the remade run is the run")
+        ok(run(u3, ["--attempt", "3"]) == 2 and not seen, "no third attempt after a complete second")
+        json.dump(m_, open(os.path.join(out, u3 + "_a2_meta.json"), "w"))            # a2 not complete, a1 put back as complete
+        json.dump(dict(m_, status="complete"), open(os.path.join(out, u3 + "_meta.json"), "w"))
+        st_ = ch6_state.latest(ch6_runs.by_name()[u3], out, {})[0]
+        ok(st_.startswith("a later attempt exists") and ch6_state.is_broken(st_) and run(u3, ["--attempt", "3"]) == 2,
+           "an attempt beside a complete one is never built on")
+        os.remove(os.path.join(out, u3 + "_meta.json")); os.remove(os.path.join(out, u3 + "_results.csv"))
+        st_ = ch6_state.latest(ch6_runs.by_name()[u3], out, {})[0]
+        ok(st_.startswith("attempts are not numbered") and ch6_state.is_broken(st_) and run(u3, ["--attempt", "3"]) == 2
+           and run(u3) == 2, "a gap in the attempts is never built on")
         for f_ in os.listdir(out):
-            if "_a2" in f_:
+            if f_.startswith(u3):
+                os.remove(os.path.join(out, f_))
+        open(os.path.join(tmp, "g2b_engine.py"), "w").write(FAKE_ENGINE.replace("def print_summary", "def a_summary_under_another_name"))
+        fake_sha = hashlib.sha256(open(os.path.join(tmp, "g2b_engine.py"), "rb").read()).hexdigest()
+        ok(run(u3) == 2, "a sealed run is refused when the engine's summary cannot be switched off")
+        open(os.path.join(tmp, "g2b_engine.py"), "w").write(FAKE_ENGINE)
+        fake_sha = hashlib.sha256(open(os.path.join(tmp, "g2b_engine.py"), "rb").read()).hexdigest()
+        for f_ in os.listdir(out):
+            if f_.startswith(u3):
                 os.remove(os.path.join(out, f_))
         meta = json.load(open(os.path.join(out, name + "_meta.json")))
         ok(meta["ch6"]["version"] == "TEST" and meta["ch6"]["manifest_sha256"] == "m" * 64 and
@@ -451,7 +482,6 @@ def test_driver_wiring():
         ok(meta["ch6"]["c4r"]["setting"] == 4 and meta["ch6"]["c4r"]["ceiling_pct"] == 90.0 and
            meta["ch6"]["c4r"]["floor_soc"] == 50.0 and meta["ch6"]["c4r"]["topup_pct"] == 70.0 and
            meta["ch6"]["c4r"]["spread"] is True and f0 > 0, "C4R record in the metadata")
-        ok("--overwrite" in (run(name, ["--overwrite"]), seen["argv"])[1], "--overwrite is passed on")
         # an older run's metadata is never stamped by a refused call
         old = "CH6R1_C4_pv1_src7_D_uv222_gate8_passthrough_age5"
         json.dump({"run": old, "status": "complete", "started": "2020-01-01T00:00:00"},
@@ -544,10 +574,34 @@ def test_driver_wiring():
             W = ["CH6R1_C4R_pv1_src7_W_uv222_setting%d" % k for k in (1, 2, 3, 4)]
             run_w = lambda mx=None, retry=False: ch6_campaign.cmd_run(out, "c4r_W", mx, retry)
             ok(run_w() == 1 and calls == [], "no later stage before gates 7a and 8 are scored")
-            ch6_gates.record(out, "7a", "PASS", {}); ch6_gates.record(out, "8", "FAIL", {})
+            healthy_ = {"fmu_dead": {"a": False}, "frozen_from": None}
+
+            def gate_ready(g):
+                nm = ch6_gates.PAIRS[g][0]
+                if ch6_campaign.state(by[nm], out, {})[0] != "complete":
+                    json.dump({"run": nm, "status": "complete", "twin_check": healthy_, "ch6": {"matrix_name": nm, "attempt": 1}},
+                              open(os.path.join(out, nm + "_meta.json"), "w"))
+                    open(os.path.join(out, nm + "_results.csv"), "w").write("minute\n1\n")
+                return ch6_state.gate_binding(out, g)
+            ch6_gates.record(out, "7a", "PASS", gate_ready("7a")); ch6_gates.record(out, "8", "FAIL", gate_ready("8"))
             ok(run_w() == 1 and calls == [] and not ch6_campaign.gates_passed(out), "a failed gate 8 holds the later stages")
             ch6_gates.record(out, "8", "PASS", {})
+            ok(not ch6_campaign.gates_passed(out), "a pass that names no files does not count")
+            ch6_gates.record(out, "8", "PASS", gate_ready("8"))
             ok(ch6_campaign.gates_passed(out), "the latest scoring of each gate decides")
+            g8 = os.path.join(out, ch6_gates.PAIRS["8"][0])
+            open(g8 + "_results.csv", "w").write("minute\n2\n")
+            ok(not ch6_campaign.gates_passed(out), "a pass holds only for the files it was scored on")
+            open(g8 + "_results.csv", "w").write("minute\n1\n")
+            json.dump({"status": "INVALID"}, open(g8 + "_a2_meta.json", "w"))
+            ok(not ch6_campaign.gates_passed(out), "a pass does not survive a later attempt of the gate run")
+            os.remove(g8 + "_a2_meta.json")
+            ok(ch6_campaign.gates_passed(out) and not ch6_campaign.gates_passed(os.path.join(out, "nowhere")), "pass restored; no record, no pass")
+            keep_rec = open(os.path.join(out, ch6_campaign.GATE_RECORD)).read()
+            for junk in ("{}", "[1, 2]", "not json"):
+                open(os.path.join(out, ch6_campaign.GATE_RECORD), "w").write(junk)
+                ok(not ch6_campaign.gates_passed(out), "a damaged record is no pass")
+            open(os.path.join(out, ch6_campaign.GATE_RECORD), "w").write(keep_rec)
             mode[0] = "rc"
             ok(run_w() == 1 and calls == W[:1], "a non-zero exit stops the campaign")
             mode[0] = "twin"
@@ -572,7 +626,11 @@ def test_driver_wiring():
             ok(run_w(retry=True) == 0 and calls == [W[0], W[1] + "_a2", W[2]], "complete runs are skipped, the interrupted one remade, missing ones made")
             ok(ch6_campaign.state(by[W[1]], out, sel) == ("complete", W[1] + "_a2"), "the remade run is the run")
             ok(len([f_ for f_ in os.listdir(out) if f_.startswith(W[0] + "_console")]) >= 3, "console logs of earlier tries are kept")
-            calls.clear()
+            calls.clear(); mode[0] = "rc"                                        # a run that never leaves files
+            run_d = lambda: ch6_campaign.cmd_run(out, "c4r_D", None)
+            ok([run_d(), run_d(), run_d()] == [1, 1, 1] and len(calls) == 3 and len(set(calls)) == 1, "started three times")
+            ok(run_d() == 1 and len(calls) == 3, "not started a fourth time")
+            calls.clear(); mode[0] = "ok"
             json.dump({}, open(os.path.join(out, run_ch6.SELECTION), "w"))
             ok(ch6_campaign.cmd_run(out, "c4r_D", None) == 1 and calls == [], "a stage that needs a selection stops and says so")
             json.dump(sel, open(os.path.join(out, run_ch6.SELECTION), "w"))
@@ -749,7 +807,12 @@ def test_select_and_gates():
         d2.to_csv(os.path.join(tmp, new + "_a2_results.csv"), index=False)
         df.to_csv(os.path.join(tmp, new + "_a2_ch5log.csv"), index=False)
         json.dump(dict(good, ch6=dict(good["ch6"], attempt=2)), open(os.path.join(tmp, new + "_a2_meta.json"), "w"))
-        ok(ch6_gates.gate_pair(tmp, "7a") == 1, "the gate is scored on the latest attempt")
+        ok(ch6_gates.gate_pair(tmp, "7a") == 1 and not ch6_campaign.gates_passed(tmp, ("7a",)),
+           "a second attempt beside a complete first fails the gate")
+        json.dump(dict(good, status="INVALID"), open(os.path.join(tmp, new + "_meta.json"), "w"))
+        ok(ch6_gates.gate_pair(tmp, "7a") == 1, "the gate is scored on the latest attempt (which differs)")
+        df.to_csv(os.path.join(tmp, new + "_a2_results.csv"), index=False)
+        ok(ch6_gates.gate_pair(tmp, "7a") == 0 and ch6_campaign.gates_passed(tmp, ("7a",)), "and passes when the latest attempt is equal")
     finally:
         ch6_guard.verify = saved
         shutil.rmtree(tmp)

@@ -36,8 +36,8 @@ def kpi(out_dir, tag, window):
 
 def _complete_tag(r, out_dir, sel):
     """File tag of the run's latest attempt, which must be complete."""
-    import ch6_campaign
-    st, tag = ch6_campaign.state(r, out_dir, sel)
+    import ch6_state
+    st, tag = ch6_state.state(r, out_dir, sel)
     if st != "complete":
         raise SystemExit("[select] ABORT: %s is '%s'" % (r["name"], st))
     return tag

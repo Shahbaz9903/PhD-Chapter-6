@@ -35,81 +35,9 @@ def results_dir():
     return os.path.join(run_ch6.INPUT_ROOT, "OpenDSS_CSV_Exports", "results")
 
 
-RUN_FILES = ("_meta.json", "_results.csv", "_ch5log.csv", "_probelog.csv", "_fclog.csv")
+from ch6_state import GATE_RECORD, gates_passed, has_files, is_broken, latest, state, twin_ok   # noqa: E402,F401
 
-
-def _has_files(out_dir, tag):
-    return any(os.path.isfile(os.path.join(out_dir, tag + s)) for s in RUN_FILES)
-
-
-def state(r, out_dir, selection):
-    """State and file tag of the run's latest attempt:
-    ('complete' | 'missing' | 'needs selection' | other status text, file tag or None)."""
-    return latest(r, out_dir, selection)[:2]
-
-
-def latest(r, out_dir, selection):
-    """(state, file tag, attempt number) of the latest attempt that has left a metadata file."""
-    setting = None
-    try:
-        if r["target"] == "sel":
-            target = int(selection[r["arm"]]["target"])
-        else:
-            target = int(r["target"])
-        if r["arm"] == "C4R":
-            setting = (int(r["variant"][len("setting"):]) if r["variant"].startswith("setting")
-                       else int(selection["C4R"]["setting"]))
-    except Exception:
-        return "needs selection", None, 0
-    attempt = 1
-    while attempt < ch6_runs.MAX_ATTEMPTS and _has_files(out_dir, ch6_runs.file_tag(r, target, attempt + 1)):
-        attempt += 1
-    tag = ch6_runs.file_tag(r, target, attempt)
-    mpath = os.path.join(out_dir, tag + "_meta.json")
-    if not os.path.isfile(mpath):
-        if _has_files(out_dir, tag):
-            return "files without metadata (the run was interrupted)", tag, attempt
-        return "missing", tag, attempt
-    try:
-        with open(mpath, "r", encoding="utf-8") as f:
-            meta = json.load(f)
-    except Exception:
-        return "unreadable metadata", tag, attempt
-    st = str(meta.get("status", "no status"))
-    if st == "complete":
-        c6 = meta.get("ch6") or {}
-        if not os.path.isfile(os.path.join(out_dir, tag + "_results.csv")):
-            return "results file missing", tag, attempt
-        if c6.get("matrix_name") != r["name"] or c6.get("attempt", 1) != attempt:
-            return "no Chapter 6 record in the metadata", tag, attempt
-        if r["arm"] == "C4R" and (c6.get("c4r") or {}).get("setting") != setting:
-            return "C4R schedule record missing or of another setting", tag, attempt
-        tw = meta.get("twin_check", {})
-        if any(tw.get("fmu_dead", {"x": True}).values()) or tw.get("frozen_from", 0) is not None:
-            return "building twin check failed or absent", tag, attempt
-    return st, tag, attempt
-
-
-GATE_RECORD = "CH6R1_gates.json"
-
-
-def gates_passed(out_dir, gates=("7a", "8")):
-    """True when the latest recorded scoring of each gate is a pass (ch6_gates.py writes the record)."""
-    p = os.path.join(out_dir, GATE_RECORD)
-    if not os.path.isfile(p):
-        return False
-    with open(p, "r", encoding="utf-8") as f:
-        rec = json.load(f)
-    last = {}
-    for e in rec:
-        last[e["gate"]] = e["result"]
-    return all(last.get(g) == "PASS" for g in gates)
-
-
-def twin_ok(out_dir, tag):
-    with open(os.path.join(out_dir, tag + "_meta.json"), "r", encoding="utf-8") as f:
-        tw = json.load(f).get("twin_check", {})
-    return (not any(tw.get("fmu_dead", {"x": True}).values())) and tw.get("frozen_from", 0) is None
+MAX_LAUNCHES = 3            # of one attempt that leaves no files (the PC stopped before the driver could write)
 
 
 def cmd_list(out_dir):
@@ -145,6 +73,9 @@ def cmd_run(out_dir, stage, max_runs, retry=False):
                 print("[campaign] STOP: %s is '%s' (attempt %d). Nothing was overwritten. To make it again under "
                       "a new name, repeat the command with --retry." % (r["name"], st, attempt))
                 return 1
+            if is_broken(st):
+                print("[campaign] STOP: %s: %s. This needs a person to look at the files." % (r["name"], st))
+                return 1
             if attempt >= ch6_runs.MAX_ATTEMPTS:
                 print("[campaign] STOP: %s did not end complete in %d attempts" % (r["name"], attempt))
                 return 1
@@ -161,9 +92,13 @@ def cmd_run(out_dir, stage, max_runs, retry=False):
         print("\n[campaign] %s  START %s (%d simulated days)" % (time.strftime("%Y-%m-%d %H:%M"), r["name"],
                                                                ALL[r["window"]]["sim_days"]), flush=True)
         log, k = os.path.join(out_dir, tag + "_console.log"), 1
-        while os.path.exists(log):                     # an earlier attempt's log is kept
+        while os.path.exists(log):                     # an earlier try's log is kept
             k += 1
             log = os.path.join(out_dir, tag + "_console_attempt%d.log" % k)
+        if k > MAX_LAUNCHES:
+            print("[campaign] STOP: %s was started %d times and left no files. Its console logs say why: %s*"
+                  % (tag, MAX_LAUNCHES, os.path.join(out_dir, tag + "_console")))
+            return 1
         with open(log, "x", encoding="utf-8", errors="replace") as fh:
             rc = subprocess.call([sys.executable, os.path.join(ROOT, "run_ch6.py"), "--run", r["name"],
                                   "--attempt", "%d" % attempt], cwd=ROOT, stdout=fh, stderr=subprocess.STDOUT)

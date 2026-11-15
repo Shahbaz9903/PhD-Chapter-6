@@ -21,8 +21,9 @@ import ch6_guard
 import ch6_runs
 import run_ch6
 
-PAIRS = {"7a": ("CH6R1_C4_pv1_src7_D_uv222_gate7a_carryover", "C4_D_uv222"),
-         "8": ("CH6R1_C4_pv1_src7_D_uv222_gate8_passthrough_age5", "C4_D_uv222_age5")}
+import ch6_state
+
+PAIRS = ch6_state.GATE_RUNS
 NAME_COLS = ("run", "tag", "scenario")
 
 
@@ -63,8 +64,7 @@ def gate_pair(out_dir, gate):
         print("gate %s: NOT SCORED, the Chapter 5 run %s is not in %s" % (gate, ch6_runs.reused_names()[key], out_dir))
         return 2
     bad = []
-    import ch6_campaign
-    st, new = ch6_campaign.state(ch6_runs.by_name()[new], out_dir, {})       # the latest attempt's files
+    st, new = ch6_state.state(ch6_runs.by_name()[new], out_dir, {})          # the latest attempt's files
     mpath = os.path.join(out_dir, new + "_meta.json")
     if not os.path.isfile(mpath):
         print("gate %s: NOT SCORED, %s has not been made" % (gate, new + "_meta.json"))
@@ -90,24 +90,33 @@ def gate_pair(out_dir, gate):
     for d in bad[:30]:
         print("   " + d)
     print("gate %s: %s" % (gate, "PASS" if not bad else "FAIL"))
-    record(out_dir, gate, "PASS" if not bad else "FAIL", {"new": new, "chapter5": old, "problems": bad[:30]})
+    detail = ch6_state.gate_binding(out_dir, gate)
+    detail.update({"chapter5": old, "chapter5_results_sha256": ch6_state.sha256(os.path.join(out_dir, old + "_results.csv")),
+                   "problems": bad[:30]})
+    if not record(out_dir, gate, "PASS" if not bad else "FAIL", detail):
+        return 2
     return 0 if not bad else 1
 
 
 def record(out_dir, gate, result, detail):
     """Append one scoring to CH6R1_gates.json in the results folder (the runner reads the latest per gate)."""
     import time
-    import ch6_campaign
-    p = os.path.join(out_dir, ch6_campaign.GATE_RECORD)
-    rec = []
-    if os.path.isfile(p):
-        with open(p, "r", encoding="utf-8") as f:
-            rec = json.load(f)
-    rec.append({"gate": gate, "result": result, "time": time.strftime("%Y-%m-%dT%H:%M:%S"), "detail": detail})
-    with open(p + ".tmp", "w", encoding="utf-8") as f:
-        json.dump(rec, f, indent=1)
-        f.write("\n")
-    os.replace(p + ".tmp", p)
+    p = os.path.join(out_dir, ch6_state.GATE_RECORD)
+    try:
+        rec = []
+        if os.path.isfile(p):
+            with open(p, "r", encoding="utf-8") as f:
+                rec = json.load(f)
+        rec.append({"gate": gate, "result": result, "time": time.strftime("%Y-%m-%dT%H:%M:%S"), "detail": detail})
+        with open(p + ".tmp", "w", encoding="utf-8") as f:
+            json.dump(rec, f, indent=1)
+            f.write("\n")
+        os.replace(p + ".tmp", p)
+        return True
+    except (OSError, ValueError) as e:
+        print("gate %s: the result above could NOT be recorded in %s (%s). Close the file if it is open and "
+              "score the gate again." % (gate, p, e))
+        return False
 
 
 NEW_WINDOWS = ("W", "U2", "U3", "U5")
@@ -117,7 +126,7 @@ def gate9(out_dir):
     """Pass: every phase 1 run of every new window is complete with healthy twins. Fail: a run of a new
     window did not end complete in three attempts. Otherwise not yet scored."""
     sel = run_ch6.read_selection(out_dir)
-    import ch6_campaign
+    ch6_campaign = ch6_state
     n, done, failed, waiting = {}, {}, [], []
     for r in ch6_runs.phase1():
         w = r["window"]

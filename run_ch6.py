@@ -1,7 +1,7 @@
 """run_ch6.py: make one registered Chapter 6 run that needs no planner (drop A: arms C4 and C4R).
 
     python run_ch6.py --check                 verify the release, the Chapter 5 files and the inputs; no simulation
-    python run_ch6.py --run <matrix name>     make the run (refused if its files exist; --overwrite replaces them)
+    python run_ch6.py --run <matrix name>     make the run (refused if its files exist; nothing is overwritten)
 
 How it works. The Chapter 5 release CH5-R18 is shipped unchanged in the folder ch5_R18 and does the
 run: its driver run_ch5.py, its adapter and its C4. This script only
@@ -156,7 +156,6 @@ def main():
     ap = argparse.ArgumentParser(description="Chapter 6 run driver (drop A)")
     ap.add_argument("--run", help="a run name of the registered matrix (python ch6_campaign.py list)")
     ap.add_argument("--check", action="store_true", help="verify everything; no simulation")
-    ap.add_argument("--overwrite", action="store_true")
     ap.add_argument("--attempt", type=int, default=1, choices=(1, 2, 3),
                     help="2 or 3 makes the run again under a new name (suffix _a2, _a3); used by the campaign runner")
     a = ap.parse_args()
@@ -186,9 +185,15 @@ def main():
     selection = read_selection(out_dir)
     target, setting = resolve(r, selection)
     tag = ch6_runs.file_tag(r, target, a.attempt)
-    if a.attempt > 1 and not any(os.path.isfile(os.path.join(out_dir, ch6_runs.file_tag(r, target, a.attempt - 1) + s))
-                                 for s in ("_meta.json", "_results.csv", "_ch5log.csv")):
-        print("[ch6] ABORT: attempt %d asked for, but attempt %d has left no files" % (a.attempt, a.attempt - 1))
+    import ch6_state
+    st_now, _, att_now = ch6_state.latest(r, out_dir, selection)
+    if a.attempt == 1 and st_now != "missing":
+        print("[ch6] ABORT: %s already has files (attempt %d: %s); nothing is overwritten" % (r["name"], att_now, st_now))
+        return 2
+    if a.attempt > 1 and not (att_now == a.attempt - 1 and st_now not in ("missing", "complete")
+                              and not ch6_state.is_broken(st_now)):
+        print("[ch6] ABORT: attempt %d is made only after attempt %d has left files and did not end complete "
+              "(now: attempt %d, %s)" % (a.attempt, a.attempt - 1, att_now, st_now))
         return 2
     sealed = ch6_runs.stage(r) == "sealed"
     c4r_rec, params, cell = None, None, "src%d_pv%d" % (r["src"], r["pv"])
@@ -205,6 +210,9 @@ def main():
                 raise SystemExit(2)
             if sealed:
                 # a sealed run's results are not summarised anywhere until Part 2 is deposited
+                if not callable(getattr(mod, "print_summary", None)):
+                    print("[ch6] ABORT: the engine has no print_summary to switch off for a sealed run")
+                    raise SystemExit(2)
                 mod.print_summary = lambda *x, **k: print("[ch6] summary not printed: sealed run")
             if params is not None:
                 rec = ch6_c4r.install(mod, params)
@@ -215,7 +223,7 @@ def main():
         return mod
     run_ch5.load_module = load_module
     run_ch5.run_tag = lambda *x, **k: tag
-    argv = ch6_runs.ch5_args(r, target) + (["--overwrite"] if a.overwrite else [])
+    argv = ch6_runs.ch5_args(r, target)
     print("[ch6] %s: %s at %d V, window %s (minutes %d to %d), files %s"
           % (man["version"], r["arm"], target, r["window"], ALL[r["window"]]["start_min"],
              ALL[r["window"]]["end_min"] - 1, tag))

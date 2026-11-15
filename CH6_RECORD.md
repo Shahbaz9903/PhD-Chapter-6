@@ -152,6 +152,23 @@ here as a deviation (the pass marks were fixed in the tagged releases dev2 and d
   no outcome data, and the change from the proposal and from the Part 0 addendum is disclosed as a deviation.
   The width sensitivity (zero and twice the width) stays.
 
+## 3d. Author's reply of 15 November 2026, 12:20 ("all good, continue with the campaign building")
+Taken as agreement to what was put to him at 12:16: the five evaluation fortnights stay (three of them new);
+Part 1 is deposited as 1a and 1b (R-3); a third level on cost is fixed in Part 1b (R-2); the corridor width
+is redefined in Part 1b (F-2). Still to come from the author: the time Part 0 and its addendum went on OSF,
+and his check that no Chapter 4 event week lies inside U2, U3 or U5 (Part 1a makes its deposit that statement).
+
+Choices made while building the phase 1 release (CH6-R1.A), all stated in Part 1a:
+| # | Point | Choice |
+|---|---|---|
+| C-25 | A run that does not end complete | Made again under a new name (suffix _a2, then _a3), three attempts at most; earlier files stay; attempts must be numbered without a gap and none may follow a complete one, otherwise nothing proceeds. A try that leaves no files at all (the PC stopped) is started again under the same name, three times at most |
+| C-26 | Sealed runs | The engine's end-of-run summary is switched off (the run is refused if that cannot be done). The runner and gate 9 read only the status and the twin check of the metadata. The console log (progress lines with two bus voltages) and the metadata counters exist and are not read |
+| C-27 | Order of work | The runner makes no run of a later stage until gates 7a and 8 are recorded as passed on the files that are the gate runs' latest attempts now |
+| C-28 | Gate 9 | Pass: every phase 1 run of W, U2, U3 and U5 complete with healthy twins. Fail: a run not complete in three attempts. Replacement: whole-week shifts +1, -1, +2, -2, first clean one, for every arm |
+| C-29 | Seed check | Exactly the two pairs of seeds 43 and 44 |
+| C-30 | Overwriting | run_ch6.py has no overwrite option |
+| C-31 | Development builds | Make no campaign run |
+
 ## 4. Open design points
 - D-1. Tier B counts EV, load and PV energy lost but not storage losses. With a full battery under PV
   overvoltage the optimum cycles the battery to turn curtailed PV into losses (test T7: 71.3 kWh against
@@ -227,3 +244,12 @@ here as a deviation (the pass marks were fixed in the tagged releases dev2 and d
   "fail"; gate functions refuse to run unless told Part 0 is deposited, and the test no longer points at the
   real results folder; minutes must be the exact integers of D; tests grew from 30 to 53 checks.
   Not verifiable before scoring: whether the real files' decimal precision is equal across runs (gate 2).
+- CH6-R1.A, 15 Nov 2026: two independent reviews. (1) Part 1a against the code at be093ce: one blocking
+  finding (the engine's end-of-run summary and the console log defeated the seal) and nine others (gate 9's
+  response a free choice; RQ2 on seven or nine perturbations; seed check open points; overshoot figures
+  wrong; gates 7a and 8 passing without metadata; the planner's target rule left open; wording). All
+  answered in code or text. (2) The resulting code changes (be093ce to 6659524): no blocking defect; two
+  high findings (gate record not tied to files; attempt 2 accepted after a complete attempt 1, overwrite
+  still offered) and six lesser ones. All fixed except one left as it is: the seed check cannot tell that
+  the same pair was passed twice. The fixes to the second review (ch6_state.py and its users) were tested
+  (510 drop A checks) but not reviewed again by an independent reader.
