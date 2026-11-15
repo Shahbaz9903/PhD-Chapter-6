@@ -64,5 +64,6 @@ Nothing is edited in place after a tag.
   Chapter 5 logs, read only. `python ch6_gates.py 2 --part0-deposited` and `... 4 --part0-deposited`;
   without the flag nothing is read.
 - ch6_engine_read.py: reads the battery definitions from g2b_engine.py without importing it.
-- test_ch6_gatelogs.py: 30 checks on synthetic logs. Neither gate has been scored on a real log.
+- test_ch6_gatelogs.py: 53 checks on synthetic logs. Neither gate has been scored on a real log.
+- After independent review (seven findings, none blocking, all fixed; see CH6_RECORD.md).
 - Readings C-23 and C-24 and note D-7 recorded before scoring.

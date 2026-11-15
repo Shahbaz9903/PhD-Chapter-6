@@ -43,8 +43,8 @@ claude/ch6_proposal_v2.md), formulation of rev 123 Section 5.2 (claude/ch6_propo
 | C-20 | C4R outside the primary cell | At 9 MVA and at 25 MVA, PV x9, C4R runs its kept setting with that cell's own F0 |
 | C-21 | Kept setting and selected targets | Written once by ch6_select.py to CH6R1_selection.json in the results folder, with the KPI rows and the SHA-256 of each results file used; a later call must reproduce the entry |
 | C-22 | Installation | Each build unpacks into a folder named after its version (ch6_R1_dev3, finally ch6_R1) |
-| C-23 | Gate 4, readings of the Part 0 text | Power is the results column bess_name_kw (the command the engine integrated in that minute); state of charge is bess_name_soc, which the engine logs after its update, so at the end of the same minute; efficiency 0.95 in both directions (the planner's value; the engine also uses 0.95 for all seven batteries); starts every 15 minutes with the whole 24 hours inside D (1,248 starts); error taken at the 24-hour point, as a percentage of the engine's kwh_rated; 95th percentile of the absolute error as an observed value on the high side. Fixed on 15 Nov before the gate was scored |
-| C-24 | Corridor half-width | Per battery: abs(sum of (bess_name_kw - bess_name_bg_kw)) / 60 over every 4-hour window inside D (net, not gross, because the corridor is a band on stored energy), pooled over the C4 runs of D at 218, 220, 222 and 224 V; 95th percentile as an observed value on the high side. Fixed on 15 Nov before it was computed |
+| C-23 | Gate 4, readings of the Part 0 text | Power is the results column bess_name_kw (the command the engine integrated in that minute); state of charge is bess_name_soc, which the engine logs after its update, so at the end of the same minute; efficiency 0.95 in both directions (the planner's value; the engine also uses 0.95 for all seven batteries); starts every 15 minutes with the whole 24 hours inside D (1,248 starts; the first is 15 minutes into D, because a start needs the state of charge at the end of the minute before it); error taken at the 24-hour point, as a percentage of the engine's kwh_rated; 95th percentile of the absolute error as an observed value on the high side. In a minute in which the engine stops a battery at a rail it zeroes the logged command, so for such a minute the column is not what was integrated; the script counts these clamp minutes. Gate 2's C1 run is CH5R17P_C1_pv1_src7_w2. A file that lacks a minute of D, repeats one or holds a non-finite value is not scored (not a failed gate). Fixed on 15 Nov before the gate was scored |
+| C-24 | Corridor half-width | Per battery: abs(sum of (bess_name_kw - bess_name_bg_kw)) / 60 over every 4-hour window inside D (net, not gross, because the corridor is a band on energy; in kWh at the terminals, with no efficiency applied), pooled over the C4 runs of D at 218, 220, 222 and 224 V; 95th percentile as an observed value on the high side. Fixed on 15 Nov before it was computed |
 
 ## 3a. Author's decisions of 15 November 2026
 | # | Decision |
@@ -82,6 +82,12 @@ equal to the cloud workspace to the printed digits.
   the planner is the error after averaging power over 15-minute steps (charging and discharging inside one
   step cancel in the average but both lose energy in the plant). ch6_gates_logs.py prints it beside the gate,
   with no pass mark; if it is large, the corridor half-width or a loss term has to absorb it (with D-2).
+  Size of the rail effect (reviewer's engine-exact synthetic, no real log): each clamp minute hides up to
+  about 1.2 % of capacity at 400 kW and 600 kWh; four clamps on one rail in a day gave a 95th percentile of
+  2.97 %, a fail with a perfect model, and refitting the efficiency would not cure it. The Chapter 5 adapter
+  is written to keep commands from crossing a rail, so none is expected in a C4 run; the clamp-minute count
+  printed per battery shows whether that holds. If the gate fails with clamp minutes present, that is
+  recorded as the cause beside the failed gate; the pass mark is not changed.
 - D-6 (open, needs the author before Part 1). What the Chapter 5 logs of D say about C4R as proposed. At
   7 MVA, PV x1, C4 at 222 V cut 7,020 of its 8,766 kWh between 07:00 and 16:00, 1,746 kWh between 16:00 and
   22:00 and 1 kWh after 22:00; at 220 V, 440 of 489 kWh fell between 07:00 and 16:00. In the minutes with a
@@ -125,3 +131,10 @@ equal to the cloud workspace to the printed digits.
   "10 and 59" was my miscount, the program was right). test_ch6_dropa.py failed at one check for the reason
   given in the changelog under dev4; the checks after it (driver wiring, runner, selection, gates, C4R
   schedule against the engine file) had therefore not yet run on the PC when dev4 was built.
+- dev5, 15 Nov 2026: independent review of commit 0faf3dd (gates 2 and 4), made without reading any real log.
+  No blocking defect. Equation, minute alignment, start count, signs and the flag were confirmed against the
+  engine text. Seven findings, all fixed: gate 2 now refuses non-finite values itself; results and side log
+  must come from one run; clamp minutes are counted; a file that cannot be scored returns "not scored", not
+  "fail"; gate functions refuse to run unless told Part 0 is deposited, and the test no longer points at the
+  real results folder; minutes must be the exact integers of D; tests grew from 30 to 53 checks.
+  Not verifiable before scoring: whether the real files' decimal precision is equal across runs (gate 2).

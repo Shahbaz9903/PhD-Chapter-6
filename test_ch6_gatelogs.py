@@ -44,7 +44,12 @@ def test_pure():
     b = a.copy(); b[7] += 1e-12
     w, p = G.ev_identity({"x": a, "y": a.copy(), "z": b})
     ok(p is False and 0 < w < 1e-11, "the smallest difference fails")
-    for bad in ({"x": a}, {"x": a, "y": a[:-1]}):
+    c = a.copy(); c[3] -= 0.25
+    ok(G.ev_identity({"x": a, "y": c}) == (0.25, False) and G.ev_identity({"x": c, "y": a}) == (0.25, False),
+       "a difference of either sign fails")
+    nan = a.copy(); nan[2] = np.nan
+    inf = a.copy(); inf[2] = np.inf
+    for bad in ({"x": a}, {"x": a, "y": a[:-1]}, {"x": a, "y": nan}, {"x": nan, "y": a}, {"x": inf, "y": inf}):
         try:
             G.ev_identity(bad); ok(False, "must refuse")
         except ValueError:
@@ -85,6 +90,17 @@ def test_pure():
        "no averaging error for constant power")
     ok(G.p95(np.r_[np.zeros(95), np.full(5, -3.0)]) == 3.0 and G.p95(np.r_[np.zeros(96), np.full(4, 3.0)]) == 0.0,
        "p95 of absolute values, observed value on the high side")
+    # clamp minutes: state of charge moved although the logged power is zero
+    kwz = np.zeros(100); kwz[10:20] = 30.0
+    sz = simulate(kwz, 1000.0, 0.95, 50.0)
+    ok(G.clamp_minutes(kwz, sz) == 0, "no clamp minute in a consistent log")
+    sz2 = sz.copy(); sz2[40:] -= 0.5; sz2[70:] -= 0.5
+    ok(G.clamp_minutes(kwz, sz2) == 2, "two clamp minutes counted")
+    for fn, args in ((G.gate2, ("x",)), (G.gate4, ("x", "y")), (G.gate2, ("x", "yes")), (G.gate4, ("x", "y", 1))):
+        try:
+            fn(*args); ok(False, "must refuse without deposited=True")
+        except PermissionError:
+            ok(True, "")
     # corridor windows
     kw3, bg3 = np.zeros(1000), np.zeros(1000)
     kw3[100:160] = 60.0; bg3[100:160] = 20.0                        # 40 kWh beyond the schedule in one hour
@@ -110,7 +126,7 @@ raise RuntimeError("the engine's top level must not be executed")
 def _run(fn, *a):
     buf = io.StringIO()
     with contextlib.redirect_stdout(buf):
-        rc = fn(*a)
+        rc = fn(*a, deposited=True) if fn in (G.gate2, G.gate4) else fn(*a)
     return rc, buf.getvalue()
 
 
@@ -136,7 +152,9 @@ def test_files():
             return kw
 
         ok(_run(G.gate2, tmp)[0] == 2, "gate 2 is not scored without its runs")
-        results(G.C1_RUN); results(rn["C4_D_uv222"][0]); results(rn["C4_D_uv220"][0])
+        results(rn["C4_D_uv222"][0]); results(rn["C4_D_uv220"][0])
+        ok(_run(G.gate2, tmp)[0] == 2, "gate 2 is not scored without the C1 run")
+        results(G.C1_RUN)
         rc, out = _run(G.gate2, tmp)
         ok(rc == 0 and "gate 2: PASS" in out and "largest absolute difference 0 kW" in out, "gate 2 passes")
         ev2 = ev.copy(); ev2[100] += 0.5                              # minute D0 + 40, inside D
@@ -147,7 +165,8 @@ def test_files():
         ok(_run(G.gate2, tmp)[0] == 0, "minutes outside D are not compared")
         # gate 4
         rc, out = _run(G.gate4, tmp, eng)
-        ok(rc == 0 and "PASS" in out and "NOT COMPUTED" in out, "gate 4 passes; half-width waits for the four side logs")
+        ok(rc == 3 and "PASS" in out and "NOT COMPUTED" in out,
+           "gate 4 meets its mark; code 3 because the half-width waits for the four side logs")
         kws = {}
         for t in ch6_runs.TARGETS:
             n = rn["C4_D_uv%d" % t][0]
@@ -171,23 +190,84 @@ def test_files():
         line_a = [l for l in out.splitlines() if l.startswith("BESS_A")][-1].split()
         ok(abs(float(line_a[-1]) - 50.0) < 0.01 and abs(float(line_a[1]) - 50.0) < 0.01 and abs(float(line_a[2]) - 5.0) < 0.01,
            "pooled half-width in kWh and % of capacity (a quarter of the windows hold 50 kWh)")
+        # pooled over the four targets: with the excursions in two of four runs, half of all windows hold 50 kWh
+        n218 = rn["C4_D_uv218"][0]
+        bg = kws[218].copy(); bg[(m >= D0) & ((m - D0) % 240 < 60)] -= 50.0
+        pd.DataFrame({"minute": m, "bess_a_bg_kw": bg, "bess_b_bg_kw": kws[218] / 2}).to_csv(
+            os.path.join(tmp, n218 + "_ch5log.csv"), index=False)
+        rc, out = _run(G.gate4, tmp, eng)
+        line_a = [l for l in out.splitlines() if l.startswith("BESS_A")][-1].split()
+        ok(rc == 0 and line_a[-4:] == ["50.00,", "0.00,", "0.00,", "50.00"] and "pooled over %s, " % n218 in out,
+           "per-target values in order; all four runs pooled")
+        # the percentile is an observed value: 1 window in 10 at 100 kWh, the rest 0, read at 95 % gives 100 or 0, never between
+        ok(float(np.percentile(np.r_[np.zeros(94), np.full(6, 100.0)], 95.0, method="higher")) == 100.0, "")
+        # results and side log come from one run: an R16 side log alone must not be paired with R17 results
+        r17, r16 = rn["C4_D_uv222"]
+        os.rename(os.path.join(tmp, r17 + "_ch5log.csv"), os.path.join(tmp, r16 + "_ch5log.csv"))
+        rc, out = _run(G.gate4, tmp, eng)
+        ok(rc == 3 and "NOT COMPUTED" in out, "a side log of another run is not used")
+        os.rename(os.path.join(tmp, r16 + "_ch5log.csv"), os.path.join(tmp, r17 + "_ch5log.csv"))
+        # the R16 name is accepted when the R17 run is absent
+        for s in ("_results.csv", "_ch5log.csv"):
+            os.rename(os.path.join(tmp, r17 + s), os.path.join(tmp, r16 + s))
+        rc, out = _run(G.gate4, tmp, eng)
+        ok(rc == 0 and "gate 4: run %s," % r16 in out, "the R16 run of the same case is accepted")
+        for s in ("_results.csv", "_ch5log.csv"):
+            os.rename(os.path.join(tmp, r16 + s), os.path.join(tmp, r17 + s))
+        # the pass mark is on the one-minute error, not on the 15-minute variant, and 2.0 % exactly passes
+        alt = np.tile(np.r_[np.full(7, 90.0), np.full(8, -90.0)], len(m) // 15)
+        d = {"minute": m, "ev_uncontrolled_kw": ev, "bess_a_kw": alt, "bess_a_soc": simulate(alt, 1000.0, 0.95, 50.0),
+             "bess_b_kw": alt * 0, "bess_b_soc": np.full(len(m), 50.0)}
+        pd.DataFrame(d).to_csv(os.path.join(tmp, r17 + "_results.csv"), index=False)
+        rc, out = _run(G.gate4, tmp, eng)
+        la = [l for l in out.splitlines() if l.startswith("BESS_A")][0].split()
+        ok(rc == 0 and float(la[3]) < 1e-6 and float(la[5]) > G.PASS_PCT, "one-minute error decides; the 15-minute error is only shown")
+        saved_p95 = G.p95
+        try:
+            G.p95 = lambda x: G.PASS_PCT
+            ok(_run(G.gate4, tmp, eng)[0] == 0, "an error equal to the pass mark passes")
+            G.p95 = lambda x: G.PASS_PCT + 1e-9
+            ok(_run(G.gate4, tmp, eng)[0] == 1, "an error just above the pass mark fails")
+        finally:
+            G.p95 = saved_p95
         # a battery whose true efficiency is 0.80 fails the pass mark
         results(rn["C4_D_uv222"][0], eta_true=0.80, kw_scale=3.0)
         rc, out = _run(G.gate4, tmp, eng)
         ok(rc == 1 and "FAIL" in out, "gate 4 fails when the model is wrong")
         # an incomplete file is refused
         df = pd.read_csv(os.path.join(tmp, rn["C4_D_uv222"][0] + "_results.csv"))
-        df[df["minute"] != D0 + 5].to_csv(os.path.join(tmp, rn["C4_D_uv222"][0] + "_results.csv"), index=False)
+        for broken in (df[df["minute"] != D0 + 5],
+                       pd.concat([df[df["minute"] != D0 + 5], df[df["minute"] == D0 + 6]]),      # a duplicate fills the gap
+                       df.assign(minute=np.where(df["minute"] == D0 + 5, D0 + 5.5, df["minute"]))):
+            broken.to_csv(os.path.join(tmp, rn["C4_D_uv222"][0] + "_results.csv"), index=False)
+            try:
+                _run(G.gate4, tmp, eng); ok(False, "must refuse")
+            except ValueError:
+                ok(True, "")
+        with open(eng, "w") as f:
+            f.write("BESS_CONFIGS = []\n")
         try:
-            _run(G.gate4, tmp, eng); ok(False, "must refuse")
+            _run(G.gate4, tmp, eng); ok(False, "an engine without batteries must be refused")
         except ValueError:
             ok(True, "")
         # the command line refuses to score without the author's statement
         import ch6_gates
         import ch6_guard
-        saved, argv = ch6_guard.verify, list(sys.argv)
+        import run_ch6
+        saved, argv, root = ch6_guard.verify, list(sys.argv), run_ch6.INPUT_ROOT
         try:
             ch6_guard.verify = lambda *a, **k: {"version": "TEST"}
+            run_ch6.INPUT_ROOT = tmp                                  # never the real results folder
+            os.makedirs(os.path.join(tmp, "OpenDSS_CSV_Exports", "results"))
+            sys.argv = ["ch6_gates.py", "2", "--part0-deposited"]
+            rc, out = _run(ch6_gates.main)
+            ok(rc == 2 and "gate 2: NOT SCORED" in out, "with the statement, the gate runs (and finds no runs here)")
+            shutil.copy(os.path.join(tmp, G.C1_RUN + "_results.csv"), os.path.join(tmp, "OpenDSS_CSV_Exports", "results"))
+            for nm in (rn["C4_D_uv222"][0], rn["C4_D_uv220"][0]):
+                pd.DataFrame({"minute": [1.0], "ev_uncontrolled_kw": [0.0]}).to_csv(
+                    os.path.join(tmp, "OpenDSS_CSV_Exports", "results", nm + "_results.csv"), index=False)
+            rc, out = _run(ch6_gates.main)
+            ok(rc == 2 and "NOT SCORED, the file does not hold every minute" in out, "an unusable file is not a failed gate")
             for g in ("2", "4"):
                 sys.argv = ["ch6_gates.py", g]
                 rc, out = _run(ch6_gates.main)
@@ -195,7 +275,7 @@ def test_files():
             sys.argv = ["ch6_gates.py", "2", "--something"]
             ok(_run(ch6_gates.main)[0] == 2, "unknown arguments are refused")
         finally:
-            ch6_guard.verify, sys.argv = saved, argv
+            ch6_guard.verify, sys.argv, run_ch6.INPUT_ROOT = saved, argv, root
     finally:
         shutil.rmtree(tmp)
 

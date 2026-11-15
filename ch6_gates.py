@@ -132,10 +132,15 @@ def main():
                   "When it is, run:  python ch6_gates.py %s --part0-deposited" % (args[0], args[0]))
             return 2
         import ch6_gates_logs
-        if args[0] == "2":
-            return ch6_gates_logs.gate2(out_dir)
-        ch5_guard, _ = run_ch6.load_ch5()
-        return ch6_gates_logs.gate4(out_dir, str(ch5_guard.input_path("g2b_engine.py", ch5_guard.load_manifest())))
+        try:
+            if args[0] == "2":
+                return ch6_gates_logs.gate2(out_dir, deposited=True)
+            ch5_guard, _ = run_ch6.load_ch5()
+            return ch6_gates_logs.gate4(out_dir, str(ch5_guard.input_path("g2b_engine.py", ch5_guard.load_manifest())),
+                                        deposited=True)
+        except ValueError as e:                      # a file that cannot be scored is not a failed gate
+            print("gate %s: NOT SCORED, %s" % (args[0], e))
+            return 2
     return gate9(out_dir) if args[0] == "9" else gate_pair(out_dir, args[0])
 
 
