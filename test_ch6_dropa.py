@@ -148,6 +148,7 @@ def test_c4r(cosim):
     ok(p2.floor_soc == 40.0 and p2.topup_pct == 90.0 and all(v == 0.0 for v in p2.floor_kwh.values()), "optional candidate")
     for bad in ({"floor_soc": 40.0, "floor_mult": 1.0, "ceiling_pct": 90.0}, {"ceiling_pct": 90.0},
                 {"floor_soc": 99.0, "ceiling_pct": 90.0}, {"floor_mult": 1.0, "topup_pct": 5.0, "ceiling_pct": 90.0},
+                {"floor_soc": 50.0, "topup_pct": 95.0, "ceiling_pct": 95.0},
                 {"floor_soc": 46.0, "ceiling_pct": 90.0}, {"floor_soc": 76.0, "topup_pct": 90.0, "ceiling_pct": 80.0},
                 {"floor_soc": 86.0, "topup_pct": 90.0, "ceiling_pct": 95.0}):
         st2["candidates"]["1"] = bad
@@ -172,11 +173,56 @@ def test_c4r(cosim):
     st = ch6_c4r.load_settings()
     ok(set(st["candidates"]) == {"1", "2", "3", "4"} and set(st["f0"]) == {"src7_pv1", "src9_pv1", "src25_pv9"},
        "settings cells and candidates")
-    ok(sorted((c["floor_mult"], c["ceiling_pct"]) for c in st["candidates"].values()) ==
-       [(0.75, 80.0), (0.75, 90.0), (1.25, 80.0), (1.25, 90.0)], "the four registered candidates")
-    p = ch6_c4r.params_for("src7_pv1", 3, st)
+    ok([(st["candidates"][k]["topup_pct"], st["candidates"][k]["floor_soc"], st["candidates"][k]["ceiling_pct"])
+        for k in ("1", "2", "3", "4")] == [(90.0, 25.0, 90.0), (90.0, 50.0, 90.0), (90.0, 75.0, 90.0), (70.0, 50.0, 90.0)],
+       "the four registered candidates, in their registered order")
+    for cell in st["f0"]:
+        for k in ("1", "2", "3", "4"):
+            q = ch6_c4r.params_for(cell, k, st)
+            ok(q.floor_soc == st["candidates"][k]["floor_soc"] and q.topup_pct == st["candidates"][k]["topup_pct"]
+               and q.spread and all(v == 0.0 for v in q.floor_kwh.values()) and set(q.floor_kwh) == set(cfgs),
+               "candidate %s in %s" % (k, cell))
+    stm = json.loads(json.dumps(st)); stm["candidates"]["3"] = {"floor_mult": 1.25, "ceiling_pct": 80.0}
+    p = ch6_c4r.params_for("src7_pv1", 3, stm)
     ok(set(p.floor_kwh) == set(cfgs) and p.ceiling_pct == 80.0 and p.spread, "params names")
     ok(abs(p.floor_kwh["BESS_SBRC"] - 1.25 * st["f0"]["src7_pv1"]["f0_kwh"]["sbrc"]) < 1e-12, "floor = multiplier x F0")
+    # the four registered candidates in closed loop, every battery, 14 days from Mon 2 Jan:
+    # a local deficit through the working day, and a corrector that draws 40 % of rated from 09:00 to 15:00 on weekdays
+    for k in ("1", "2", "3", "4"):
+        q = ch6_c4r.params_for("src7_pv1", k, st)
+        step = ch6_c4r.make_step(cosim, q)
+        for cfg in cosim.BESS_CONFIGS:
+            for with_corrector in (False, True):
+                b = _mk(cosim, cfg)
+                flips, prev_sign, low, at7, at22 = 0, 0, 100.0, [], []
+                for minute in range(1440, 15 * 1440):
+                    hod, dow = (minute % 1440) / 60.0, (minute // 1440) % 7          # day 1 = Monday -> dow 1
+                    weekday = dow in (1, 2, 3, 4, 5)
+                    b.local_net_kw = 0.8 * cfg["kw_rated"] if (weekday and 7 <= hod < 22) else 0.0
+                    b.campus_excess_kw = 0.0
+                    step(b, minute, 1.0)
+                    if with_corrector and weekday and 9 <= hod < 15 and b.soc_pct > cfg["soc_min_pct"] + 1.0:
+                        b.set_voltage_discharge(0.4 * cfg["kw_rated"])
+                    sign = (b.cmd_kw > 1e-9) - (b.cmd_kw < -1e-9)
+                    if sign and prev_sign and sign != prev_sign:
+                        flips += 1
+                    prev_sign = sign or prev_sign
+                    if minute % 1440 == 7 * 60 and minute > 2 * 1440:
+                        at7.append(b.soc_pct)
+                    if minute % 1440 == 22 * 60 - 1 and weekday:
+                        at22.append(b.soc_pct)
+                    b.update_soc(1.0)
+                    if minute > 2 * 1440:                             # after the first night's top-up
+                        low = min(low, b.soc_pct)
+                tag = "candidate %s, %s%s" % (k, cfg["name"], ", corrector" if with_corrector else "")
+                ok(min(at7) >= q.topup_pct - 1.0 and max(at7) <= q.topup_pct + 0.5, "full by 07:00 every day: " + tag)
+                ok(flips <= 2 * 14, "no chatter (at most one charge and one discharge spell a day): " + tag)
+                if not with_corrector:
+                    ok(q.floor_soc - 2.5 <= min(at22) and low >= q.floor_soc - 2.5,
+                       "the schedule alone stays within 2.5 points of the reserve (its last step and ramp-down): " + tag)
+                else:
+                    ok(low < q.floor_soc - 3.0 or q.floor_soc <= 25.0, "the corrector uses the reserve: " + tag)
+                    ok(low >= cfg["soc_min_pct"], "never under the rail: " + tag)
     saved = cosim.BESSController.tou_step
     try:
         rec = ch6_c4r.install(cosim, p)
@@ -389,7 +435,8 @@ def test_driver_wiring():
         meta = json.load(open(os.path.join(out, name + "_meta.json")))
         f0 = ch6_c4r.load_settings()["f0"]["src7_pv1"]["f0_kwh"]["sbrc"]
         ok(meta["ch6"]["c4r"]["setting"] == 4 and meta["ch6"]["c4r"]["ceiling_pct"] == 90.0 and
-           abs(meta["ch6"]["c4r"]["floor_kwh"]["BESS_SBRC"] - 1.25 * f0) < 1e-9, "C4R record in the metadata")
+           meta["ch6"]["c4r"]["floor_soc"] == 50.0 and meta["ch6"]["c4r"]["topup_pct"] == 70.0 and
+           meta["ch6"]["c4r"]["spread"] is True and f0 > 0, "C4R record in the metadata")
         ok("--overwrite" in (run(name, ["--overwrite"]), seen["argv"])[1], "--overwrite is passed on")
         # an older run's metadata is never stamped by a refused call
         old = "CH6R1_C4_pv1_src7_D_uv222_gate8_passthrough_age5"

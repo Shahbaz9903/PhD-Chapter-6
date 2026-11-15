@@ -1,10 +1,26 @@
 {
- "what": "C4R candidate settings and evening floors (proposal v2, Section 6). Floors are computed by ch6_f0.py from the named Chapter 5 C4 run (222 V) of the development fortnight D in each cell.",
- "definition": {
-  "from_h": 16.0,
-  "to_h": 22.0,
-  "percentile": 90.0,
-  "quantity": "discharge energy delivered beyond the schedule, kWh at the terminals, per day"
+ "what": "C4R candidate settings (author's decision of 15 Nov 2026, options 1B and 2A; CH6_RECORD.md section 3b). Every candidate spreads the off-peak top-up to 07:00, charges to topup_pct, stops scheduled discharge at floor_soc (the reserve kept for the corrector's voltage action) and keeps the morning ceiling at the PV-bus batteries. The same four candidates apply in every cell.",
+ "candidates": {
+  "1": {
+   "topup_pct": 90.0,
+   "floor_soc": 25.0,
+   "ceiling_pct": 90.0
+  },
+  "2": {
+   "topup_pct": 90.0,
+   "floor_soc": 50.0,
+   "ceiling_pct": 90.0
+  },
+  "3": {
+   "topup_pct": 90.0,
+   "floor_soc": 75.0,
+   "ceiling_pct": 90.0
+  },
+  "4": {
+   "topup_pct": 70.0,
+   "floor_soc": 50.0,
+   "ceiling_pct": 90.0
+  }
  },
  "unit_to_battery": {
   "sbrc": "BESS_SBRC",
@@ -15,23 +31,12 @@
   "central": "BESS_Central",
   "ent1": "BESS_Ent1"
  },
- "candidates": {
-  "1": {
-   "floor_mult": 0.75,
-   "ceiling_pct": 80.0
-  },
-  "2": {
-   "floor_mult": 0.75,
-   "ceiling_pct": 90.0
-  },
-  "3": {
-   "floor_mult": 1.25,
-   "ceiling_pct": 80.0
-  },
-  "4": {
-   "floor_mult": 1.25,
-   "ceiling_pct": 90.0
-  }
+ "f0_note": "Not used by the candidates. Kept as the record of the proposal's original definition (evening floor F0), which the logs of D showed to be near zero for six of the seven batteries (CH6_RECORD.md, D-6).",
+ "definition": {
+  "from_h": 16.0,
+  "to_h": 22.0,
+  "percentile": 90.0,
+  "quantity": "discharge energy delivered beyond the schedule, kWh at the terminals, per day"
  },
  "f0": {
   "src7_pv1": {

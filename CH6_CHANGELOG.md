@@ -67,3 +67,15 @@ Nothing is edited in place after a tag.
 - test_ch6_gatelogs.py: 53 checks on synthetic logs. Neither gate has been scored on a real log.
 - After independent review (seven findings, none blocking, all fixed; see CH6_RECORD.md).
 - Readings C-23 and C-24 and note D-7 recorded before scoring.
+
+## CH6-R1.dev6 (15 Nov 2026): the stronger C4R, and the Part 0 addendum
+- Author's second set of decisions recorded (CH6_RECORD.md section 3b).
+- ch6_c4r_settings.json: the four C4R candidates are now top-up 90 % with reserve floors of 25, 50 and 75 %,
+  and top-up 70 % with a 50 % floor; spread charging in all; morning ceiling 90 % at the PV-bus batteries.
+  The same candidates in every cell. The proposal's F0 values stay in the file as a record and are not used.
+- ch6_c4r.py: the top-up level may not exceed 90 % (5 points under the upper rail).
+- test_ch6_dropa.py: 463 checks, including a 14-day closed loop of every candidate on every battery (full by
+  07:00, no chatter, the schedule alone stays at its reserve, the corrector can use the reserve).
+- docs/REGISTRATION_PART0_ADDENDUM.md: how gates 2 and 4 are computed, to be deposited with Part 0.
+- ch6_gates_logs.py is unchanged from dev5. No independent review of this build: the changes are a settings
+  file, one limit and tests.

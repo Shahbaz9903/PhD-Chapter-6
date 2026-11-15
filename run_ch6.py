@@ -191,8 +191,8 @@ def main():
                 rec = ch6_c4r.install(mod, params)
                 rec.update({"setting": setting, "cell": cell})
                 load_module.record = rec
-                print("[ch6] C4R schedule installed: setting %d, ceiling %.0f %%, floors (kWh) %s"
-                      % (setting, params.ceiling_pct, {k: round(v, 1) for k, v in params.floor_kwh.items()}))
+                print("[ch6] C4R schedule installed: setting %d, top-up %s %%, reserve floor %s %%, ceiling %.0f %%"
+                      % (setting, params.topup_pct, params.floor_soc, params.ceiling_pct))
         return mod
     run_ch5.load_module = load_module
     run_ch5.run_tag = lambda *x, **k: tag

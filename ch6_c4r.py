@@ -16,11 +16,13 @@ tou_step line for line (filter, dead band, rail latch, ramp limit) with three ch
 With spread off, a floor of zero and a ceiling at or above the upper rail the step equals the
 engine's tou_step exactly (test_ch6_dropa.py checks this against the engine's own class).
 
-Two optional parameters are not used by the candidates of proposal v2 and exist so that a stronger
-schedule can be registered without new code: floor_soc (one floor for every battery, as a state of
-charge) and topup_pct (the off-peak grid top-up level, 50 % in the engine).
+The registered candidates (ch6_c4r_settings.json, author's decision of 15 Nov 2026) use two further
+parameters instead of the proposal's evening floor in kWh: floor_soc (one floor for every battery, as a
+state of charge: the reserve kept for the corrector) and topup_pct (the off-peak grid top-up level,
+50 % in the engine, at most 90 % here).
 The schedule's ramp limit still applies, so a discharge stopped at the floor ramps down over a few
-minutes and ends up to about 1.5 points of state of charge below it.
+minutes: the state of charge ends up to about 2.2 points below the floor at the 400 kW, 600 kWh
+battery and under 1 point at the others.
 """
 import json
 import os
@@ -140,8 +142,9 @@ def params_for(cell, setting, settings=None):
     if ("floor_mult" in cand) == ("floor_soc" in cand):
         raise ValueError("a C4R candidate gives exactly one of floor_mult and floor_soc")
     for k in ("floor_soc", "topup_pct"):
-        if cand.get(k) is not None and not (10.0 <= float(cand[k]) <= 95.0):
-            raise ValueError("%s must lie between 10 and 95" % k)
+        if cand.get(k) is not None and not (10.0 <= float(cand[k]) <= 90.0):
+            raise ValueError("%s must lie between 10 and 90" % k)     # 90 = 5 points under the upper rail, where
+                                                                      # the engine's charge latch releases
     fs, tp = cand.get("floor_soc"), cand.get("topup_pct")
     if fs is not None and float(fs) > float(cand["ceiling_pct"]) - 5.0:
         raise ValueError("floor_soc must lie at least 5 points under the ceiling")

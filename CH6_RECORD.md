@@ -36,7 +36,7 @@ claude/ch6_proposal_v2.md), formulation of rev 123 Section 5.2 (claude/ch6_propo
 | C-14 | Release layout | The zip unpacks into its own folder, Downloads\ch6_R1 (decision 5A). The guard refuses any unlisted file in that folder that shadows an imported module, checks the scipy version and prints the manifest's SHA-256 for comparison with the registered value. g2b_engine.py stays in Downloads and is not copied |
 
 | C-15 | C4R's floor F0 | Per battery and day of D: discharge energy delivered beyond the schedule between 16:00 and 22:00, sum of max(0, max(actual, 0) - max(schedule, 0)) / 60; charging less than scheduled is not delivery. F0 is the 90th percentile over the 14 days, taken as an observed day. Each cell uses the C4 run at 222 V of D in that cell (ch6_c4r_settings.json holds the values and the logs' SHA-256) |
-| C-16 | C4R's three rules | Spread: off-peak grid top-up sized to finish at the next 07:00 (any day), at least 15 minutes assumed left, up to rated. Floor: active over the whole peak window, on scheduled discharge only; the corrector is not bound; the top-up level is raised to the floor when the floor lies above 50 %. Ceiling: no scheduled charging at the PV-bus batteries from midnight to 13:00 while at or above the ceiling. Everything else of the engine's schedule is repeated line for line |
+| C-16 | C4R's three rules | Spread: off-peak grid top-up sized to finish at the next 07:00 (any day), at least 15 minutes assumed left, up to rated. Floor: active over the whole peak window, on scheduled discharge only; the corrector is not bound; the top-up level is raised to the floor when the floor lies above 50 %. Ceiling: no scheduled charging at the PV-bus batteries from midnight to 13:00 while at or above the ceiling. Everything else of the engine's schedule is repeated line for line. Since dev6 the floor is a state of charge (one value for all batteries) and the top-up level is a setting; the schedule's last step and ramp-down carry a battery up to about 2.2 points under the floor at the 400 kW battery and under 1 point at the others |
 | C-17 | How the Chapter 5 code is used | CH5-R18 is shipped unchanged in ch5_R18 and makes every drop A run. run_ch6.py replaces four things at run time: where the Chapter 5 guard looks for inputs (the folder above the release, still hash-checked), the period table, the run name, and for C4R the engine's tou_step |
 | C-18 | Declared FMU stop | The last simulated day of the run's window: 15 (D), 22 (W), 36 (U1), 64 (U2), 120 (U3), 183 (U4), 239 (U5). D, U1 and U4 equal the Chapter 5 values |
 | C-19 | Run names | CH6R1_arm_pvN_srcM_window_uvT, then seed, variant and perturbation. A run at a selected target is listed as uvsel and its files carry the target |
@@ -63,6 +63,65 @@ voltage 216.541 V at 220 V). Block T, 7 MVA, PV x1: C4 at 218 V has 3 (jan) and 
 PC timing of the synthetic campus-size planner instance (idle PC, 15 Nov): 0.74 to 0.96 s per re-plan; tier values
 equal to the cloud workspace to the printed digits.
 
+## 3b. Author's decisions of 15 November 2026, second set ("go for your recommendations")
+The author accepted the five recommendations put to him and added: check the literature, and keep every
+decision in line with a top-tier journal, where robustness and novelty decide.
+
+| # | Decision | Taken | Applied in |
+|---|---|---|---|
+| 1 | Strength of C4R | B: the stronger rule replaces the proposal's evening floor (D-6) | ch6_c4r_settings.json, dev6 |
+| 2 | Its levels | Four candidates, tried on W at 222 V: top-up 90 % with reserve floors of 25, 50 and 75 %; top-up 70 % with a 50 % floor. Spread charging in all; morning ceiling fixed at 90 % at the PV-bus batteries. One change from the levels listed to the author (75 or 95 % top-up, 25 or 50 % reserve), for two reasons found while applying them: the engine's charge latch makes 90 % the highest level that can be held, and a 75 % reserve was added in place of the weakest corner (low top-up, low reserve) so that the candidates reach the case in which nearly all stored energy is kept for voltage. To be shown to Professor Ma before Part 1 if he is reachable | ch6_c4r_settings.json, dev6 |
+| 3 | Part 0 on OSF | B: Part 0 plus an addendum fixing how gates 2 and 4 are computed; no new pass mark | docs/REGISTRATION_PART0_ADDENDUM.md |
+| 4 | Fallback headline | A: if RQ1 is not testable, the headline is RQ2 at the common 222 V target | Part 1 |
+| 5 | Start of phase 1 | B: as soon as the registration that covers phase 1 is on OSF and the final build is installed | Part 1 |
+
+Literature read on 15 November 2026 for decisions 1 and 2 (abstracts or full preprints through the search
+tool; nothing below was read in a journal's final form):
+- Pinter, Beichter, Mikut, Zahn and Hagenmeyer, "Averaging favors MPC: how typical evaluation setups
+  overstate MPC performance for residential battery scheduling", arXiv:2510.25373v1 (29 Oct 2025), a
+  preprint. Fifteen buildings, five months, one-minute data: evaluating on interval averages made MPC look
+  better than a rule-based controller; at one-minute resolution the advantage shrank by 37 % (15-minute
+  schedules) to 69 % (hourly), and for some buildings the rule won even against perfect foresight.
+  Bearing here: (i) a rule-based baseline has to be strong; (ii) this study scores every arm on the
+  one-minute plant, never on the planner's averages; (iii) it is the same effect as note D-7.
+- Nespoli and Medici, "Robust rule-based sizing and control of batteries for peak shaving applications",
+  arXiv:2511.21619, a preprint. A three-parameter threshold rule, tuned on data, against an MPC with real
+  and perfect forecasts on 100 meters: the rule did better on the largest peaks and the MPC lost ground
+  through forecast error. Bearing here: tuned thresholds are an accepted form of rule-based baseline, and
+  a tuned rule is a credible competitor to a forecast-driven planner.
+- Alam, Muttaqi and Sutanto (2013), IEEE Trans. Power Systems 28(4), 3874-3884 (abstract, UOW repository):
+  storage charged from the PV surplus and discharged for the evening peak, with rates set from the state
+  of charge and the planned duration. Procopiou et al. (2019), doi:10.1109/TPWRS.2018.2889843 (university
+  summary only; abstract not reachable): charge and discharge rates set through the day from local
+  measurements so that the battery is not full before the PV peak. Neither source gives numerical levels
+  that transfer to this campus.
+- Not found: any source prescribing a top-up level or a voltage reserve for a commercial site with a TOU
+  schedule. The levels are therefore tuned candidates, registered before the runs, and the paper says so.
+
+Consequences recorded for the design (to be written into the registration that covers phase 1):
+- R-1. The stronger C4R may remove most of the services cut. Arithmetic only, not a simulation: charging
+  to 90 % instead of 50 % adds about 1,260 kWh of deliverable energy a night across the seven batteries
+  (3,325 kWh rated; 40 points, times 0.95), against about 700 kWh a weekday that C4 cut between 07:00 and 16:00 on D at 222 V. If
+  C4R's services cut falls under the 100 kWh materiality floor, RQ1 is "not testable" and the headline is
+  the registered fallback. This is the honest risk of a strong baseline; the four open C4R runs on W show
+  it within the first hours of phase 1.
+- R-2. Proposal for the author: a registered secondary rule that mirrors the planner's own order (safety,
+  then services, then cost). In a fortnight in which both arms are safe and their services cut tie or are
+  both immaterial, compare energy cost at the connection point under the tariff, corrected for the change
+  in stored energy, with battery throughput reported beside it. It gives a registered answer to "what does
+  planning buy when a good rule already avoids the cuts". It does not alter the primary verdict.
+- R-3. Proposal for the author, to carry out decision 5: split Part 1. Part 1a covers everything phase 1
+  needs (questions, quantities, scoring and claim rules, fallback, fortnights, C4 and C4R, targets, C4R
+  candidates and selection, perturbations, gates 7a, 8 and 9, the phase 1 run list, sealing). Part 1b,
+  before any planner run, covers the planner's candidates, forecasts, envelope and the remaining gates.
+  The evaluation runs stay sealed until Part 2 either way, so the split gives the planner no sight of them.
+- C-20 is superseded: the same four candidates apply in every cell. The proposal's C5 candidates that used
+  F0 (a terminal reserve of F0 or 0.5 F0) have to be redefined in Part 1b for the same reason as D-6.
+- Fortnights against earlier use: the Chapter 5 driver only has the periods jan, feb and jun, so every FV
+  run lies inside D, U1 or U4 and none can overlap U2, U3 or U5. Chapter 4 used the week of 2 to 8 January
+  (inside D) and a winter week that the Chapter 5 deck says the June fortnight avoids; its dates are still
+  to be confirmed against U5 (14 to 27 August).
+
 ## 4. Open design points
 - D-1. Tier B counts EV, load and PV energy lost but not storage losses. With a full battery under PV
   overvoltage the optimum cycles the battery to turn curtailed PV into losses (test T7: 71.3 kWh against
@@ -88,7 +147,7 @@ equal to the cloud workspace to the printed digits.
   is written to keep commands from crossing a rail, so none is expected in a C4 run; the clamp-minute count
   printed per battery shows whether that holds. If the gate fails with clamp minutes present, that is
   recorded as the cause beside the failed gate; the pass mark is not changed.
-- D-6 (open, needs the author before Part 1). What the Chapter 5 logs of D say about C4R as proposed. At
+- D-6 (decided 15 Nov, section 3b: the stronger rule). What the Chapter 5 logs of D say about C4R as proposed. At
   7 MVA, PV x1, C4 at 222 V cut 7,020 of its 8,766 kWh between 07:00 and 16:00, 1,746 kWh between 16:00 and
   22:00 and 1 kWh after 22:00; at 220 V, 440 of 489 kWh fell between 07:00 and 16:00. In the minutes with a
   cut the mean battery state of charge was 11.5 % (222 V) and 16.1 % (220 V), against a lower rail of 10 %:
