@@ -6,7 +6,6 @@ imported: its battery class, tariff function and constants are taken from the so
 runs without the network or the building twins. The engine is looked for in the folder above this one
 (the PC layout), then in CH6_ENGINE. Without it those tests are reported as SKIPPED.
 """
-import ast
 import hashlib
 import json
 import os
@@ -41,24 +40,7 @@ def engine_path():
     return None
 
 
-def engine_namespace(path):
-    """The engine's battery class, is_tou_peak and the constants they use, without importing the engine."""
-    tree = ast.parse(open(path, "r", encoding="utf-8").read())
-    want_assign = ("TOU_PEAK_START_H", "TOU_PEAK_END_H", "OFFPEAK_SOC_TARGET", "SC_TAU_MIN", "SC_RAMP_FRAC",
-                   "INVERTER_OVERSIZE", "BESS_CONFIGS", "BESS_CHARGE_START_H", "BESS_CHARGE_END_H",
-                   "BESS_CHARGE_PCT", "BESS_DISCHARGE_START_H", "BESS_DISCHARGE_END_H", "BESS_DISCHARGE_PCT")
-    body = []
-    for node in tree.body:
-        if isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name) \
-                and node.targets[0].id in want_assign:
-            body.append(node)
-        elif isinstance(node, ast.FunctionDef) and node.name == "is_tou_peak":
-            body.append(node)
-        elif isinstance(node, ast.ClassDef) and node.name == "BESSController":
-            body.append(node)
-    ns = {}
-    exec(compile(ast.Module(body=body, type_ignores=[]), path, "exec"), ns)
-    return types.SimpleNamespace(**{k: v for k, v in ns.items() if not k.startswith("__")})
+from ch6_engine_read import engine_namespace          # noqa: E402
 
 
 def _mk(cosim, cfg):

@@ -3,6 +3,8 @@
     python ch6_gates.py 7a     carry-over: C4 run by this release on D equals the Chapter 5 run, value for value
     python ch6_gates.py 8      perturbation pass-through: the same with telemetry 5 minutes old
     python ch6_gates.py 9      new fortnights: every finished run of W, U2, U3 and U5 is complete with healthy twins
+    python ch6_gates.py 2 --part0-deposited     common random numbers (ch6_gates_logs.py), from Chapter 5 logs
+    python ch6_gates.py 4 --part0-deposited     battery model and corridor half-width, from Chapter 5 logs
 
 Gates 7a and 8 compare every column of the results file and of the side log. Pass = no cell differs
 (a missing value equals a missing value). The run name inside a file is not data and is not compared.
@@ -118,12 +120,23 @@ def gate9(out_dir):
 
 
 def main():
-    if len(sys.argv) != 2 or sys.argv[1] not in ("7a", "8", "9"):
+    args = sys.argv[1:]
+    if not args or args[0] not in ("2", "4", "7a", "8", "9") or args[1:] not in ([], ["--part0-deposited"]):
         print(__doc__)
         return 2
     ch6_guard.verify()
     out_dir = os.path.join(run_ch6.INPUT_ROOT, "OpenDSS_CSV_Exports", "results")
-    return gate9(out_dir) if sys.argv[1] == "9" else gate_pair(out_dir, sys.argv[1])
+    if args[0] in ("2", "4"):
+        if args[1:] != ["--part0-deposited"]:
+            print("gate %s: NOT SCORED. Its pass mark is in registration Part 0, which must be on OSF first.\n"
+                  "When it is, run:  python ch6_gates.py %s --part0-deposited" % (args[0], args[0]))
+            return 2
+        import ch6_gates_logs
+        if args[0] == "2":
+            return ch6_gates_logs.gate2(out_dir)
+        ch5_guard, _ = run_ch6.load_ch5()
+        return ch6_gates_logs.gate4(out_dir, str(ch5_guard.input_path("g2b_engine.py", ch5_guard.load_manifest())))
+    return gate9(out_dir) if args[0] == "9" else gate_pair(out_dir, args[0])
 
 
 if __name__ == "__main__":

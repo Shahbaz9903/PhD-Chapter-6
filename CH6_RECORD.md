@@ -43,6 +43,8 @@ claude/ch6_proposal_v2.md), formulation of rev 123 Section 5.2 (claude/ch6_propo
 | C-20 | C4R outside the primary cell | At 9 MVA and at 25 MVA, PV x9, C4R runs its kept setting with that cell's own F0 |
 | C-21 | Kept setting and selected targets | Written once by ch6_select.py to CH6R1_selection.json in the results folder, with the KPI rows and the SHA-256 of each results file used; a later call must reproduce the entry |
 | C-22 | Installation | Each build unpacks into a folder named after its version (ch6_R1_dev3, finally ch6_R1) |
+| C-23 | Gate 4, readings of the Part 0 text | Power is the results column bess_name_kw (the command the engine integrated in that minute); state of charge is bess_name_soc, which the engine logs after its update, so at the end of the same minute; efficiency 0.95 in both directions (the planner's value; the engine also uses 0.95 for all seven batteries); starts every 15 minutes with the whole 24 hours inside D (1,248 starts); error taken at the 24-hour point, as a percentage of the engine's kwh_rated; 95th percentile of the absolute error as an observed value on the high side. Fixed on 15 Nov before the gate was scored |
+| C-24 | Corridor half-width | Per battery: abs(sum of (bess_name_kw - bess_name_bg_kw)) / 60 over every 4-hour window inside D (net, not gross, because the corridor is a band on stored energy), pooled over the C4 runs of D at 218, 220, 222 and 224 V; 95th percentile as an observed value on the high side. Fixed on 15 Nov before it was computed |
 
 ## 3a. Author's decisions of 15 November 2026
 | # | Decision |
@@ -74,6 +76,12 @@ equal to the cloud workspace to the printed digits.
   the last digit may fall either side. Not expected to matter with measured kWh values.
 - D-3. Reported tier values are model values; they can exceed the recomputed physical value by the cap tolerance.
 
+- D-7 (note, from the code, before scoring). Gate 4 as registered tests the planner's energy equation on the
+  engine's own one-minute commands, and the engine integrates the same equation with the same 0.95. The error
+  can then only come from the rails and from logging order, so a pass says little. The number that bears on
+  the planner is the error after averaging power over 15-minute steps (charging and discharging inside one
+  step cancel in the average but both lose energy in the plant). ch6_gates_logs.py prints it beside the gate,
+  with no pass mark; if it is large, the corridor half-width or a loss term has to absorb it (with D-2).
 - D-6 (open, needs the author before Part 1). What the Chapter 5 logs of D say about C4R as proposed. At
   7 MVA, PV x1, C4 at 222 V cut 7,020 of its 8,766 kWh between 07:00 and 16:00, 1,746 kWh between 16:00 and
   22:00 and 1 kWh after 22:00; at 220 V, 440 of 489 kWh fell between 07:00 and 16:00. In the minutes with a

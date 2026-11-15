@@ -56,3 +56,13 @@ Nothing is edited in place after a tag.
 - The commit hook runs test_ch6_dropa.py a second time with a temporary folder whose name holds a backslash
   and a space; this reproduces the failure on the build machine and now passes.
 - No change to any run, schedule, rule or name.
+
+## CH6-R1.dev5 (15 Nov 2026): scoring code for gates 2 and 4
+- dev4 on the PC: guard, `--check` and all 254 drop A checks passed.
+- ch6_gates_logs.py: gate 2 (identical EV demand across C1, C4 at 222 V and C4 at 220 V on D) and gate 4
+  (24-hour open-loop battery energy against the logged state of charge; corridor half-width), from
+  Chapter 5 logs, read only. `python ch6_gates.py 2 --part0-deposited` and `... 4 --part0-deposited`;
+  without the flag nothing is read.
+- ch6_engine_read.py: reads the battery definitions from g2b_engine.py without importing it.
+- test_ch6_gatelogs.py: 30 checks on synthetic logs. Neither gate has been scored on a real log.
+- Readings C-23 and C-24 and note D-7 recorded before scoring.
