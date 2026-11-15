@@ -80,7 +80,7 @@ Nothing is edited in place after a tag.
 - ch6_gates_logs.py is unchanged from dev5. No independent review of this build: the changes are a settings
   file, one limit and tests.
 
-## CH6-R1.A (15 Nov 2026): the release that makes phase 1
+## CH6-R1.A (15 Nov 2026): built, not delivered; superseded by A1 below
 - docs/REGISTRATION_PART1A.md: the registration that covers phase 1 (to be deposited before any run).
 - ch6_state.py (new): state of a run on disk, shared by the driver, the runner, the selection script and the
   gates. A run that does not end complete is made again under a new name (_a2, _a3); nothing is overwritten;
@@ -95,3 +95,8 @@ Nothing is edited in place after a tag.
 - ch6_rules.py: the seed check takes exactly the two pairs of seeds 43 and 44. ch6_kpi.py and ch6_tighten.py
   are unchanged since Part 0.
 - Tests: 131 (scoring), 346 (planner), 510 (drop A), 53 (gates 2 and 4).
+
+## CH6-R1.A1 (15 Nov 2026): the release that makes phase 1
+- Identical to CH6-R1.A in every code file. docs/REGISTRATION_PART1A.md has blank lines added around its
+  lists (in A, paragraphs that followed a list were rendered as part of its last item) and names this
+  release. CH6-R1.A was never delivered.

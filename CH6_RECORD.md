@@ -158,7 +158,7 @@ Part 1 is deposited as 1a and 1b (R-3); a third level on cost is fixed in Part 1
 is redefined in Part 1b (F-2). Still to come from the author: the time Part 0 and its addendum went on OSF,
 and his check that no Chapter 4 event week lies inside U2, U3 or U5 (Part 1a makes its deposit that statement).
 
-Choices made while building the phase 1 release (CH6-R1.A), all stated in Part 1a:
+Choices made while building the phase 1 release (CH6-R1.A1), all stated in Part 1a:
 | # | Point | Choice |
 |---|---|---|
 | C-25 | A run that does not end complete | Made again under a new name (suffix _a2, then _a3), three attempts at most; earlier files stay; attempts must be numbered without a gap and none may follow a complete one, otherwise nothing proceeds. A try that leaves no files at all (the PC stopped) is started again under the same name, three times at most |

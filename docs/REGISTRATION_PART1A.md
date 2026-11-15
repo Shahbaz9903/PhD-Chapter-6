@@ -3,7 +3,7 @@
 Study: two-layer grid-to-building voltage control on a campus feeder (thesis Chapter 6), release CH6-R1.
 Author: Muhammad Shahbaz Aziz, University of Wollongong.
 This file is deposited before any run of phase 1 is made. Depositing it is the author's confirmation of it.
-The code that makes and scores the phase 1 runs is release CH6-R1.A; its manifest lists the SHA-256 of every
+The code that makes and scores the phase 1 runs is release CH6-R1.A1; its manifest lists the SHA-256 of every
 file, and the SHA-256 of the manifest itself is printed by ch6_guard.py and stated beside this file on OSF.
 
 Part 1 of the proposal is deposited in two parts. Part 1a (this file) fixes what the runs without a planner
@@ -11,6 +11,7 @@ need. Part 1b is deposited before any run with a planner and before any sealed r
 lists what it will fix. The evaluation runs of phase 1 stay sealed until Part 2 either way (Section 10).
 
 ## 1. What was known when this file was written
+
 - Every Chapter 5 result, including the corrector C4 at targets of 218, 220, 222 and 224 V in the
   development fortnight and in the summer fortnight, and at 222 V in the winter fortnight.
 - Gates 2 and 4 of Part 0, scored on 15 November 2026: both passed.
@@ -20,10 +21,12 @@ lists what it will fix. The evaluation runs of phase 1 stay sealed until Part 2 
 - No run of C4R exists. No run with a planner exists. No run exists in the fortnights U2, U3 and U5.
 
 ## 2. Questions that phase 1 serves
+
 - RQ1 (primary). At equal voltage safety, does day-ahead planning (C5) cut fewer services than the corrector
   over a strong rule-based schedule (C4R), and than the corrector alone (C4)?
 - RQ2 (key secondary). At a common target of 222 V, does planning keep compliance when telemetry is late or
   noisy and the sensitivity model is wrong?
+
 Phase 1 makes the C4 and C4R sides of both. The other questions of the proposal need the planner (Part 1b).
 
 ## 3. System, cells and windows
@@ -49,15 +52,18 @@ has no holiday calendar, so public holidays run as ordinary days.
 
 ## 4. Quantities
 For one run and one window, from the one-minute results file:
+
 - S, services cut [kWh]: the sum over minutes of max(0, ev_uncontrolled_kw - ev_actual_kw) / 60, plus the sum
   of |resp_dr_kw| / 60.
 - N: the number of minutes in which the lowest of the nine monitored bus voltages (buses 2, 4, 10, 11, 12,
   13, 14, 16 and 17; per unit times 250 V) is below 216 V.
 - VM: the sum over minutes of max(0, 216 V minus that lowest voltage) [volt-minutes].
 - L: the lowest one-minute voltage over those buses.
+
 A window must hold every one of its minutes exactly once with finite values, or the run is not scored.
 
 ## 5. Arms
+
 - C4: the Chapter 5 corrector over the engine's time-of-use battery schedule, as released in CH5-R18.
 - C4R: the same corrector over a rule-based battery schedule. The schedule repeats the engine's schedule
   line for line (its filter, dead band, rail latches and ramp limit) with three changes:
@@ -89,6 +95,7 @@ A window must hold every one of its minutes exactly once with finite values, or 
 
 ## 6. Targets and selection
 Every arm is run at corrector targets of 218, 220, 222 and 224 V.
+
 - C4R's setting: the four candidates are run in W at 222 V in the primary cell. The kept setting has the
   fewest minutes below 216 V, then the least S; an exact tie goes to the lower setting number.
 - Each arm's target, from its four runs of D in the primary cell (C4: the Chapter 5 runs; C4R: at its kept
@@ -106,6 +113,7 @@ Every arm is run at corrector targets of 218, 220, 222 and 224 V.
 
 ## 7. Scoring and verdicts (fixed here; they apply to planner runs that do not yet exist)
 Each evaluation fortnight, C5 at its selected setting against a comparator at its selected setting:
+
 1. Safety first. If only one arm has a minute below 216 V, the fortnight counts against that arm. If both
    have, the fortnight is "both unsafe" and is not counted.
 2. Then services, when both are safe. If the comparator's S is at least 100 kWh: C5 wins when its S is lower
@@ -115,11 +123,13 @@ Each evaluation fortnight, C5 at its selected setting against a comparator at it
    than the smallest effect, in which case it counts against C5.
 
 Verdict on RQ1, against C4R (carries the claim) and against C4 (its own verdict):
+
 - No: two or more fortnights count against C5, or C5 has no safe setting on D.
 - Not testable: otherwise, fewer than three fortnights are counted.
 - Yes: otherwise, no fortnight counts against C5, at most one counted fortnight is a tie, and in U1 the sign
   holds under EV seeds 43 and 44.
 - Mixed: anything else.
+
 The seed condition: both seeds are run, and in each of them C5 is favoured. C5 is favoured when only the
 comparator has a minute below 216 V; it is not favoured when only C5 has one; in every other case
 (neither has one, or both have) it is favoured when its S is lower. The condition is computed by
@@ -181,6 +191,7 @@ a selected target is listed as uvsel and its files carry the target.
 | sealed | 59 | See below | sealed |
 
 Sealed runs:
+
 - C4R at its kept setting, U1 to U5, four targets (20).
 - C4 where Chapter 5 has no run: U2, U3 and U5 at four targets; U4 at 218, 220 and 224 V (15).
 - EV seeds 43 and 44 in U1 at the selected targets, C4 and C4R (4).
@@ -203,10 +214,11 @@ Chapter 5 release R16 or R17 is accepted, R16's runs having been carried into R1
 
 ## 11. Order of work
 Gates 7a and 8; the four runs of W; selection of C4R's setting; the four runs of D; selection of both
-targets; the sealed runs, shortest first. Phase 1 starts as soon as this file is on OSF and CH6-R1.A is
+targets; the sealed runs, shortest first. Phase 1 starts as soon as this file is on OSF and CH6-R1.A1 is
 installed and verified.
 
 ## 12. Left to Part 1b (before any run with a planner, and before any sealed run is opened)
+
 - The planner's candidate settings and their selection; the forecasts and the forecast ladder with its seed;
   the mechanism arms; the interfaces; the envelope experiment; C5-NV; the feedback-optimisation corrector.
 - The corridor width. See deviation 2 below.
@@ -217,6 +229,7 @@ installed and verified.
 - Gates 1, 3, 5, 6, 7b and 10, and the run list of phase 2.
 
 ## 13. Deviations from the proposal (version 2) so far
+
 1. C4R. The proposal defined an evening floor from the energy C4 delivered beyond its schedule between 16:00
    and 22:00. In the logs of the development fortnight that energy is 104.5 kWh at one battery and 0.6 to
    3.5 kWh at the other six, and 80 % of C4's services cut fell between 07:00 and 16:00 with the batteries
