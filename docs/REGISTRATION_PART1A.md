@@ -142,8 +142,8 @@ fortnights.
 
 ## 8. Perturbations (controllers' model and measurements only; the plant is unchanged)
 Sensitivity matrix times 0.5, 0.7, 1.3 and 1.5; each element of the matrix changed by up to 30 % in one draw
-(seed 1); voltage noise with a standard deviation of 0.5 V and of 1 V (the Chapter 5 driver's default noise
-seed); telemetry 2 and 5 minutes old. Nine in all. C4's runs for seven of them exist from Chapter 5; the two with factors 0.5 and 1.5 are new. The two
+(seed 1); voltage noise with a standard deviation of 0.5 V and of 1 V (noise seed 1); telemetry 2 and 5
+minutes old. Nine in all. C4's runs for seven of them exist from Chapter 5; the two with factors 0.5 and 1.5 are new. The two
 harshest (telemetry 5 minutes old, noise of 1 V) are repeated at each arm's selected setting in U1 as a
 descriptive check.
 
@@ -166,6 +166,7 @@ Replacement of a window that fails gate 9: the window is shifted by whole weeks,
 weeks in that order, keeping its Monday start and its length. A shift is skipped if it overlaps another
 window of Section 3. The first shift in which the C4 run at 222 V ends complete is taken, for every arm.
 If none of the four does, the window is dropped and the number of evaluation fortnights falls by one.
+A shifted window needs a new build of the release, whose fingerprint is stated with the replacement.
 The replacement is stated in Part 2. The same rule applies to U1 and U4 should a run there fail three times.
 
 ## 10. Runs of phase 1 and sealing
