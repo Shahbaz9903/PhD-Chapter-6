@@ -27,7 +27,9 @@ BISECTIONS = 60
 def curve_in_force(config_path):
     """(V1, V2, V3, V4) in volts line to neutral as the scenario configuration sets them in apply():
     full injection at or below V1, none from V2 to V3, full absorption from V4. Each must be set exactly once,
-    as  cosim.VV_Vn = volts_to_pu(<number>),  and the file must not touch the headroom constants."""
+    as a plain statement of apply(),  cosim.VV_Vn = volts_to_pu(<number>),  and the file must not touch the headroom
+    constants. An assignment made in another way (setattr, a loop) is not seen here; the gate therefore also checks
+    the curve against the logged reactive power of the runs it can."""
     with open(config_path, "r", encoding="utf-8") as f:
         tree = ast.parse(f.read())
     fn = [n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "apply"]
@@ -54,8 +56,8 @@ def curve_in_force(config_path):
                         raise ValueError("the scenario configuration does not set %s once as volts_to_pu(<number>)"
                                          % a.attr)
                     found[a.attr] = float(val.args[0].value)
-    inside = {n.targets[0].attr for n in ast.walk(fn[0]) if isinstance(n, ast.Assign) and len(n.targets) == 1
-              and isinstance(n.targets[0], ast.Attribute) and n.targets[0].attr in CURVE_NAMES}
+    inside = {n.targets[0].attr for n in fn[0].body if isinstance(n, ast.Assign) and len(n.targets) == 1
+              and isinstance(n.targets[0], ast.Attribute) and n.targets[0].attr in CURVE_NAMES}     # not under an if or a loop
     missing = [n for n in CURVE_NAMES if n not in found or n not in inside]
     if missing:
         raise ValueError("the scenario configuration does not set %s in apply()" % ", ".join(missing))
@@ -83,7 +85,8 @@ def vv_fraction(v, curve):
 def inverter_units(engine_path, buses):
     """The inverters that take part in volt-var, from the engine's text: every battery, and the PV systems
     grouped by bus. Returns (units, constants). A unit is a dict with kind ('bess' or 'pv'), bus, bus_index
-    (position in `buses`), and for a battery name, column (its kW column) and kva; for a PV group kvas."""
+    (position in `buses`), and for a battery name, column (its kW column) and kva; for a PV group kvas.
+    Valid at PV scale 1 only: the engine multiplies a PV system's kVA by its PV scale, and this function does not."""
     from ch6_engine_read import battery_configs, constants
     c = constants(engine_path, ("INVERTER_OVERSIZE", "VV_QMAX_FRAC", "PV_SYSTEMS"))
     over, frac = float(c["INVERTER_OVERSIZE"]), float(c["VV_QMAX_FRAC"])

@@ -321,6 +321,7 @@ def plant(seed=11, k_err=0.04):
     for i in range(n):
         want = np.clip(np.nan_to_num(target - v_prev.min(axis=1), nan=0.0), 0.0, None)        # volts short of the level
         act = 0.6 * act + 0.4 * want
+        act = np.where(act < 0.01, 0.0, act)                 # no vanishing commands: a power is zero or well above 1 W
         kw = np.clip(sched[i] + np.minimum(0.30, 0.06 * act)[:, None] * rated[None, :], -rated, rated)
         ev = ev_unc[i] * (1.0 - np.minimum(0.9, 0.15 * act))
         shed = np.minimum(0.30, 0.05 * act) * resp_base[i]
@@ -358,6 +359,7 @@ def plant(seed=11, k_err=0.04):
              "sbrc_bldg_kw": out["sbrc"][:, r], "ent1_bldg_kw": out["ent1"][:, r]}
         for j, b in enumerate(BATS):
             d["bess_%s_kw" % b[0][5:].lower()] = kw_log[:, r, j]
+            d["bess_%s_soc" % b[0][5:].lower()] = 50.0 - np.cumsum(kw_log[:, r, j]) / (60.0 * 455.0) * 100.0 / 40.0
         for j, b in enumerate(buses):
             d["v_%s" % b] = v_log[:, r, j] / 250.0
         tables.append(pd.DataFrame(d))
@@ -385,10 +387,16 @@ def c4r_name(t):
     return "CH6R1_C4R_pv1_src7_D_uv%d" % t
 
 
+NET_SHA = "ab" * 32
+
+
 def put(folder, name, df, kind, target=None, setting=3):
     df.to_csv(os.path.join(folder, name + "_results.csv"), index=False)
     m = {"status": "complete", "controller": "C4" if kind == "C4R" else kind, "source": {"label": "7"}, "pv_scale": 1.0,
-         "ev_seed": 42, "release": "TEST", "twin_check": {"fmu_dead": {"sbrc": False, "ent1": False}, "frozen_from": None}}
+         "ev_seed": 42, "release": "TEST", "twin_check": {"fmu_dead": {"sbrc": False, "ent1": False}, "frozen_from": None},
+         "volt_var": True, "k_matrix": {"sha256": G._sha_file(ch6_kmap.k_file(7, 1))},
+         "inputs_sha256": {"g2b_engine.py": G._sha_file(os.path.join(folder, "eng.py")),
+                           "vr_config_week.py": G._sha_file(os.path.join(folder, "cfg.py")), "Innovation Campus.dss": NET_SHA}}
     if kind == "C4R":
         m["ch6"] = {"version": "TEST-A1", "matrix_name": name, "arm": "C4R", "window": "D", "target_v": target, "attempt": 1,
                     "c4r": {"installed": True, "setting": setting}}
@@ -400,6 +408,7 @@ def world(folder, tables):
     """Write the nine runs, the selection file and the stand-in engine and configuration into a folder."""
     rn = ch6_runs.reused_names()
     names, mem = {}, {}
+    eng, cfg = _write(folder, "eng.py", FAKE_ENGINE), _write(folder, "cfg.py", FAKE_CONFIG % "220.0")
     for (kind, t), df in zip(RUNS, tables):
         name = G.C1_RUN if kind == "C1" else rn["C4_D_uv%d" % t][0] if kind == "C4" else c4r_name(t)
         put(folder, name, df, kind, t)
@@ -407,10 +416,25 @@ def world(folder, tables):
         mem[name] = df
     with open(os.path.join(folder, "CH6R1_selection.json"), "w") as f:
         json.dump({"C4": {"target": 220}, "C4R": {"target": 220, "setting": 3}}, f)
-    return names, mem, _write(folder, "eng.py", FAKE_ENGINE), _write(folder, "cfg.py", FAKE_CONFIG % "220.0")
+    return names, mem, eng, cfg
 
 
-def gate(folder, eng, cfg, model, **kw):
+def pinned(folder, model, path):
+    """Write the model with the four C4R files of a folder pinned as they are there (the tests change those files)."""
+    m = json.loads(json.dumps(model))
+    m["check"] = {}
+    for t in V.CHECK_TARGETS:
+        f = os.path.join(folder, c4r_name(t) + "_results.csv")
+        m["check"][str(t)] = {"name": c4r_name(t), "results_sha256": G._sha_file(f) if os.path.isfile(f) else "0" * 64}
+    with open(path, "w") as fh:
+        json.dump(m, fh, indent=1, sort_keys=True)
+    return path
+
+
+def gate(folder, eng, cfg, model, repin=False, **kw):
+    """Score a folder. repin: pin the folder's own C4R files first (for folders in which the tests changed them)."""
+    if repin:
+        model = pinned(folder, json.load(open(model)), os.path.join(folder, "model_repinned.json"))
     buf = io.StringIO()
     with contextlib.redirect_stdout(buf):
         code, detail = V.gate1c(folder, eng, cfg, deposited=True, addendum3=True, version="TEST", model_path=model, **kw)
@@ -429,6 +453,10 @@ def test_gate1c():
         with contextlib.redirect_stdout(io.StringIO()) as buf:
             model = V.fit_model(res, eng, cfg)
         text = buf.getvalue()
+        ok("check" not in model, "the fit itself names no check run")
+        model["check"] = V.pin_check_runs(res)
+        ok(model["check"] == {str(t): {"name": c4r_name(t), "results_sha256": G._sha_file(os.path.join(res, c4r_name(t) + "_results.csv"))}
+                              for t in V.CHECK_TARGETS}, "the four check runs are pinned by name and file hash")
         mp = os.path.join(tmp, "model.json")
         with open(mp, "w") as f:
             json.dump(model, f, indent=1, sort_keys=True)
@@ -442,7 +470,8 @@ def test_gate1c():
         ok(all(r["results_sha256"] == G._sha_file(os.path.join(res, r["name"] + "_results.csv")) for r in model["fit"]["runs"])
            and model["fit"]["engine_sha256"] == G._sha_file(eng) and model["fit"]["config_sha256"] == G._sha_file(cfg)
            and model["fit"]["matrix_sha256"] == G._sha_file(K["path"]), "the model file carries the hashes of what it was fitted on")
-        ok("C4R" not in json.dumps(model) and "C4R" not in text, "the fit names no C4R run")
+        ok("C4R" not in json.dumps(model["fit"]) and "C4R" not in text and model["fit"]["network_sha256"] == NET_SHA,
+           "the fit names no C4R run, and carries the network file's hash")
         ok(text.count("modelled against logged reactive power") == 5, "the inverter guard is printed for the five fitting runs")
 
         # the fit itself, recomputed here from the tables
@@ -488,6 +517,7 @@ def test_gate1c():
            "the third addendum must be deposited")
         ok(raises(PermissionError, V.gate1c, res, eng, cfg, deposited=True, addendum3="yes", model_path=mp), "the flag must be True itself")
         code, det, text = gate(res, eng, cfg, mp)
+        text0 = text
         ok(code == 0 and det["registered_verdict"] == "PASS" and det["missed_targets"] == [], "the faithful plant passes")
         ok(sorted(det["runs"]) == ["218", "220", "222", "224"] and all(det["runs"][t]["name"] == c4r_name(int(t)) for t in det["runs"]),
            "the four C4R runs are the ones checked")
@@ -560,7 +590,10 @@ def test_gate1c():
             df = mem[c4r_name(t)].copy()
             df["v_17"] = df["v_17"] + 2.0 / 250.0
             df.to_csv(fresh(os.path.join(bad, c4r_name(t) + "_results.csv")), index=False)
-        code, det2, text = gate(bad, eng, cfg, mp)
+        ok("is not the results file named in the model file" in raises(ValueError, V.gate1c, bad, eng, cfg, deposited=True,
+                                                                       addendum3=True, model_path=mp),
+           "a C4R results file other than the pinned one is refused")
+        code, det2, text = gate(bad, eng, cfg, mp, repin=True)
         ok(code == 1 and det2["registered_verdict"] == "FAIL" and det2["missed_targets"] == [220, 224], "a miss is a FAIL and names the targets")
         ok(det2["runs"]["218"]["marks_met"] and not det2["runs"]["220"]["marks_met"] and det2["runs"]["222"]["marks_met"],
            "marks are kept per run")
@@ -579,7 +612,7 @@ def test_gate1c():
         ok(len(sel) > 0.06 * len(a8) and len(sel) < 0.05 * len(df), "the shifted minutes: %d of %d active" % (len(sel), len(a8)))
         df.loc[df.index[sel], "v_4"] = df["v_4"].to_numpy()[sel] + 2.5 / 250.0
         df.to_csv(p, index=False)
-        code, det3, _ = gate(only, eng, cfg, mp)
+        code, det3, _ = gate(only, eng, cfg, mp, repin=True)
         ok(code == 1 and det3["missed_targets"] == [218] and det3["runs"]["218"]["all_minutes_met"]
            and not det3["runs"]["218"]["active_minutes_met"], "a miss on active minutes alone fails the run")
         med = os.path.join(tmp, "med")
@@ -588,7 +621,7 @@ def test_gate1c():
         df = mem[c4r_name(222)].copy()
         df["v_10"] = df["v_10"] + 0.9 / 250.0
         df.to_csv(p, index=False)
-        code, det4, _ = gate(med, eng, cfg, mp)
+        code, det4, _ = gate(med, eng, cfg, mp, repin=True)
         ok(code == 1 and det4["missed_targets"] == [222] and det4["runs"]["222"]["all_minutes"]["10"]["median_abs_v"] > 0.5
            and det4["runs"]["222"]["all_minutes"]["10"]["p95_abs_v"] <= 1.5, "a miss of the median alone fails the run")
 
@@ -598,7 +631,7 @@ def test_gate1c():
         df = mem[G.C1_RUN].copy()                                       # a "C4R" run that is the C1 run but for 60 minutes
         df.loc[df.index[5000:5060], "bess_central_kw"] = df["bess_central_kw"].to_numpy()[5000:5060] + 30.0
         df.to_csv(fresh(os.path.join(few, c4r_name(224) + "_results.csv")), index=False)
-        code, det6, text6 = gate(few, eng, cfg, mp)
+        code, det6, text6 = gate(few, eng, cfg, mp, repin=True)
         d6 = det6["runs"]["224"]
         ok(max(v["minutes"] for v in d6["active_minutes"].values()) == 60 and d6["all_minutes_met"]
            and all(v["p95_abs_v"] <= 1.5 and v["median_abs_v"] <= 0.5 for v in d6["active_minutes"].values()),
@@ -606,18 +639,91 @@ def test_gate1c():
         ok(code == 1 and det6["missed_targets"] == [224] and not d6["active_minutes_met"] and "too few active minutes" in text6,
            "fewer than 100 active minutes at a bus is a miss on active minutes")
 
+        # ---- what is reported beside the marks
+        d220 = det["runs"]["220"]
+        e0 = v1 - vr
+        for j, b in enumerate(buses):
+            a0 = np.abs(e0[act[:, j], j])
+            ok(abs(d220["no_model_active_minutes"][b]["p95_abs_v"] - np.percentile(a0, 95, method="higher")) < 1e-9
+               and abs(d220["no_model_active_minutes"][b]["median_abs_v"] - np.percentile(a0, 50, method="higher")) < 1e-9,
+               "bus %s: no model at all (the reference voltage), for comparison" % b)
+        ap = np.abs(pred)
+        for lab, lo_, hi_ in (("0.25 to 3 V", 0.25, 3.0), ("3 to 9 V", 3.0, 9.0), ("9 V or more", 9.0, np.inf)):
+            m = (ap >= lo_) & (ap < hi_)
+            got = d220["by_size_of_matrix_change"][lab]
+            ok(got["bus_minutes"] == int(m.sum()) and (not m.any() or abs(got["p95_abs_v"] - np.percentile(np.abs(err[m]), 95, method="higher")) < 1e-6),
+               "by size of the matrix change: " + lab)
+        ok(sum(v["bus_minutes"] for v in d220["by_size_of_matrix_change"].values()) == int(act.sum()), "the sizes cover the active minutes")
+        ok(all(det["runs"][t]["with_logged_q_meets"] and not det["runs"][t]["matrix_alone_better_at_worst_bus"]
+               and det["runs"][t]["rail_clamp_minutes"] == {"reference": 0, "run": 0}
+               and det["runs"][t]["pv_curtailed_minutes"] == {"reference": None, "run": None} for t in det["runs"]),
+           "faithful plant: the logged reactive power also meets the marks, M1 beats the matrix, no clamp, no curtailment column")
+        ok("reading of the miss" not in text0 and "NOTE: the matrix alone" not in text0, "no reading of a miss is printed after a pass")
+        ok("the matrix with the logged reactive power also misses" in text and "the linear part" in text and text.count("reading of the miss") == 2,
+           "a shifted voltage is read as a miss of the linear part")
+        ok(not det2["runs"]["220"]["with_logged_q_meets"], "and recorded so")
+        # a run in which 80 kvar more was injected than any inverter rule gives: the logged reactive power explains it
+        qw = os.path.join(tmp, "qw")
+        clone(res, qw)
+        df = mem[c4r_name(222)].copy()
+        df["inv_q_kvar"] = df["inv_q_kvar"] + 80.0
+        for j, b in enumerate(buses):
+            df["v_%s" % b] = df["v_%s" % b] + s[j] * 80.0 / 250.0
+        df["pv_curtail_kw"] = np.where(np.arange(len(df)) < 7, 1.0, 0.0)
+        kwc, socc = "bess_aiim_kw", "bess_aiim_soc"
+        sc = df[socc].to_numpy().copy()
+        sc[9000:] += 0.5                                              # the state of charge moves in a minute of zero logged power
+        df[socc] = sc
+        df.loc[df.index[9000], kwc] = 0.0
+        df.to_csv(fresh(os.path.join(qw, c4r_name(222) + "_results.csv")), index=False)
+        code, det7, text7 = gate(qw, eng, cfg, mp, repin=True)
+        d7 = det7["runs"]["222"]
+        ok(code == 1 and det7["missed_targets"] == [222] and d7["with_logged_q_meets"] and not d7["marks_met"]
+           and "meets the marks on active minutes, so the miss lies in the predicted reactive power" in text7,
+           "a miss that the logged reactive power explains is read as a miss of the predicted reactive power")
+        ok(d7["pv_curtailed_minutes"] == {"reference": None, "run": 7} and d7["rail_clamp_minutes"]["run"] == 1
+           and abs(d7["q_err_kvar"]["mean"] - (det["runs"]["222"]["q_err_kvar"]["mean"] - 80.0)) < 0.5,
+           "curtailed minutes and rail-clamp minutes of the run are counted; predicted minus logged reactive power")
+        # a run that the matrix alone describes exactly
+        mb = os.path.join(tmp, "mb")
+        clone(res, mb)
+        df = mem[c4r_name(224)].copy()
+        v8, inj8, _ = arrays(df)
+        exact = v1 + (inj8 - inj1) @ K["K"].T
+        for j, b in enumerate(buses):
+            df["v_%s" % b] = exact[:, j] / 250.0
+        df.to_csv(fresh(os.path.join(mb, c4r_name(224) + "_results.csv")), index=False)
+        code, det8, text8 = gate(mb, eng, cfg, mp, repin=True)
+        ok(det8["runs"]["224"]["matrix_alone_better_at_worst_bus"] and "NOTE: the matrix alone" in text8
+           and max(v["p95_abs_v"] for v in det8["runs"]["224"]["matrix_alone_active_minutes"].values()) < 1e-9
+           and not det8["runs"]["222"]["matrix_alone_better_at_worst_bus"], "a run in which the matrix alone is better is flagged")
+
         # ---- not scored
-        def case(what, edit, model_path=mp, cfg_text=None, eng_text=None, expect=ValueError):
+        def case(what, edit, model_path=mp, cfg_text=None, eng_text=None, expect=ValueError, repin=True, rehash=True):
+            """rehash: when the engine or the configuration is replaced, the runs' metadata are made to name the
+            new file, as if the runs had been made with it; so the refusal tested is not the hash of the file."""
             d = os.path.join(tmp, "case")
             if os.path.isdir(d):
                 shutil.rmtree(d)
             clone(res, d)
             c = _write(d, "cfg.py", cfg_text) if cfg_text else os.path.join(d, "cfg.py")
             e = _write(d, "eng.py", eng_text) if eng_text else os.path.join(d, "eng.py")
+            if rehash and (cfg_text or eng_text):
+                for f in [f for f in os.listdir(d) if f.endswith("_meta.json")]:
+                    x = json.load(open(os.path.join(d, f)))
+                    x["inputs_sha256"].update({"g2b_engine.py": G._sha_file(e), "vr_config_week.py": G._sha_file(c)})
+                    json.dump(x, open(fresh(os.path.join(d, f)), "w"))
             if edit:
                 edit(d)
-            msg = raises(expect, V.gate1c, d, e, c, deposited=True, addendum3=True, model_path=model_path)
+            mfile = pinned(d, json.load(open(model_path)), os.path.join(d, "model_case.json")) if repin else model_path
+            buf, msg = io.StringIO(), ""
+            try:
+                with contextlib.redirect_stdout(buf):
+                    V.gate1c(d, e, c, deposited=True, addendum3=True, model_path=mfile)
+            except expect as err:
+                msg = str(err) or "raised"
             ok(msg, "not scored: " + what)
+            ok("marks" not in buf.getvalue() and "median" not in buf.getvalue(), "nothing of a result is printed before the refusal: " + what)
             return msg
 
         def csv_edit(name, fn):
@@ -651,7 +757,7 @@ def test_gate1c():
         json.dump(m4, open(mp2, "w"))
         ok("fitting set differs in runs" in case("a fitting run that is another file", None, model_path=mp2), "and says so")
         for key, val in (("engine_sha256", "0" * 64), ("config_sha256", "0" * 64), ("matrix_sha256", "0" * 64),
-                         ("minutes", 4 * (D1 - D0) - 1), ("matrix", "K_other.json"),
+                         ("minutes", 4 * (D1 - D0) - 1), ("matrix", "K_other.json"), ("network_sha256", "0" * 64),
                          ("reference", {"name": G.C1_RUN, "results_sha256": "0" * 64})):
             m4 = json.loads(json.dumps(model))
             m4["fit"][key] = val
@@ -687,12 +793,25 @@ def test_gate1c():
         ok("does not reproduce" in case("a fitting run whose reactive log is off by 2 kvar throughout",
                                         csv_edit(c4, lambda x: x.assign(inv_q_kvar=x["inv_q_kvar"] + 2.0))), "the median of the guard acts on its own")
         case("a configuration without the curve", None, cfg_text="def apply(cosim):\n    pass\n")
+        ok("was not made with the vr_config_week.py" in case(
+            "a configuration file that is not the one the runs were made with", None, rehash=False,
+            cfg_text=(FAKE_CONFIG % "220.0").replace("volts_to_pu(228.0)", "volts_to_pu(227.0)")), "refused by its hash before anything is fitted")
+        ok("was not made with the g2b_engine.py" in case("an engine file that is not the one the runs were made with", None, rehash=False,
+                                                        eng_text=FAKE_ENGINE + "X = 1\n"), "refused by its hash")
         case("the C1 run missing", lambda d: os.remove(os.path.join(d, G.C1_RUN + "_results.csv")))
         case("a fitting run missing", lambda d: os.remove(os.path.join(d, c4 + "_meta.json")))
         case("a fitting run that is not complete", meta_edit(c4, lambda x: x.update(status="aborted")))
         case("a fitting run of another controller", meta_edit(c4, lambda x: x.update(controller="C3")))
         case("a fitting run at another PV scale", meta_edit(c4, lambda x: x.update(pv_scale=3.0)))
-        case("a fitting run not paired with C1", csv_edit(c4, setcol("ev_uncontrolled_kw", 7.0, slice(5, 6))))
+        ok("differs between" in case("a fitting run not paired with C1", csv_edit(c4, setcol("ev_uncontrolled_kw", 7.0, slice(5, 6)))),
+           "the pairing of a fitting run is checked, not only its hash")
+        case("a C1 run that is not complete", meta_edit(G.C1_RUN, lambda x: x.update(status="aborted")))
+        case("a C1 run of another controller", meta_edit(G.C1_RUN, lambda x: x.update(controller="C0")))
+        ok("lacks the column(s) v_13, inv_q_kvar" in case("a fitting run without two columns",
+                                                         csv_edit(c4, lambda x: x.drop(columns=["v_13", "inv_q_kvar"]))), "names the missing columns")
+        ok("does not reproduce" in case("a fitting run whose reactive log is off by 2 kvar in six minutes of ten",
+                                        csv_edit(c4, lambda x: x.assign(inv_q_kvar=x["inv_q_kvar"] + 2.0 * (np.arange(len(x)) % 10 < 6)))),
+           "the guard's first figure is the median")
         r = c4r_name(218)                                    # the first run scored, so a refusal comes early
         ok("not there complete" in case("a C4R run missing", lambda d: [os.remove(os.path.join(d, r + s_)) for s_ in ("_results.csv", "_meta.json")]),
            "and says so")
@@ -716,6 +835,26 @@ def test_gate1c():
             case("a C4R run with a missing value in " + col, csv_edit(r, setcol(col, np.nan, slice(40, 41))))
         case("a C4R run with a negative shed", csv_edit(r, setcol("resp_dr_kw", -1.0, slice(3, 4))))
         case("no selection file", lambda d: os.remove(os.path.join(d, "CH6R1_selection.json")))
+        for who, nm in (("the C1 run", G.C1_RUN), ("a fitting run", c4), ("a C4R run", c4r_name(224))):
+            ok("was not made with the g2b_engine.py" in case(who + " made with another engine file",
+                                                            meta_edit(nm, lambda x: x["inputs_sha256"].update({"g2b_engine.py": "1" * 64}))), "says so")
+            ok("was not made with the vr_config_week.py" in case(who + " made with another configuration (another curve may have been in force)",
+                                                                 meta_edit(nm, lambda x: x["inputs_sha256"].update({"vr_config_week.py": "1" * 64}))), "says so")
+            ok("matrix" in case(who + " that records another matrix file", meta_edit(nm, lambda x: x["k_matrix"].update(sha256="1" * 64))), "says so")
+            ok("Layer 1" in case(who + " made without Layer 1", meta_edit(nm, lambda x: x.update(volt_var=False))), "says so")
+            ok("network file" in case(who + " made with another network file",
+                                      meta_edit(nm, lambda x: x["inputs_sha256"].update({"Innovation Campus.dss": "cd" * 32}))), "says so")
+            case(who + " without a record of its input files", meta_edit(nm, lambda x: x.pop("inputs_sha256")))
+            case(who + " without a record of the network file", meta_edit(nm, lambda x: x["inputs_sha256"].pop("Innovation Campus.dss")))
+        ok("is not the results file named in the model file for 224 V" in case(
+            "a C4R results file that is not the pinned file", csv_edit(c4r_name(224), setcol("v_2", 0.9, slice(3, 4))), repin=False), "says so")
+        nopin = os.path.join(tmp, "nopin.json")
+        json.dump({k: v for k, v in model.items() if k != "check"}, open(nopin, "w"))
+        case("a model file that pins no check run", None, model_path=nopin, repin=False)
+        wrongname = json.loads(json.dumps(model))
+        wrongname["check"]["218"]["name"] = c4r_name(218) + "_a2"
+        json.dump(wrongname, open(nopin, "w"))
+        case("a model file that pins another run name", None, model_path=nopin, repin=False)
 
         def later_attempt(d):
             shutil.copy(os.path.join(d, r + "_results.csv"), os.path.join(d, r + "_a2_results.csv"))
@@ -732,7 +871,7 @@ def test_gate1c():
         m5 = json.loads(json.dumps(model))
         m5["fit"]["reference"]["results_sha256"] = G._sha_file(os.path.join(more, G.C1_RUN + "_results.csv"))
         json.dump(m5, open(mp2, "w"))
-        code, det5, _ = gate(more, eng, cfg, mp2)
+        code, det5, _ = gate(more, eng, cfg, mp2, repin=True)
         ok(code == 0 and det5["runs"]["224"]["all_minutes"] == det["runs"]["224"]["all_minutes"],
            "rows outside the fortnight, in any order, do not enter")
         ok(V.same_model(model, model) == "" and V.same_model(model, dict(model, buses=buses[::-1])) != ""
@@ -757,11 +896,14 @@ def test_release_files():
     ok([r["label"] for r in m["fit"]["runs"]] == list(V.FIT_LABELS) and all(r["name"] in rn[r["label"]] for r in m["fit"]["runs"])
        and m["fit"]["reference"]["name"] == G.C1_RUN and m["fit"]["minutes"] == 4 * (D1 - D0),
        "fitted on the C1 run and the four C4 runs of D")
-    ok("C4R" not in json.dumps(m), "no C4R run entered the fit")
+    ok("C4R" not in json.dumps(m["fit"]), "no C4R run entered the fit")
+    ok(sorted(m["check"]) == ["218", "220", "222", "224"] and all(v["name"] == c4r_name(int(t)) and len(v["results_sha256"]) == 64
+                                                                 for t, v in m["check"].items()), "the four check runs are pinned")
+    ok(m["fit"]["network_sha256"].startswith("af6f39fb9d093305"), "the registered network file")
     import ch6_gates
     import ch6_guard
     import run_ch6
-    saved = (ch6_guard.verify, sys.argv, run_ch6.INPUT_ROOT)
+    saved = (ch6_guard.verify, sys.argv, run_ch6.INPUT_ROOT, run_ch6.load_ch5, V.MODEL_FILE)
     tmp = tempfile.mkdtemp()
     try:
         ch6_guard.verify = lambda: {"version": "TEST"}
@@ -775,8 +917,54 @@ def test_release_files():
                 rc = ch6_gates.main()
             ok(rc == 2 and "PASS" not in buf.getvalue() and "FAIL" not in buf.getvalue(), "command line refused: %s" % " ".join(args))
         ok("1c --part0-deposited --addendum3-deposited" in ch6_gates.__doc__, "the command is in the usage text")
+        # the whole path: scored and recorded; refused and recorded
+        import ch6_state
+        tables, _ = plant()
+        root = os.path.join(tmp, "root")
+        res = os.path.join(root, "OpenDSS_CSV_Exports", "results")
+        os.makedirs(res)
+        names, mem, eng, cfg = world(res, tables)
+        with contextlib.redirect_stdout(io.StringIO()):
+            model = V.fit_model(res, eng, cfg)
+        model["check"] = V.pin_check_runs(res)
+        V.MODEL_FILE = os.path.join(tmp, "model.json")
+        json.dump(model, open(V.MODEL_FILE, "w"))
+
+        class _Guard:
+            @staticmethod
+            def input_path(name, m_):
+                return {"g2b_engine.py": eng, "vr_config_week.py": cfg}[name]
+
+            @staticmethod
+            def load_manifest():
+                return {}
+        run_ch6.load_ch5 = lambda: (_Guard, None)
+        run_ch6.INPUT_ROOT = root
+        sys.argv = ["ch6_gates.py", "1c", "--part0-deposited", "--addendum3-deposited"]
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            rc = ch6_gates.main()
+        rec = json.load(open(os.path.join(res, "CH6R1_gates.json")))
+        ok(rc == 0 and len(rec) == 1 and rec[0]["gate"] == "1c" and rec[0]["result"] == "PASS" and rec[0]["detail"]["release"] == "TEST"
+           and rec[0]["detail"]["model"]["check"] == model["check"] and "gate 1c: recorded in" in buf.getvalue(),
+           "command line: gate 1c scored and recorded with the model and the pinned files")
+        ok(ch6_state.gates_passed(res, ("7a",)) is False, "a gate 1c entry does not count for another gate")
+        os.remove(os.path.join(res, c4r_name(224) + "_results.csv"))
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            rc = ch6_gates.main()
+        rec = json.load(open(os.path.join(res, "CH6R1_gates.json")))
+        ok(rc == 2 and len(rec) == 2 and rec[1]["gate"] == "1c" and rec[1]["result"] == "NOT SCORED" and "224" in rec[1]["detail"]["reason"]
+           and "gate 1c: NOT SCORED" in buf.getvalue() and "the attempt is recorded" in buf.getvalue() and "marks met" not in buf.getvalue(),
+           "command line: an attempt that cannot be scored is recorded with its reason, and prints no result")
+        sys.argv = ["ch6_gates.py", "1c", "--part0-deposited"]
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            rc = ch6_gates.main()
+        ok(rc == 2 and len(json.load(open(os.path.join(res, "CH6R1_gates.json")))) == 2 and "--addendum3-deposited" in buf.getvalue(),
+           "without the second statement nothing is read and nothing is recorded")
     finally:
-        ch6_guard.verify, sys.argv, run_ch6.INPUT_ROOT = saved
+        ch6_guard.verify, sys.argv, run_ch6.INPUT_ROOT, run_ch6.load_ch5, V.MODEL_FILE = saved
         shutil.rmtree(tmp)
 
 

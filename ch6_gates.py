@@ -15,7 +15,8 @@
 
 Gates 7a and 8 compare every column of the results file and of the side log. Pass = no cell differs
 (a missing value equals a missing value). Columns named run, tag or scenario, if a file has them, hold
-the run name and are not compared. Each scoring of a gate is appended to CH6R1_gates.json in the results folder.
+the run name and are not compared. Each scoring of gates 1a, 1c, 7a, 8 and 9 is appended to CH6R1_gates.json in
+the results folder; gates 2 and 4 print their result only. For gate 1c an attempt that is not scored is appended too.
 """
 import json
 import os
@@ -218,6 +219,9 @@ def main():
             return code
         except ValueError as e:                      # a file that cannot be scored is not a failed gate
             print("gate %s: NOT SCORED, %s" % (args[0], e))
+            if args[0] == "1c":                      # third addendum: every attempt is recorded, with its reason
+                if record(out_dir, "1c", "NOT SCORED", {"reason": str(e), "release": (man or {}).get("version")}):
+                    print("gate 1c: the attempt is recorded in %s" % ch6_state.GATE_RECORD)
             return 2
     return gate9(out_dir) if args[0] == "9" else gate_pair(out_dir, args[0])
 

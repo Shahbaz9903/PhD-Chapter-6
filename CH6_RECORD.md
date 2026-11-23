@@ -321,8 +321,29 @@ volt-var); gate 1a uses it for one diagnostic if it passes the pairing checks.
   lighter load than these minutes. The model was not changed. For an action that raises the voltage the
   error is on the cautious side; for one that lowers it (charging in such a minute) it is not.
 - Checked before the build: the five fitting files in the cloud workspace are the files on the PC (SHA-256
-  equal to those in the gate 1a record of 24 Nov); the four C4R runs have the same uncontrolled EV demand,
-  responsive load and PV as the C1 run; no C4R voltage or reactive power was read.
+  equal to those in the gate 1a record of 24 Nov); the four C4R results files are those in the PC's
+  selection record (SHA-256 equal), and the gate is tied to them; the four C4R runs have the same
+  uncontrolled EV demand, responsive load and PV as the C1 run; no C4R voltage or reactive power was read.
+- Read on 24 Nov, as text: the network file Innovation Campus.dss (SHA-256 af6f39fb..., the registered
+  one). It holds 1 circuit, 10 lines, 9 line codes, 8 transformers, 15 loads, 22 load shapes, 8 PV systems,
+  7 storage elements, 5 monitors and 1 energy meter; no capacitor, regulator or control object. Loads are
+  of constant impedance at power factor 0.9 (Model=2), the EV charger of constant power at 0.98.
+- C-48 (after the review). Every run used by the fit or the check must record, in its own metadata, the
+  engine file and the configuration file that the gate reads, the matrix file, the network file of the
+  fitting set, and Layer 1 on. This is the guard against a second E-1 for the C4R runs, for which the
+  reactive-power guard of C-47 is not applied before scoring.
+- C-49 (after the review). The gate reads and checks all four runs before it computes or prints anything
+  for any of them, and an attempt that is not scored is appended to the gate record with its reason.
+- C-50 (after the review). The addendum states that no claim of keeping a voltage limit rests on the model
+  alone in either case, fixes how a miss is read (linear part or predicted reactive power, from the
+  diagnostic with the logged reactive power), and says what is done if the matrix alone beats M1 on a C4R
+  run.
+- F-10 (fitting set). The matrix alone is worse than no model at 222 and 224 V (95th percentile on active
+  minutes, worst bus: 5.37 against 4.62 V and 7.06 against 4.61 V). A gain on the matrix beside s is not
+  identified (gain 1.16 to 1.22 with s 0.038 to 0.040 at eight buses; 0.91 with 0.030 at bus 17), and with
+  the scored run left out it is worse overall (up to 1.93 V) though better at or below 220 V. Not adopted.
+- Not known: which run of release CH6-R1.A1 was among the five used on 24 Nov to confirm the curve (the
+  erratum does not name it). It may have been a C4R run of D. The addendum says so.
 - Note for Part 1b (not a decision). In the regulating range the closed-loop effect of active power is the
   matrix's effect divided by 1 + s H / (8 V), with H the total headroom. In the C1 run the median of
   s H / (8 V) at bus 17 is 1.85 (5th to 95th percentile 1.54 to 2.26), so the divisor is about 2.9, which is
@@ -387,6 +408,28 @@ volt-var); gate 1a uses it for one diagnostic if it passes the pairing checks.
   the time budget, tightening edge cases. Tests grew from 248 to 472 checks after 54 of 131 single-line
   mutations had survived; the survivors named in the review are now covered except "H2 before H1".
 - After cloning the bundle: `git config core.hooksPath tools` re-enables the commit hook.
+
+- B1.dev2, 24 Nov 2026: independent review of the model, gate 1c and the third addendum (commit 9ff623a with
+  the working tree of that hour), made on the fitting set only; no C4R results file was opened, the engine
+  was read as text. No error was found in the simulator facts, the mathematics, the fit or the addendum's
+  table: the reviewer's own least-squares fit equals the frozen coefficients to 4e-16, his own damped
+  iteration agrees with the bisection to 3e-14 V, and every number of the table was reproduced. Confirmed
+  from text: the curve at run time, the headroom rule, the 1 kW threshold, PV kVA = rating times PV scale,
+  the bus each inverter reads, inv_q_kvar as the sum over the same 15 inverters, volt-var on for C1, C4 and
+  C4R, and that C4R replaces the battery schedule only. Two findings to fix before deposit, both fixed:
+  results could be printed for three runs before the fourth was found unusable, with no record (C-49); and
+  nothing tied the files the gate parses to the files each run was made with (C-48). Seven findings on the
+  text, all taken into the addendum: the network file had not been read (now read); the guard's reach was
+  overstated; what a PASS licenses was not said; the four runs are not independent tests; a possible gap in
+  what was seen of a C4R run; "the planner uses M1 in either case" needed limits; facts known before
+  scoring that the text should carry (the logged-reactive-power figures, growth of the error with the
+  matrix change, the collinearity of matrix change and reactive change, a no-model benchmark). Further:
+  the per-bus share of low-voltage minutes was mis-stated (0.98 %, not 2.5 %), rail-clamp minutes are now
+  counted, the dawn and dusk limit of the PV grouping is stated, the C4R files are pinned by hash, and the
+  refusals of the code that the text did not list are listed. Not verified by the review: OpenDSS's
+  delivery of commanded reactive power (checked afterwards on the fitting set for idling batteries),
+  behaviour on Windows, the forms not adopted, and anything about the C4R voltages. The reviewer did not
+  run the tests. The fixes were tested and mutation-tested but not reviewed again.
 
 - B1.dev1, 23 Nov 2026: independent review of commit 17a25db (gate 1a), made without reading any real log.
   No blocking defect in the computation; signs, units, matrix orientation, minute alignment and the volt-var

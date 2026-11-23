@@ -130,6 +130,11 @@ Nothing is edited in place after a tag.
 - Gate 1a: its computation is unchanged. Scoring it now prints a note on the erratum (the regimes rest on
   the engine's default curve) and stores the note in the record.
 - CH6_RECORD.md: sections 3i (gates 9 and 1a scored, E-1, F-7) and 3j (M1, gate 1c, F-8, F-9).
+- After independent review: every run must record the engine, configuration, matrix and network file used
+  here; the four C4R results files are pinned by hash in the model file; all files are checked before any
+  result is computed or printed; an attempt that is not scored is recorded; benchmarks (no model, matrix
+  alone, logged reactive power), the error by size of the matrix change, rail-clamp and curtailment counts
+  and the reading of a miss are reported beside the gate.
 - Tests: test_ch6_vmodel.py (new) with a synthetic plant written from the simulator's rules; the other test
   files are unchanged. Independent review: CH6_RECORD.md, section 6.
 - Phase 1 code is unchanged: run_ch6.py, ch6_campaign.py, ch6_runs.py, ch6_state.py, ch6_select.py, ch6_c4r.py,

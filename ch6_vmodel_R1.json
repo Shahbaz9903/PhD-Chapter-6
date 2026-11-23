@@ -10,6 +10,24 @@
   "16",
   "17"
  ],
+ "check": {
+  "218": {
+   "name": "CH6R1_C4R_pv1_src7_D_uv218",
+   "results_sha256": "86432cfe39b53146e4dca9379825cf322e098d83827559cd6aad3f641aa40f7a"
+  },
+  "220": {
+   "name": "CH6R1_C4R_pv1_src7_D_uv220",
+   "results_sha256": "4bb544d1a43b38a74070b875d09eac35337ae672e5782f6b040785832606787f"
+  },
+  "222": {
+   "name": "CH6R1_C4R_pv1_src7_D_uv222",
+   "results_sha256": "c2a0952f541a0263e0bbe89d8b5cc80f637fc92f94c36d68c8ec5a452c7a2a00"
+  },
+  "224": {
+   "name": "CH6R1_C4R_pv1_src7_D_uv224",
+   "results_sha256": "86341f6366617c09ada7bc2cf7ec89fb79f9daf457ebc7afac7821f2e9d58a74"
+  }
+ },
  "curve_v": [
   220.0,
   228.0,
@@ -22,6 +40,7 @@
   "matrix": "K_probe_src7_pv1.json",
   "matrix_sha256": "1f120eae3335a8b16787ddcdf3bb206d4d8db08050c74e2f32d23d56260b218b",
   "minutes": 80640,
+  "network_sha256": "af6f39fb9d093305019e38e640d2c15392502571fd1b19312820087f41838724",
   "reference": {
    "name": "CH5R17P_C1_pv1_src7_w2",
    "results_sha256": "88e8839a543d66bfee1d7352f4e665a4c0c3fca6f0cfc5b100ef8793344f6816"
