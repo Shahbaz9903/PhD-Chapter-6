@@ -254,6 +254,30 @@ storage element's solved power, and the gate uses the logged command.
 The uncontrolled run of D on the author's PC is CH5R11_C0_pv1_src7_w2 (release CH5-R11, complete, no
 volt-var); gate 1a uses it for one diagnostic if it passes the pairing checks.
 
+## 3i. Gate 9 and gate 1a scored (24 November 2026, on the author's PC)
+- Gate 9: PASS, recorded 24 Nov 00:22 (release CH6-R1.A1 folder).
+- Gate 1a: scored twice with build CH6-R1.B1.dev1 (00:32 and 00:33, identical detail). Recorded verdict "mark
+  met with the regime gains". Numbers and reading: docs/REGISTRATION_PART0_ADDENDUM2_ERRATUM.md.
+- E-1 (an error of the build, found after scoring). The second addendum and reading C-34 state the volt-var
+  curve as 207, 220 and 240 V. Those are defaults in the text of g2b_engine.py. The registered input
+  vr_config_week.py, applied by the Chapter 5 runner before every run, sets 220, 228, 240 and 250 V. The
+  override is in a file outside the release folder; the builder and the independent reviewer both read the
+  engine's text only. Confirmed from five open runs (reactive share of headroom 1 at 220.0 V, 0 at 228.0 V).
+  Consequence for the code: ch6_gates_logs.py checks the engine file's defaults, which is the wrong check;
+  the constants VV_FULL_V, VV_ZERO_V and VV_DEAD_END_V and the "dead band" diagnostic are wrong for the runs.
+  To correct at the next build: read the curve in force from vr_config_week.py (or from the run), and never
+  from the engine's defaults.
+- Reading adopted (conservative): gate 1a is failed with the matrix as measured; the met mark with the regime
+  gains is reported and not relied on; the planner does not use the regime gains.
+- F-7 (exploratory, after scoring). The gate's error follows the change in total inverter reactive power
+  between the runs (correlation 0.98 at 222 V); 0.027 to 0.035 V per kvar at every bus and target. With the
+  curve in force both C1 and C4 sit between 220 and 228 V in most minutes, where the inverters regulate, so
+  the closed-loop effect of active power is about 0.35 to 0.43 of the matrix. The matrix is sound for active
+  power; the planner's voltage model lacks the reactive response of Layer 1.
+- Next: a third addendum fixes a voltage model with that response and its check on the four C4R runs of D
+  (not yet compared with C1), before the check is computed. Then gate 1b.
+- The deck (v5, slides 47 and 50) repeated the wrong curve; corrected in v6.
+
 ## 4. Open design points
 - D-1. Tier B counts EV, load and PV energy lost but not storage losses. With a full battery under PV
   overvoltage the optimum cycles the battery to turn curtailed PV into losses (test T7: 71.3 kWh against
