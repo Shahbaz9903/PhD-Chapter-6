@@ -3,18 +3,21 @@
 Run through ch6_gates.py:
     python ch6_gates.py 2 --part0-deposited
     python ch6_gates.py 4 --part0-deposited
-    python ch6_gates.py 1a --part0-deposited      (needs the second addendum to Part 0 on OSF as well)
-The flag is the author's statement that Part 0 is on OSF; without it nothing is read (the gate functions
-refuse to run unless called with deposited=True).
+    python ch6_gates.py 1a --part0-deposited --addendum2-deposited
+The flags are the author's statements that Part 0, and for gate 1a its second addendum, are on OSF; without
+them nothing is read (the gate functions refuse to run unless called with deposited=True).
 
-Gate 1a (the linear voltage model across two runs). The C4 run of D at 222 V and the paired C1 run differ
-only in what the controller did. For every minute and monitored bus,
+Gate 1a (the linear voltage model across two runs; method in docs/REGISTRATION_PART0_ADDENDUM2.md). The C4
+run of D at 222 V and the paired C1 run differ only in what the controller did. For every minute and bus,
     error = (V of the C4 run - sum over levers of K[bus, lever] * (injection in C4 - injection in C1)) - V of the C1 run,
 with K the cell's measured matrix (ch6_kmap.py) and every lever taken from the two results files. The first
-bracket is the no-action voltage reconstructed from the C4 run; C1 is the no-action plant. Pass: at every
-bus the median absolute error is at most 0.5 V and the 95th percentile at most 1.5 V. If the mark is
-missed, the response fixed in docs/REGISTRATION_PART0_ADDENDUM2.md is applied once: a gain per bus and
-volt-var regime of the C1 voltage, fitted on D. Diagnostics with no pass mark are printed beside it.
+bracket is the no-action voltage reconstructed from the C4 run; C1 is the no-action plant.
+Registered verdict (Part 0): at every bus the median absolute error is at most 0.5 V and the 95th percentile
+at most 1.5 V, over all minutes. Design reading (second addendum): the same marks on the active minutes of
+each bus (predicted change of at least 0.25 V), because minutes with equal levers score zero error whatever
+the matrix. If either reading misses the marks, the response fixed in the addendum is applied once: a gain
+per bus and volt-var regime of the C1 voltage, fitted on D and scored in sample. Diagnostics with no pass
+mark are printed beside it, and every scoring is recorded by ch6_gates.py.
 
 Gate 2 (common random numbers). ev_uncontrolled_kw of three runs of D at 7 MVA, PV x1, seed 42 (C1, C4 at
 222 V, C4 at 220 V). Pass: identical in every logged minute (largest absolute difference exactly 0).
@@ -219,11 +222,15 @@ def gate4(out_dir, engine_path, deposited=False):
 
 # ------------------------------------------------------------------------------------------------ gate 1a
 G1A_MEDIAN_V, G1A_P95_V = 0.5, 1.5        # pass marks of Part 0
-G1A_MIN_PRED_V, G1A_MIN_CELL = 0.25, 100  # the refit uses minutes with at least this predicted change; smaller cells keep gain 1
-C0_RUN = "CH5R17P_C0_pv1_src7_w2"         # same plant without Layer 1; a diagnostic only, used if the file is there
-VV_FULL_V, VV_ZERO_V = 207.0, 220.0       # the simulator's volt-var curve: full support at or below, none at or above
+G1A_ACTIVE_V, G1A_MIN_CELL = 0.25, 100    # "active": predicted change of at least this size; cells and readings need this many minutes
+C0_RUNS = ("CH5R17P_C0_pv1_src7_w2", "CH5R11_C0_pv1_src7_w2")   # the plant without Layer 1; a diagnostic only, used if a
+#                                         file is there. The run on the author's PC is the second, made by release CH5-R11.
+VV_FULL_V, VV_ZERO_V, VV_DEAD_END_V = 207.0, 220.0, 240.0       # the simulator's volt-var curve
 REGIME_NAMES = ("at or below 207 V", "207 to 220 V", "220 V or above")
-OTHER_ROWS = ("inv_q_kvar", "pv_curtail_kw", "sbrc_bldg_kw", "ent1_bldg_kw", "resp_base_kw", "ev_uncontrolled_kw")
+PAIR_COLS = (("ev_uncontrolled_kw", "uncontrolled EV demand"), ("resp_base_kw", "responsive load before shedding"),
+             ("pv_total_kw", "available PV"))
+DIAG_COLS = ("inv_q_kvar", "pv_curtail_kw", "sbrc_hvac_kw", "ent1_hvac_kw", "t_out_sbrc")   # printed only; may be missing
+ADDENDUM2 = os.path.join(os.path.dirname(os.path.abspath(__file__)), "docs", "REGISTRATION_PART0_ADDENDUM2.md")
 
 
 def high(x, q):
@@ -251,14 +258,15 @@ def regimes(v_ref):
 
 def fit_gains(observed, pred, reg):
     """Per bus and regime: least squares through the origin of the observed voltage difference on the predicted
-    one, over the minutes of that regime with |predicted| >= G1A_MIN_PRED_V. A cell with fewer than
-    G1A_MIN_CELL such minutes keeps the gain 1. Returns (gains (3, B), counts (3, B))."""
+    one (slope = sum(pred * observed) / sum(pred * pred)), over the minutes of that regime with
+    |predicted| >= G1A_ACTIVE_V. A cell with fewer than G1A_MIN_CELL such minutes keeps the gain 1.
+    Returns (gains (3, B), counts (3, B))."""
     observed, pred, reg = np.asarray(observed, float), np.asarray(pred, float), np.asarray(reg)
     B = pred.shape[1]
     g, n = np.ones((3, B)), np.zeros((3, B), int)
     for r in range(3):
         for b in range(B):
-            m = (reg[:, b] == r) & (np.abs(pred[:, b]) >= G1A_MIN_PRED_V)
+            m = (reg[:, b] == r) & (np.abs(pred[:, b]) >= G1A_ACTIVE_V)
             n[r, b] = int(m.sum())
             if n[r, b] >= G1A_MIN_CELL:
                 g[r, b] = float(np.dot(pred[m, b], observed[m, b]) / np.dot(pred[m, b], pred[m, b]))
@@ -271,55 +279,121 @@ def gain_field(gains, reg):
     return np.asarray(gains, float)[reg, np.arange(reg.shape[1])[None, :]]
 
 
-def bus_stats(err):
-    """Per bus: median |error|, 95th percentile |error|, mean error, largest |error|; and the gate's verdict."""
+def bus_stats(err, active=None):
+    """Per bus: (median |error|, 95th percentile |error|, mean signed error, largest |error|, minutes used).
+    active, if given, is an (N, B) mask of the minutes used at each bus; a bus with none gets NaN values."""
     err = np.asarray(err, float)
-    rows = [(high(err[:, b], 50.0), high(err[:, b], 95.0), float(err[:, b].mean()), float(np.abs(err[:, b]).max()))
-            for b in range(err.shape[1])]
-    ok = all(r[0] <= G1A_MEDIAN_V and r[1] <= G1A_P95_V for r in rows)
-    return rows, ok
+    rows = []
+    for b in range(err.shape[1]):
+        e = err[:, b] if active is None else err[np.asarray(active)[:, b], b]
+        if len(e) == 0:
+            rows.append((float("nan"), float("nan"), float("nan"), float("nan"), 0))
+        else:
+            rows.append((high(e, 50.0), high(e, 95.0), float(e.mean()), float(np.abs(e).max()), int(len(e))))
+    return rows
+
+
+def meets(rows, min_n=1):
+    """The two pass marks at every bus; a bus with fewer than min_n minutes does not meet them."""
+    return all(r[4] >= min_n and r[0] <= G1A_MEDIAN_V and r[1] <= G1A_P95_V for r in rows)
+
+
+def _sha_file(path):
+    import hashlib
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def _meta_check(out_dir, name, controller):
+    """The run must be a complete run of the stated controller at 7 MVA, PV x1, EV seed 42. Returns its release."""
+    import json
+    p = os.path.join(out_dir, name + "_meta.json")
+    if not os.path.isfile(p):
+        raise ValueError("%s has no metadata file" % name)
+    try:
+        with open(p, "r", encoding="utf-8") as f:
+            m = json.load(f)
+        got = (m.get("status"), m.get("controller"), str((m.get("source") or {}).get("label")), float(m.get("pv_scale")),
+               int(m.get("ev_seed")))
+    except (OSError, ValueError, TypeError, AttributeError) as e:
+        raise ValueError("the metadata of %s cannot be read (%s)" % (name, e))
+    want = ("complete", controller, "7", 1.0, 42)
+    if got != want:
+        raise ValueError("%s is not a complete %s run at 7 MVA, PV x1, EV seed 42 (status, controller, source, PV, seed: %s)"
+                         % (name, controller, got))
+    return str(m.get("release"))
 
 
 def _read_run(out_dir, name, K):
     import ch6_kmap
+    path = os.path.join(out_dir, name + "_results.csv")
+    have = set(pd.read_csv(path, nrows=0).columns)
     vcols = ["v_%s" % b for b in K["buses"]]
-    need = vcols + ch6_kmap.columns_needed(K["levers"]) + list(OTHER_ROWS)
-    d = _window(pd.read_csv(os.path.join(out_dir, name + "_results.csv"), usecols=["minute"] + need), need)
-    if (d["resp_dr_kw"].to_numpy(float) < -1e-9).any():
+    kwc = [c for c in ch6_kmap.columns_needed(K["levers"]) if c.startswith("bess_")]
+    need = vcols + ch6_kmap.columns_needed(K["levers"]) + [c for c, _ in PAIR_COLS]
+    lack = [c for c in ["minute"] + need if c not in have]
+    if lack:
+        raise ValueError("%s lacks the column(s) %s" % (name, ", ".join(lack)))
+    extra = [c for c in list(DIAG_COLS) + [c[:-3] + "_soc" for c in kwc] if c in have and c not in need]
+    d = _window(pd.read_csv(path, usecols=["minute"] + need + extra), need)
+    if (d["resp_dr_kw"].to_numpy(float) < 0.0).any():
         raise ValueError("resp_dr_kw of %s is negative somewhere; the sign convention of ch6_kmap does not hold" % name)
+
+    def col(c):
+        return d[c].to_numpy(float) if c in d else np.full(len(d), np.nan)
+
+    clamps = sum(clamp_minutes(d[c], d[c[:-3] + "_soc"]) for c in kwc if c[:-3] + "_soc" in d
+                 and np.isfinite(d[c[:-3] + "_soc"].to_numpy(float)).all())
     return {"name": name, "v": d[vcols].to_numpy(float) * 250.0, "inj": ch6_kmap.injections(d, K["levers"]),
-            "q": d["inv_q_kvar"].to_numpy(float), "curt": d["pv_curtail_kw"].to_numpy(float),
-            "other": {"sbrc": (d["sbrc_bldg_kw"] - d["sbrc_hvac_kw"]).to_numpy(float),
-                      "ent1": (d["ent1_bldg_kw"] - d["ent1_hvac_kw"]).to_numpy(float)},
-            "resp_base": d["resp_base_kw"].to_numpy(float), "ev_unc": d["ev_uncontrolled_kw"].to_numpy(float)}
+            "pair": {c: d[c].to_numpy(float) for c, _ in PAIR_COLS}, "diag": {c: col(c) for c in DIAG_COLS},
+            "clamps": int(clamps), "sha": _sha_file(path)}
 
 
 def _paired(a, b):
     """The two runs must have had the same uncontrolled inputs, or they are not a pair."""
-    for key, what in (("ev_unc", "uncontrolled EV demand"), ("resp_base", "responsive load before shedding")):
-        if float(np.max(np.abs(a[key] - b[key]))) != 0.0:
+    for key, what in PAIR_COLS:
+        if float(np.max(np.abs(a["pair"][key] - b["pair"][key]))) != 0.0:
             raise ValueError("%s differs between %s and %s; they are not a pair" % (what, a["name"], b["name"]))
 
 
-def _print_bus_table(title, buses, rows):
+def _nanmean(x):
+    x = np.asarray(x, float)
+    return float(np.nanmean(x)) if np.isfinite(x).any() else float("nan")
+
+
+def _print_bus_table(title, buses, rows, min_n=1):
     print(title)
-    print("   %-5s %14s %14s %12s %12s" % ("bus", "median |err| V", "p95 |err| V", "mean err V", "max |err| V"))
+    print("   %-5s %9s %14s %14s %12s %12s" % ("bus", "minutes", "median |err| V", "p95 |err| V", "mean err V", "max |err| V"))
     for b, r in zip(buses, rows):
-        flag = "" if (r[0] <= G1A_MEDIAN_V and r[1] <= G1A_P95_V) else "   above the mark"
-        print("   %-5s %14.3f %14.3f %12.3f %12.3f%s" % (b, r[0], r[1], r[2], r[3], flag))
+        flag = "" if meets([r], min_n) else ("   too few minutes" if r[4] < min_n else "   above the mark")
+        print("   %-5s %9d %14.3f %14.3f %12.3f %12.3f%s" % (b, r[4], r[0], r[1], r[2], r[3], flag))
 
 
-def gate1a(out_dir, engine_path, deposited=False):
-    """Returns (code, detail). Code: 0 pass as registered; 3 the mark is met only with the regime gains
-    (the registered response); 1 fail; 2 not scored."""
+def _as_dict(buses, rows):
+    def num(x):
+        return None if not np.isfinite(x) else float(x)
+    return {b: {"median_abs_v": num(r[0]), "p95_abs_v": num(r[1]), "mean_v": num(r[2]), "max_abs_v": num(r[3]), "minutes": r[4]}
+            for b, r in zip(buses, rows)}
+
+
+def gate1a(out_dir, engine_path, deposited=False, addendum2=False, version=None):
+    """Returns (code, detail).
+    Registered verdict (Part 0, all minutes): PASS, MARK MET WITH THE REGIME GAINS (the response), or FAIL.
+    Design reading (second addendum, active minutes as well): which voltage model the planner may use.
+    Code: 0 registered PASS and the matrix as measured also holds on active minutes; 4 registered PASS but not
+    confirmed on active minutes; 3 registered mark met only with the regime gains; 1 registered FAIL; 2 not scored."""
     _need(deposited)
-    import hashlib
+    if addendum2 is not True:
+        raise PermissionError("gate 1a is scored only after the second addendum to Part 0 is on OSF")
     import ch6_kmap
     from ch6_engine_read import constants
-    vv = constants(engine_path, ("VV_V1", "VV_V2"))
-    if abs(vv["VV_V1"] * 250.0 - VV_FULL_V) > 1e-9 or abs(vv["VV_V2"] * 250.0 - VV_ZERO_V) > 1e-9:
-        raise ValueError("the engine's volt-var breakpoints are %.1f and %.1f V, not %.0f and %.0f V"
-                         % (vv["VV_V1"] * 250.0, vv["VV_V2"] * 250.0, VV_FULL_V, VV_ZERO_V))
+    vv = constants(engine_path, ("VV_V1", "VV_V2", "VV_V3"))
+    for key, want in (("VV_V1", VV_FULL_V), ("VV_V2", VV_ZERO_V), ("VV_V3", VV_DEAD_END_V)):
+        if abs(vv[key] * 250.0 - want) > 1e-9:
+            raise ValueError("the engine's volt-var breakpoint %s is %.2f V, not %.0f V" % (key, vv[key] * 250.0, want))
     K = ch6_kmap.load(ch6_kmap.k_file(7, 1))
     rn = ch6_runs.reused_names()
     names = {"C4": _find(out_dir, rn["C4_D_uv222"], ("_results.csv",)), "C1": _find(out_dir, (C1_RUN,), ("_results.csv",))}
@@ -327,29 +401,34 @@ def gate1a(out_dir, engine_path, deposited=False):
         if n is None:
             print("gate 1a: NOT SCORED, the %s run of D is not in %s" % (label, out_dir))
             return 2, {}
+    rel = {k: _meta_check(out_dir, n, k) for k, n in names.items()}
     c4, c1 = _read_run(out_dir, names["C4"], K), _read_run(out_dir, names["C1"], K)
     _paired(c4, c1)
-
-    def sha(n):
-        h = hashlib.sha256()
-        with open(os.path.join(out_dir, n + "_results.csv"), "rb") as f:
-            for chunk in iter(lambda: f.read(1 << 20), b""):
-                h.update(chunk)
-        return h.hexdigest()
-
     buses, levers = K["buses"], K["levers"]
-    print("gate 1a: controlled run %s, no-action run %s, matrix %s, %d minutes, %d buses, %d levers"
-          % (c4["name"], c1["name"], os.path.basename(K["path"]), len(c4["v"]), len(buses), len(levers)))
+    print("gate 1a: controlled run %s (%s), no-action run %s (%s), matrix %s, %d minutes, %d buses, %d levers"
+          % (c4["name"], rel["C4"], c1["name"], rel["C1"], os.path.basename(K["path"]), len(c4["v"]), len(buses), len(levers)))
     pred = predicted_change(c4["inj"], c1["inj"], K["K"])
+    active = np.abs(pred) >= G1A_ACTIVE_V
     err = recon_error(c4["v"], c1["v"], pred)
-    rows, ok = bus_stats(err)
-    _print_bus_table("gate 1a: reconstructed no-action voltage of the C4 run minus the C1 voltage", buses, rows)
+    rows = bus_stats(err)
+    ok = meets(rows)
+    _print_bus_table("gate 1a, as registered: reconstructed no-action voltage of the C4 run minus the C1 voltage, all minutes",
+                     buses, rows)
     print("gate 1a: pass mark median at most %.1f V and 95th percentile at most %.1f V at every bus: %s"
           % (G1A_MEDIAN_V, G1A_P95_V, "PASS" if ok else "FAIL"))
-    detail = {"runs": {k: {"name": v, "results_sha256": sha(v)} for k, v in names.items()},
-              "matrix": os.path.basename(K["path"]),
-              "as_registered": {b: {"median_abs_v": r[0], "p95_abs_v": r[1], "mean_v": r[2], "max_abs_v": r[3]}
-                                for b, r in zip(buses, rows)}, "pass_as_registered": bool(ok)}
+    rows_a = bus_stats(err, active)
+    ok_a = meets(rows_a, G1A_MIN_CELL)
+    print("")
+    _print_bus_table("design reading (second addendum): the same on active minutes only (predicted change of at least %.2f V "
+                     "at that bus;\n   minutes in which the two runs' levers are equal score zero error whatever the matrix)"
+                     % G1A_ACTIVE_V, buses, rows_a, G1A_MIN_CELL)
+    print("design reading with the matrix as measured: %s" % ("marks met" if ok_a else "marks NOT met"))
+    detail = {"release": version, "addendum2_sha256": _sha_file(ADDENDUM2) if os.path.isfile(ADDENDUM2) else None,
+              "runs": {k: {"name": v, "release": rel[k], "results_sha256": (c4 if k == "C4" else c1)["sha"]}
+                       for k, v in names.items()},
+              "matrix": os.path.basename(K["path"]), "matrix_sha256": _sha_file(K["path"]),
+              "as_registered": _as_dict(buses, rows), "pass_as_registered": bool(ok),
+              "active_minutes": _as_dict(buses, rows_a), "active_marks_met": bool(ok_a)}
 
     # ---- diagnostics, no pass mark
     reg = regimes(c1["v"])
@@ -362,30 +441,39 @@ def gate1a(out_dir, engine_path, deposited=False):
     print("   by volt-var regime of the C1 voltage (all buses pooled):")
     print("      %-20s %10s %14s %14s %12s %14s %14s" % ("regime", "bus-min", "median |err| V", "p95 |err| V", "mean err V",
                                                          "mean pred V", "mean observed V"))
+    detail["by_regime"] = {}
     for r in range(3):
         m = reg == r
         if m.any():
-            print("      %-20s %10d %14.3f %14.3f %12.3f %14.3f %14.3f" % (
-                REGIME_NAMES[r], int(m.sum()), high(err[m], 50.0), high(err[m], 95.0), float(err[m].mean()),
-                float(pred[m].mean()), float(obs[m].mean())))
+            vals = (int(m.sum()), high(err[m], 50.0), high(err[m], 95.0), float(err[m].mean()), float(pred[m].mean()),
+                    float(obs[m].mean()))
+            print("      %-20s %10d %14.3f %14.3f %12.3f %14.3f %14.3f" % ((REGIME_NAMES[r],) + vals))
+            detail["by_regime"][REGIME_NAMES[r]] = dict(zip(("bus_minutes", "median_abs_v", "p95_abs_v", "mean_v", "mean_pred_v",
+                                                             "mean_observed_v"), vals))
     print("   by size of the predicted change (all buses pooled):")
     for lo, hi_, lab in ((0.0, 0.25, "under 0.25 V"), (0.25, 2.0, "0.25 to 2 V"), (2.0, np.inf, "2 V or more")):
         m = (np.abs(pred) >= lo) & (np.abs(pred) < hi_)
         if m.any():
             print("      %-20s %10d %14.3f %14.3f %12.3f" % (lab, int(m.sum()), high(err[m], 50.0), high(err[m], 95.0),
                                                             float(err[m].mean())))
-    low = c1["v"].min(axis=1)
-    lreg = regimes(low[:, None])[:, 0]
+    lreg = regimes(c1["v"].min(axis=1)[:, None])[:, 0]
     print("   total inverter reactive power, mean kvar, by regime of the lowest C1 bus voltage:")
     for r in range(3):
         m = lreg == r
         if m.any():
-            print("      %-20s %8d min   C1 %8.1f   C4 %8.1f" % (REGIME_NAMES[r], int(m.sum()), c1["q"][m].mean(), c4["q"][m].mean()))
+            print("      %-20s %8d min   C1 %8.1f   C4 %8.1f" % (REGIME_NAMES[r], int(m.sum()), _nanmean(c1["diag"]["inv_q_kvar"][m]),
+                                                               _nanmean(c4["diag"]["inv_q_kvar"][m])))
     print("   minutes with PV curtailed by Layer 1: C1 %d, C4 %d (the matrix has no PV lever)"
-          % (int((c1["curt"] > 1e-6).sum()), int((c4["curt"] > 1e-6).sum())))
-    print("   building load other than HVAC, largest difference between the runs: modulating %.3f kW, staged %.3f kW"
-          % (float(np.max(np.abs(c4["other"]["sbrc"] - c1["other"]["sbrc"]))),
-             float(np.max(np.abs(c4["other"]["ent1"] - c1["other"]["ent1"])))))
+          % (int(np.nansum(c1["diag"]["pv_curtail_kw"] > 1e-6)), int(np.nansum(c4["diag"]["pv_curtail_kw"] > 1e-6))))
+    for bld, lab in (("sbrc", "modulating"), ("ent1", "staged")):
+        j = levers.index(bld + "_hvac")
+        other = (-c4["inj"][:, j] - c4["diag"][bld + "_hvac_kw"]) - (-c1["inj"][:, j] - c1["diag"][bld + "_hvac_kw"])
+        print("   %s building: load other than HVAC differs between the runs by at most %s kW (it is inside the lever)"
+              % (lab, "%.3f" % float(np.nanmax(np.abs(other))) if np.isfinite(other).any() else "n/a"))
+    dt = np.abs(c4["diag"]["t_out_sbrc"] - c1["diag"]["t_out_sbrc"])
+    print("   outdoor temperature differs between the runs by at most %s degC" % ("%.4f" % float(np.nanmax(dt)) if np.isfinite(dt).any() else "n/a"))
+    print("   minutes in which a battery's state of charge moved with a logged command of zero (rail clamps): C1 %d, C4 %d"
+          % (c1["clamps"], c4["clamps"]))
     gains, counts = fit_gains(obs, pred, reg)
     print("   least-squares gain of the observed on the predicted change (1 = the matrix as measured; '-' = fewer than %d minutes):"
           % G1A_MIN_CELL)
@@ -395,58 +483,93 @@ def gate1a(out_dir, engine_path, deposited=False):
                                                             for i in range(len(buses)))))
     detail["gains"] = {REGIME_NAMES[r]: {b: (float(gains[r, i]) if counts[r, i] >= G1A_MIN_CELL else None)
                                          for i, b in enumerate(buses)} for r in range(3)}
+    gf = gain_field(gains, reg)
 
-    # ---- the registered response, applied once and only if the mark was missed
-    code = 0 if ok else 1
-    if not ok:
-        err_g = recon_error(c4["v"], c1["v"], pred, gain_field(gains, reg))
-        rows_g, ok_g = bus_stats(err_g)
-        print("")
-        _print_bus_table("gate 1a, registered response: the same with a gain per bus and volt-var regime, fitted on D", buses, rows_g)
-        print("gate 1a with the regime gains: %s" % ("MARK MET (the planner then uses these gains)" if ok_g else
-                                                    "FAIL (claims about the network rows are narrowed)"))
-        detail["with_gains"] = {b: {"median_abs_v": r[0], "p95_abs_v": r[1], "mean_v": r[2], "max_abs_v": r[3]}
-                                for b, r in zip(buses, rows_g)}
-        detail["pass_with_gains"] = bool(ok_g)
-        code = 3 if ok_g else 1
+    # ---- the response of Part 0, applied once, when either reading misses the marks
+    ok_g = ok_ga = None
+    if not (ok and ok_a):
+        err_g = recon_error(c4["v"], c1["v"], pred, gf)
+        rows_g, rows_ga = bus_stats(err_g), bus_stats(err_g, active)
+        ok_g, ok_ga = meets(rows_g), meets(rows_ga, G1A_MIN_CELL)
+        print("\nresponse fixed in the second addendum: a gain per bus and volt-var regime, fitted on D.")
+        print("In sample: the gains are scored below on the same minutes they were fitted on.")
+        _print_bus_table("   all minutes", buses, rows_g)
+        _print_bus_table("   active minutes", buses, rows_ga, G1A_MIN_CELL)
+        print("with the regime gains: all minutes %s, active minutes %s"
+              % ("marks met" if ok_g else "marks NOT met", "marks met" if ok_ga else "marks NOT met"))
+        detail.update({"with_gains": _as_dict(buses, rows_g), "with_gains_active": _as_dict(buses, rows_ga),
+                       "pass_with_gains": bool(ok_g), "active_marks_met_with_gains": bool(ok_ga), "gains_scored_in_sample": True})
+    registered = "PASS" if ok else ("MARK MET WITH THE REGIME GAINS" if ok_g else "FAIL")
+    few = any(r[4] < G1A_MIN_CELL for r in rows_a)
+    design = "matrix as measured" if (ok and ok_a) else ("matrix with the regime gains" if (ok_g and ok_ga) else
+                                                         ("no reading" if few else "neither"))
+    code = (0 if ok_a else 4) if ok else (3 if ok_g else 1)
+    detail.update({"registered_verdict": registered, "design_reading": design})
 
     # ---- the other targets of D with the gains fitted at 222 V; the plant without Layer 1
-    print("\nother C4 runs of D against the same C1 run (no pass mark): worst bus, matrix as measured | with the gains above")
+    print("\nother C4 runs of D against the same C1 run (no pass mark; gains as fitted at 222 V): worst bus,")
+    print("   all minutes median, p95 | active minutes median, p95; first with the matrix as measured, then with the gains")
+    detail["other_targets"] = {}
     for t in (218, 220, 224):
         n = _find(out_dir, rn["C4_D_uv%d" % t], ("_results.csv",))
         if n is None:
             print("   %d V: run not found" % t)
             continue
         try:
+            _meta_check(out_dir, n, "C4")
             o = _read_run(out_dir, n, K)
             _paired(o, c1)
         except ValueError as e:
             print("   %d V: not usable (%s)" % (t, e))
             continue
         p = predicted_change(o["inj"], c1["inj"], K["K"])
-        r0, _ = bus_stats(recon_error(o["v"], c1["v"], p))
-        r1, _ = bus_stats(recon_error(o["v"], c1["v"], p, gain_field(gains, reg)))
-        print("   %d V: median %.3f V, p95 %.3f V | median %.3f V, p95 %.3f V   (%s)" % (
-            t, max(r[0] for r in r0), max(r[1] for r in r0), max(r[0] for r in r1), max(r[1] for r in r1), n))
-    n0 = _find(out_dir, (C0_RUN,), ("_results.csv",))
+        act = np.abs(p) >= G1A_ACTIVE_V
+        out = {}
+        for lab, g in (("as_measured", None), ("with_gains", gf)):
+            e = recon_error(o["v"], c1["v"], p, g)
+            out[lab] = {"all": _as_dict(buses, bus_stats(e)), "active": _as_dict(buses, bus_stats(e, act))}
+        detail["other_targets"][str(t)] = {"name": n, "results_sha256": o["sha"], **out}
+
+        def worst(d, k):
+            xs = [v[k] for v in d.values() if v[k] is not None]
+            return max(xs) if xs else float("nan")
+        print("   %d V: %.3f, %.3f | %.3f, %.3f V;   with gains %.3f, %.3f | %.3f, %.3f V   (%s)" % (
+            t, worst(out["as_measured"]["all"], "median_abs_v"), worst(out["as_measured"]["all"], "p95_abs_v"),
+            worst(out["as_measured"]["active"], "median_abs_v"), worst(out["as_measured"]["active"], "p95_abs_v"),
+            worst(out["with_gains"]["all"], "median_abs_v"), worst(out["with_gains"]["all"], "p95_abs_v"),
+            worst(out["with_gains"]["active"], "median_abs_v"), worst(out["with_gains"]["active"], "p95_abs_v"), n))
+    n0 = _find(out_dir, C0_RUNS, ("_results.csv",))
     if n0 is None:
-        print("plant without Layer 1 (%s): not in the results folder; this diagnostic is skipped" % C0_RUN)
+        print("plant without Layer 1 (%s): not in the results folder; this diagnostic is skipped" % " or ".join(C0_RUNS))
     else:
         try:
+            rel0 = _meta_check(out_dir, n0, "C0")
             c0 = _read_run(out_dir, n0, K)
             _paired(c4, c0)
             p0 = predicted_change(c4["inj"], c0["inj"], K["K"])
             e0 = recon_error(c4["v"], c0["v"], p0)
-            r0, _ = bus_stats(e0)
-            dead = ((c4["v"] >= VV_ZERO_V) & (c4["v"] <= 240.0)).all(axis=1)
-            print("plant without Layer 1 (%s) as the reference (no pass mark):" % n0)
-            print("   all minutes: worst bus median %.3f V, p95 %.3f V, mean error %.3f V"
+            a0 = np.abs(p0) >= G1A_ACTIVE_V
+            r0, r0a = bus_stats(e0), bus_stats(e0, a0)
+            dead = ((c4["v"] >= VV_ZERO_V) & (c4["v"] <= VV_DEAD_END_V)).all(axis=1)
+            print("plant without Layer 1 as the reference (%s, %s; no pass mark):" % (n0, rel0))
+            print("   all minutes: worst bus median %.3f V, p95 %.3f V; mean error %.3f V"
                   % (max(r[0] for r in r0), max(r[1] for r in r0), float(e0.mean())))
+            detail["without_layer1"] = {"name": n0, "release": rel0, "results_sha256": c0["sha"], "all": _as_dict(buses, r0),
+                                        "active": _as_dict(buses, r0a), "deadband_minutes": int(dead.sum())}
             if dead.sum() >= G1A_MIN_CELL:
-                rd, _ = bus_stats(e0[dead])
-                print("   minutes with every C4 bus between 220 and 240 V (%d, no reactive support in either run): "
-                      "worst bus median %.3f V, p95 %.3f V, mean error %.3f V"
-                      % (int(dead.sum()), max(r[0] for r in rd), max(r[1] for r in rd), float(e0[dead].mean())))
+                rd = bus_stats(e0[dead], a0[dead])
+                print("   active minutes with every C4 bus between 220 and 240 V (%d such minutes; no reactive support in either run): "
+                      "worst bus median %.3f V, p95 %.3f V" % (int(dead.sum()), np.nanmax([r[0] for r in rd]), np.nanmax([r[1] for r in rd])))
+                detail["without_layer1"]["deadband_active"] = _as_dict(buses, rd)
+            else:
+                print("   fewer than %d minutes with every C4 bus between 220 and 240 V (%d): no reading" % (G1A_MIN_CELL, int(dead.sum())))
         except ValueError as e:
             print("plant without Layer 1 (%s): not usable (%s)" % (n0, e))
+    print("\ngate 1a, registered verdict: %s" % registered)
+    print("gate 1a, design reading: %s" % {
+        "matrix as measured": "the planner may use the matrix as measured",
+        "matrix with the regime gains": "the planner may use the matrix with the regime gains",
+        "no reading": "no reading; a bus has fewer than %d active minutes, so the two runs do not test the model there" % G1A_MIN_CELL,
+        "neither": "neither model holds as it stands; claims about the network rows are narrowed and the planner's voltage "
+                   "reference is reconsidered before gate 1b"}[design])
     return code, detail

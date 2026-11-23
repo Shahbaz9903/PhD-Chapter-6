@@ -104,14 +104,15 @@ Nothing is edited in place after a tag.
 ## CH6-R1.B1.dev1 (23 Nov 2026): first step of drop B1, a development build (makes no campaign run)
 - ch6_kmap.py (new): the measured matrix of a cell in volts per kW and, for each lever, the results column
   and sign that give its net injection.
-- ch6_gates_logs.py: gate 1a (the linear voltage model across the C4 and C1 runs of D), its diagnostics and
-  the response fixed in docs/REGISTRATION_PART0_ADDENDUM2.md. ch6_gates.py: `1a --part0-deposited`; each
-  scoring is appended to CH6R1_gates.json.
+- ch6_gates_logs.py: gate 1a (the linear voltage model across the C4 and C1 runs of D): the registered
+  verdict of Part 0, a stricter design reading on active minutes, the response fixed in
+  docs/REGISTRATION_PART0_ADDENDUM2.md, and diagnostics. ch6_gates.py: `1a --part0-deposited
+  --addendum2-deposited`; each scoring is appended to CH6R1_gates.json.
 - ch6_engine_read.py: constants() reads plain constants from the engine's text (the volt-var breakpoints).
 - ch6_planner.py: comment and message say "1 % of the upper energy limit", which is what the code computes
   (reading C-10). No change of behaviour.
 - CH6_RECORD.md: sections 3e to 3h (phase 1 results, the sealed stage, the data check, gate 1a).
 - docs/REGISTRATION_PART0_ADDENDUM2.md (new): to be deposited before gate 1a is scored.
-- Tests: 98 checks for the log gates (53 before), the others unchanged.
+- Tests: 148 checks for the log gates (53 before), the others unchanged. Independent review: CH6_RECORD.md, section 6.
 - Phase 1 code is unchanged: run_ch6.py, ch6_campaign.py, ch6_runs.py, ch6_state.py, ch6_select.py, ch6_c4r.py,
   ch6_kpi.py, ch6_rules.py and the folder ch5_R18 are byte for byte those of CH6-R1.A1.

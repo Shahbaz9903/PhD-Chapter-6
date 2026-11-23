@@ -230,18 +230,29 @@ Readings fixed before the gate is scored; stated in docs/REGISTRATION_PART0_ADDE
 
 | # | Point | Choice |
 |---|---|---|
-| C-32 | Gate 1a, the no-action reference | The paired C1 run. A lever's departure is its net injection in the C4 run minus that in the C1 run, for all eleven levers of the matrix, HVAC included, read from the two results files. The gate so tests the linear model across two real runs and no forecast |
+| C-32 | Gate 1a, the no-action reference | The paired C1 run. A lever's departure is its net injection in the C4 run minus that in the C1 run, for all eleven levers of the matrix, read from the two results files. The gate so tests the linear model across two real runs and no forecast |
 | C-33 | Gate 1a, statistics | Median and 95th percentile of the absolute error per bus over the 20,160 minutes, observed values on the high side |
-| C-34 | Gate 1a, the response of Part 0 ("regime-specific matrices") | One gain per bus and volt-var regime of the C1 voltage (at or below 207 V, between, 220 V or above), least squares through the origin over minutes with a predicted change of at least 0.25 V; a cell under 100 minutes keeps 1; applied once |
-| C-35 | Gate 1a, record | Each scoring is appended to CH6R1_gates.json with the SHA-256 of the two results files |
+| C-34 | Gate 1a, the response of Part 0 ("regime-specific matrices") | One gain per bus and volt-var regime of the C1 voltage (at or below 207 V, between, 220 V or above), least squares through the origin over active minutes; a cell under 100 minutes keeps 1; applied once; scored in sample |
+| C-35 | Gate 1a, record | Each scoring is appended to CH6R1_gates.json with the registered verdict, the design reading, the statistics, the SHA-256 of the results files, the matrix and the addendum, and the build |
+| C-36 | Gate 1a, the building levers | The matrix columns named sbrc_hvac and ent1_hvac were probed on the twin's whole load (ch5_adapter.py, the probe writes P_total), and the engine writes P_total into the network. The lever is therefore the column sbrc_bldg_kw or ent1_bldg_kw, not the HVAC column |
+| C-37 | Gate 1a, a stricter reading for the design | Minutes with equal levers score zero error whatever the matrix (the review's example: a matrix wrong by a factor 2 with levers differing in 4 % of minutes passes). The same marks are therefore applied to the active minutes of each bus (predicted change of at least 0.25 V; at least 100 minutes). The planner uses the matrix as measured only if both readings pass. The registered verdict stays that of Part 0 |
+| C-38 | Gate 1a, pairing | Metadata of each run: complete, controller, 7 MVA, PV x1, seed 42. Uncontrolled EV demand, responsive load before shedding and available PV identical in every minute. Otherwise not scored |
+| C-39 | Gate 1a, the statement of deposit | A flag of its own, --addendum2-deposited, beside --part0-deposited |
 
-Note from the simulator's text (not from data), which is why the gate may fail and why the response is by
-volt-var regime: the matrix was measured on the plant without Layer 1 (run kind C0); logged voltages are
-those after the volt-var loop has settled; reactive support is full at or below 207 V, zero from 220 to
-240 V; reactive headroom is 30 % of the square root of (kVA squared minus kW squared), so it shrinks as an
-inverter's active power rises. C4 holds its target plus 1 V (219 to 225 V), at or above the range in which
-C1 receives support. If the linear model holds only where neither run has support, the planner's reference
-has to be the plant without Layer 1 support, or the gains have to enter its rows; decided after the gate.
+Note from the simulator's text and the Chapter 5 code (not from data), which is why the gate may fail and why
+the response is by volt-var regime. The matrix was measured on the plant without Layer 1 (run kind C0), in a
+probe run of release CH5-R3; each entry is a median whose 5th to 95th percentile range is up to 40 % of it.
+Logged voltages are those after the simulator's volt-var iteration (it stops at 0.025 V per pass or after 20
+passes; reactive power carries over between minutes). Reactive support is full at or below 207 V and zero
+from 220 to 240 V; reactive headroom is 30 % of the square root of (kVA squared minus kW squared), so it
+shrinks as an inverter's active power rises; a PV inverter gives none at or below 1 kW. C4 holds its target
+plus 1 V (219 to 225 V), at or above the range in which C1 receives support. If the linear model holds only
+where neither run has support, the planner's reference has to be the plant without Layer 1 support, or the
+gains have to enter its rows; decided after the gate. The battery columns of the matrix are per kW of the
+storage element's solved power, and the gate uses the logged command.
+
+The uncontrolled run of D on the author's PC is CH5R11_C0_pv1_src7_w2 (release CH5-R11, complete, no
+volt-var); gate 1a uses it for one diagnostic if it passes the pairing checks.
 
 ## 4. Open design points
 - D-1. Tier B counts EV, load and PV energy lost but not storage losses. With a full battery under PV
@@ -299,6 +310,17 @@ has to be the plant without Layer 1 support, or the gains have to enter its rows
   the time budget, tightening edge cases. Tests grew from 248 to 472 checks after 54 of 131 single-line
   mutations had survived; the survivors named in the review are now covered except "H2 before H1".
 - After cloning the bundle: `git config core.hooksPath tools` re-enables the commit hook.
+
+- B1.dev1, 23 Nov 2026: independent review of commit 17a25db (gate 1a), made without reading any real log.
+  No blocking defect in the computation; signs, units, matrix orientation, minute alignment and the volt-var
+  facts were confirmed against the engine text and the adapter. Eight findings, all acted on before the
+  addendum was final: the gate could pass untested when levers rarely differ (C-37); the building levers
+  were taken from the HVAC column although the matrix was probed on the whole load (C-36); one flag covered
+  two deposits (C-39); the pairing check was narrow (C-38); the in-sample nature of the refit was not
+  stated; statements about the simulator needed qualifying; 20 of 64 single-line mutations survived the
+  tests (after the fixes 0 of 33 survive, including the reviewer's named ones). Not verified by the review:
+  the data claims quoted from Chapter 5, whether a storage element's solved power equals its command, the
+  CH5-R3 probe code, behaviour on Windows. The fixes were tested (148 checks) but not reviewed again.
 
 ## 7. Measured here (cloud workspace, not the PC)
 - Campus-size synthetic instance (9 buses, 7 batteries, 12 loads, 3 PV groups, 108 steps; 8,431 variables,
