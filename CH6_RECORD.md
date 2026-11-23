@@ -429,7 +429,10 @@ volt-var); gate 1a uses it for one diagnostic if it passes the pairing checks.
   refusals of the code that the text did not list are listed. Not verified by the review: OpenDSS's
   delivery of commanded reactive power (checked afterwards on the fitting set for idling batteries),
   behaviour on Windows, the forms not adopted, and anything about the C4R voltages. The reviewer did not
-  run the tests. The fixes were tested and mutation-tested but not reviewed again.
+  run the tests. The fixes were tested but not reviewed again. Mutation testing of the final code
+  (ch6_vmodel.py, ch6_gates_vmodel.py and the gate 1c lines of ch6_gates.py): 146 single-line mutations, 145
+  made the tests fail, and the remaining one cannot change behaviour (a shape check that an earlier check
+  always reaches first). Tests: 412 checks in test_ch6_vmodel.py.
 
 - B1.dev1, 23 Nov 2026: independent review of commit 17a25db (gate 1a), made without reading any real log.
   No blocking defect in the computation; signs, units, matrix orientation, minute alignment and the volt-var

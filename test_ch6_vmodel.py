@@ -105,6 +105,8 @@ def test_pure():
                "a breakpoint missing": (FAKE_CONFIG % "220.0").replace("    cosim.VV_V3 = volts_to_pu(240.0)\n", ""),
                "a breakpoint set outside apply()": (FAKE_CONFIG % "220.0").replace("    cosim.VV_V4 = volts_to_pu(250.0)\n", "")
                + "class cosim: pass\ncosim.VV_V4 = volts_to_pu(250.0)\n",
+               "a breakpoint set under a condition": (FAKE_CONFIG % "220.0").replace(
+                   "    cosim.VV_V4 = volts_to_pu(250.0)\n", "    if pv_scale:\n        cosim.VV_V4 = volts_to_pu(250.0)\n"),
                "breakpoints not rising": FAKE_CONFIG % "230.0",
                "the headroom share set by the configuration": FAKE_CONFIG % "220.0" + "    cosim.VV_QMAX_FRAC = 0.5\n",
                "the oversize set by the configuration": FAKE_CONFIG % "220.0" + "    cosim.INVERTER_OVERSIZE = 1.1\n",
