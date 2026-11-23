@@ -6,5 +6,5 @@ for t in test_ch6_*.py; do python3 "$t" >/tmp/ch6_precommit.log 2>&1 || { echo "
 # Once more with a temporary folder whose name holds a backslash and a space, as paths do on the PC
 # (CH6-R1.dev3's test compared a path with its repr and failed on Windows only).
 W="$(mktemp -d)/win\\Temp dir"; mkdir -p "$W"
-for t in test_ch6_dropa.py test_ch6_gatelogs.py; do TMPDIR="$W" python3 "$t" >/tmp/ch6_precommit.log 2>&1 || { echo "pre-commit: $t failed with a Windows-like temporary folder"; tail -20 /tmp/ch6_precommit.log; exit 1; }; done
+for t in test_ch6_dropa.py test_ch6_gatelogs.py test_ch6_vmodel.py; do TMPDIR="$W" python3 "$t" >/tmp/ch6_precommit.log 2>&1 || { echo "pre-commit: $t failed with a Windows-like temporary folder"; tail -20 /tmp/ch6_precommit.log; exit 1; }; done
 echo "pre-commit: compile and tests passed"

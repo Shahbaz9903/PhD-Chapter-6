@@ -615,6 +615,17 @@ def test_gate1c():
         code, det3, _ = gate(only, eng, cfg, mp, repin=True)
         ok(code == 1 and det3["missed_targets"] == [218] and det3["runs"]["218"]["all_minutes_met"]
            and not det3["runs"]["218"]["active_minutes_met"], "a miss on active minutes alone fails the run")
+        # a miss on all minutes alone: an error in the minutes that are not active
+        rest = os.path.join(tmp, "rest")
+        clone(res, rest)
+        df = mem[c4r_name(218)].copy()
+        quiet = np.flatnonzero(np.abs((inj8 - inj1) @ K["K"].T)[:, buses.index("4")] < 0.25)
+        ok(len(quiet) > 0.08 * len(df), "the run has minutes that are not active at bus 4 (%d)" % len(quiet))
+        df.loc[df.index[quiet], "v_4"] = df["v_4"].to_numpy()[quiet] + 2.5 / 250.0
+        df.to_csv(fresh(os.path.join(rest, c4r_name(218) + "_results.csv")), index=False)
+        code, det9, _ = gate(rest, eng, cfg, mp, repin=True)
+        ok(code == 1 and det9["missed_targets"] == [218] and not det9["runs"]["218"]["all_minutes_met"]
+           and det9["runs"]["218"]["active_minutes_met"], "a miss on all minutes alone fails the run")
         med = os.path.join(tmp, "med")
         clone(res, med)
         p = fresh(os.path.join(med, c4r_name(222) + "_results.csv"))
@@ -845,7 +856,8 @@ def test_gate1c():
             ok("network file" in case(who + " made with another network file",
                                       meta_edit(nm, lambda x: x["inputs_sha256"].update({"Innovation Campus.dss": "cd" * 32}))), "says so")
             case(who + " without a record of its input files", meta_edit(nm, lambda x: x.pop("inputs_sha256")))
-            case(who + " without a record of the network file", meta_edit(nm, lambda x: x["inputs_sha256"].pop("Innovation Campus.dss")))
+            ok("does not record the hash of the network file" in case(
+                who + " without a record of the network file", meta_edit(nm, lambda x: x["inputs_sha256"].pop("Innovation Campus.dss"))), "says so")
         ok("is not the results file named in the model file for 224 V" in case(
             "a C4R results file that is not the pinned file", csv_edit(c4r_name(224), setcol("v_2", 0.9, slice(3, 4))), repin=False), "says so")
         nopin = os.path.join(tmp, "nopin.json")
