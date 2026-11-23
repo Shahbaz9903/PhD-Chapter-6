@@ -5,6 +5,8 @@
     python ch6_gates.py 9      new windows: every phase 1 run of W, U2, U3 and U5 is complete with healthy twins
     python ch6_gates.py 2 --part0-deposited     common random numbers (ch6_gates_logs.py), from Chapter 5 logs
     python ch6_gates.py 4 --part0-deposited     battery model and corridor half-width, from Chapter 5 logs
+    python ch6_gates.py 1a --part0-deposited    the linear voltage model across the C4 and C1 runs of D (needs the
+                                                second addendum to Part 0 on OSF as well)
 
 Gates 7a and 8 compare every column of the results file and of the side log. Pass = no cell differs
 (a missing value equals a missing value). Columns named run, tag or scenario, if a file has them, hold
@@ -160,21 +162,30 @@ def gate9(out_dir):
 
 def main():
     args = sys.argv[1:]
-    if not args or args[0] not in ("2", "4", "7a", "8", "9") or args[1:] not in ([], ["--part0-deposited"]):
+    if not args or args[0] not in ("1a", "2", "4", "7a", "8", "9") or args[1:] not in ([], ["--part0-deposited"]):
         print(__doc__)
         return 2
     ch6_guard.verify()
     out_dir = os.path.join(run_ch6.INPUT_ROOT, "OpenDSS_CSV_Exports", "results")
-    if args[0] in ("2", "4"):
+    if args[0] in ("1a", "2", "4"):
         if args[1:] != ["--part0-deposited"]:
-            print("gate %s: NOT SCORED. Its pass mark is in registration Part 0, which must be on OSF first.\n"
-                  "When it is, run:  python ch6_gates.py %s --part0-deposited" % (args[0], args[0]))
+            print("gate %s: NOT SCORED. Its pass mark is in registration Part 0, which must be on OSF first%s.\n"
+                  "When it is, run:  python ch6_gates.py %s --part0-deposited"
+                  % (args[0], " (with its second addendum)" if args[0] == "1a" else "", args[0]))
             return 2
         import ch6_gates_logs
         try:
             if args[0] == "2":
                 return ch6_gates_logs.gate2(out_dir, deposited=True)
             ch5_guard, _ = run_ch6.load_ch5()
+            if args[0] == "1a":
+                code, detail = ch6_gates_logs.gate1a(
+                    out_dir, str(ch5_guard.input_path("g2b_engine.py", ch5_guard.load_manifest())), deposited=True)
+                if code != 2:
+                    result = {0: "PASS", 3: "MARK MET WITH THE REGIME GAINS", 1: "FAIL"}[code]
+                    if record(out_dir, "1a", result, detail):
+                        print("gate 1a: %s, recorded in %s" % (result, ch6_state.GATE_RECORD))
+                return code
             return ch6_gates_logs.gate4(out_dir, str(ch5_guard.input_path("g2b_engine.py", ch5_guard.load_manifest())),
                                         deposited=True)
         except ValueError as e:                      # a file that cannot be scored is not a failed gate

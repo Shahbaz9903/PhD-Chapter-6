@@ -280,7 +280,196 @@ def test_files():
         shutil.rmtree(tmp)
 
 
+# ------------------------------------------------------------------------------------------------ gate 1a
+def _world(rng, K, n, gain_true=None, noise_v=0.0, levers_moved=None, scale=1.0):
+    """Two synthetic results tables of n minutes from D0: a no-action run and a controlled run whose voltage
+    is the no-action voltage plus K times the lever difference (times gain_true by regime, plus noise).
+    The injections are written here from first principles, not through ch6_kmap."""
+    import ch6_kmap
+    m = np.arange(D0, D0 + n)
+    t = (m % 1440) / 1440.0
+    B, L = K["K"].shape
+    v1 = 214.0 + 9.0 * np.cos(2 * np.pi * t)[:, None] + np.linspace(-1.0, 1.0, B)[None, :] + rng.normal(0, 0.3, (n, B))
+    ev_unc = np.where(rng.random(n) < 0.3, 180.0, 0.0)
+    base = 900.0 + 200.0 * np.sin(2 * np.pi * t)
+    tab = {}
+    for which in ("c1", "c4"):
+        d = {"minute": m.astype(float), "inv_q_kvar": rng.normal(50, 5, n), "pv_curtail_kw": np.zeros(n),
+             "resp_base_kw": base, "ev_uncontrolled_kw": ev_unc}
+        ctl = which == "c4"
+        inj = np.zeros((n, L))
+        for j, lv in enumerate(K["levers"]):
+            moved = ctl and (levers_moved is None or lv in levers_moved)
+            if lv.startswith("bess:"):
+                kw = 40.0 * np.sin(2 * np.pi * t + j) + (scale * 60.0 * rng.random(n) if moved else 0.0)
+                d["bess_%s_kw" % lv[5:].lower()] = kw
+                inj[:, j] = kw                                   # discharge is an injection
+            elif lv == "ev":
+                act = ev_unc * (1.0 - (scale * 0.5 * rng.random(n) if moved else 0.0))
+                d["ev_actual_kw"] = act
+                inj[:, j] = -act                                 # a load
+            elif lv == "resp_dr":
+                shed = scale * 0.2 * base * rng.random(n) if moved else np.zeros(n)
+                d["resp_dr_kw"] = shed
+                inj[:, j] = shed                                 # load removed
+            else:
+                hv = 30.0 + 10.0 * np.sin(2 * np.pi * t) - (scale * 15.0 * rng.random(n) if moved else 0.0)
+                bld = "sbrc" if lv == "sbrc_hvac" else "ent1"
+                d[bld + "_hvac_kw"] = hv
+                d[bld + "_bldg_kw"] = hv + 120.0
+                inj[:, j] = -hv                                  # a load
+        tab[which] = (d, inj)
+    dv = (tab["c4"][1] - tab["c1"][1]) @ K["K"].T
+    if gain_true is not None:
+        reg = np.where(v1 <= 207.0, 0, np.where(v1 < 220.0, 1, 2))
+        dv = dv * np.asarray(gain_true, float)[reg]
+    v4 = v1 + dv + (rng.normal(0, noise_v, dv.shape) if noise_v else 0.0)
+    for which, v in (("c1", v1), ("c4", v4)):
+        for i, b in enumerate(K["buses"]):
+            tab[which][0]["v_%s" % b] = v[:, i] / 250.0
+    return pd.DataFrame(tab["c1"][0]), pd.DataFrame(tab["c4"][0])
+
+
+def test_gate1a():
+    import json
+    import ch6_kmap
+    K = ch6_kmap.load(ch6_kmap.k_file(7, 1))
+    ok(K["K"].shape == (9, 11) and K["buses"] == ch6_kmap.BUSES, "nine buses and eleven levers at 7 MVA, PV x1")
+    raw = json.load(open(ch6_kmap.k_file(7, 1)))
+    i, j = K["buses"].index("17"), K["levers"].index("bess:SBRC")
+    ok(abs(K["K"][i, j] - 250.0 * raw["K"]["17"]["bess:SBRC"]) < 1e-15, "matrix entries are the file's values times 250 V")
+    ok(ch6_kmap.lever_column("bess:MikeCodd") == ("bess_mikecodd_kw", 1.0) and ch6_kmap.lever_column("ev") == ("ev_actual_kw", -1.0)
+       and ch6_kmap.lever_column("resp_dr") == ("resp_dr_kw", 1.0) and ch6_kmap.lever_column("sbrc_hvac") == ("sbrc_hvac_kw", -1.0),
+       "columns and signs of the levers")
+    try:
+        ch6_kmap.lever_column("pv:11"); ok(False, "an unknown lever must be refused")
+    except ValueError:
+        ok(True, "")
+    # pure functions
+    ok(G.high([1, -3, 2], 50.0) == 2.0 and G.high([1, -3, 2, 0], 50.0) == 2.0, "percentiles are observed values on the high side")
+    r = G.regimes(np.array([[206.9, 207.0, 207.0001, 219.9999, 220.0, 245.0]]))
+    ok(r.tolist() == [[0, 0, 1, 1, 2, 2]], "volt-var regimes: at or below 207 V, between, 220 V or above")
+    e = np.zeros((1001, 2)); e[:, 0] = 0.5; e[:, 1] = np.where(np.arange(1001) < 951, 0.1, 1.5)
+    ok(G.bus_stats(e)[1] is True, "errors exactly at the marks pass")
+    e2 = e.copy(); e2[:, 0] = 0.5000001
+    ok(G.bus_stats(e2)[1] is False, "a median just above 0.5 V fails")
+    e3 = e.copy(); e3[949:, 1] = 1.5000001
+    ok(G.bus_stats(e3)[1] is False, "a 95th percentile just above 1.5 V fails")
+    pred = np.tile(np.array([[1.0, -2.0]]), (300, 1)); reg = np.zeros((300, 2), int); reg[:50, 1] = 1
+    g, n = G.fit_gains(pred * np.array([0.7, 0.4]), pred, reg)
+    ok(abs(g[0, 0] - 0.7) < 1e-12 and abs(g[0, 1] - 0.4) < 1e-12 and n[0, 0] == 300 and n[0, 1] == 250, "gains recovered")
+    ok(g[1, 1] == 1.0 and n[1, 1] == 50 and g[2, 0] == 1.0, "a cell with fewer than 100 minutes keeps the gain 1")
+    small = pred * 0.1
+    ok(G.fit_gains(small * 0.5, small, reg)[1].sum() == 0, "minutes with a predicted change under 0.25 V are not used")
+    gf = G.gain_field(np.array([[1.0, 2.0], [3.0, 4.0], [5.0, 6.0]]), np.array([[0, 2], [1, 1]]))
+    ok(gf.tolist() == [[1.0, 6.0], [3.0, 4.0]], "the gain of each minute and bus is taken from its regime")
+    ok(np.allclose(G.recon_error([[10.0]], [[7.0]], [[2.0]]), 1.0) and np.allclose(G.recon_error([[10.0]], [[7.0]], [[2.0]], [[0.5]]), 2.0),
+       "error = controlled voltage - predicted change - reference voltage")
+
+    rn = ch6_runs.reused_names()
+    c4n, n_min = rn["C4_D_uv222"][0], D1 - D0
+    rng = np.random.default_rng(7)
+    tmp = tempfile.mkdtemp()
+    try:
+        eng = os.path.join(tmp, "engine.py")
+        with open(eng, "w") as f:
+            f.write("VV_QMAX_FRAC = 0.30\nVV_V1, VV_V2, VV_V3, VV_V4 = 0.8280, 0.8800, 0.9600, 1.0320\n")
+
+        def put(folder, c1, c4, extra=()):
+            os.makedirs(folder, exist_ok=True)
+            c1.to_csv(os.path.join(folder, G.C1_RUN + "_results.csv"), index=False)
+            c4.to_csv(os.path.join(folder, c4n + "_results.csv"), index=False)
+            for name, df in extra:
+                df.to_csv(os.path.join(folder, name + "_results.csv"), index=False)
+            return folder
+
+        try:
+            G.gate1a(tmp, eng); ok(False, "gate 1a must refuse without the statement")
+        except PermissionError:
+            ok(True, "")
+        (rc, det), out = _run(G.gate1a, tmp, eng, True)
+        ok(rc == 2 and "NOT SCORED" in out and det == {}, "no runs: not scored")
+
+        # 1. a linear world: the reconstruction is exact, every lever at once and one at a time
+        c1, c4 = _world(rng, K, n_min)
+        f1 = put(os.path.join(tmp, "lin"), c1, c4)
+        (rc, det), out = _run(G.gate1a, f1, eng, True)
+        worst = max(v["max_abs_v"] for v in det["as_registered"].values())
+        ok(rc == 0 and "PASS" in out and worst < 1e-9, "linear world: exact reconstruction (largest error %.2e V)" % worst)
+        ok(det["pass_as_registered"] is True and "with_gains" not in det, "the response is not applied when the gate passes")
+        ok(len(det["runs"]["C4"]["results_sha256"]) == 64 and det["matrix"] == "K_probe_src7_pv1.json", "the files used are recorded")
+        ok("not in the results folder" in out and "218 V: run not found" in out, "optional runs that are absent are reported")
+        json.dumps(det)                                                # the record must be JSON
+        for lv in K["levers"]:
+            a, b = _world(rng, K, 2000, levers_moved=(lv,))
+            pr = G.predicted_change(ch6_kmap.injections(b, K["levers"]), ch6_kmap.injections(a, K["levers"]), K["K"])
+            vb = b[["v_%s" % x for x in K["buses"]]].to_numpy() * 250.0
+            va = a[["v_%s" % x for x in K["buses"]]].to_numpy() * 250.0
+            ok(np.abs(pr).max() > 0.05 and np.abs(G.recon_error(vb, va, pr)).max() < 1e-9, "lever %s alone is reconstructed exactly" % lv)
+        # a wrong sign on one lever would show: flip the EV column's meaning and the error is twice its effect
+        a, b = _world(rng, K, 2000, levers_moved=("ev",))
+        inj_b = ch6_kmap.injections(b, K["levers"]); inj_a = ch6_kmap.injections(a, K["levers"])
+        jj = K["levers"].index("ev"); inj_b[:, jj] *= -1; inj_a[:, jj] *= -1
+        vb = b[["v_%s" % x for x in K["buses"]]].to_numpy() * 250.0; va = a[["v_%s" % x for x in K["buses"]]].to_numpy() * 250.0
+        ok(np.abs(G.recon_error(vb, va, G.predicted_change(inj_b, inj_a, K["K"]))).max() > 0.5, "a sign error on a lever is visible")
+
+        # 2. reactive support lost between 207 and 220 V: fails as registered, met with the regime gains
+        c1, c4 = _world(rng, K, n_min, gain_true=(1.0, 0.55, 1.0), scale=3.0)
+        o220 = _world(np.random.default_rng(8), K, n_min, gain_true=(1.0, 0.55, 1.0), scale=2.0)[1]
+        for col in ("ev_uncontrolled_kw", "resp_base_kw"):
+            o220[col] = c1[col]
+        f2 = put(os.path.join(tmp, "att"), c1, c4, extra=((rn["C4_D_uv220"][0], o220), (G.C0_RUN, c1)))
+        (rc, det), out = _run(G.gate1a, f2, eng, True)
+        ok(rc == 3 and det["pass_as_registered"] is False and det["pass_with_gains"] is True, "attenuated world: mark met only with the gains")
+        gmid = [v for v in det["gains"]["207 to 220 V"].values() if v is not None]
+        ok(len(gmid) == 9 and max(abs(x - 0.55) for x in gmid) < 1e-9, "the gains of the droop regime are recovered")
+        ok("FAIL" in out and "MARK MET" in out and "plant without Layer 1" in out, "the output states both results")
+        ok("220 V: median" in out and "224 V: run not found" in out, "other targets are reported when present")
+
+        # 3. noise that no gain can explain: failed
+        c1, c4 = _world(rng, K, n_min, noise_v=2.0)
+        (rc, det), out = _run(G.gate1a, put(os.path.join(tmp, "noise"), c1, c4), eng, True)
+        ok(rc == 1 and det["pass_with_gains"] is False and "claims about the network rows are narrowed" in out, "noise: the gate fails")
+
+        # 4. files that cannot be scored
+        c1, c4 = _world(rng, K, n_min)
+        for label, change in (("a missing minute", lambda d: d.iloc[1:]),
+                              ("a non-finite voltage", lambda d: d.assign(v_17=np.where(d["minute"] == D0 + 5, np.nan, d["v_17"]))),
+                              ("a negative load shed", lambda d: d.assign(resp_dr_kw=-1.0)),
+                              ("another EV demand", lambda d: d.assign(ev_uncontrolled_kw=d["ev_uncontrolled_kw"] + 1.0))):
+            try:
+                _run(G.gate1a, put(os.path.join(tmp, "bad"), c1, change(c4)), eng, True)
+                ok(False, "%s must not be scored" % label)
+            except ValueError:
+                ok(True, "")
+        eng2 = os.path.join(tmp, "engine2.py")
+        with open(eng2, "w") as f:
+            f.write("VV_V1, VV_V2, VV_V3, VV_V4 = 0.8400, 0.8800, 0.9600, 1.0320\n")
+        try:
+            _run(G.gate1a, f1, eng2, True); ok(False, "other volt-var breakpoints must stop the gate")
+        except ValueError:
+            ok(True, "")
+        # the record and the command line
+        import ch6_gates
+        ok(ch6_gates.record(tmp, "1a", "PASS", det) and json.load(open(os.path.join(tmp, "CH6R1_gates.json")))[-1]["gate"] == "1a",
+           "the scoring is appended to the gate record")
+        import ch6_state
+        ok(ch6_state.gates_passed(tmp, ("7a",)) is False, "a gate 1a entry does not count for another gate")
+        import ch6_guard
+        saved, argv = ch6_guard.verify, list(sys.argv)
+        try:
+            ch6_guard.verify = lambda *a, **k: {"version": "TEST"}
+            sys.argv = ["ch6_gates.py", "1a"]
+            rc, out = _run(ch6_gates.main)
+            ok(rc == 2 and "NOT SCORED" in out and "second addendum" in out, "gate 1a needs the statement")
+        finally:
+            ch6_guard.verify, sys.argv = saved, argv
+    finally:
+        shutil.rmtree(tmp)
+
+
 if __name__ == "__main__":
     test_pure()
     test_files()
+    test_gate1a()
     print("test_ch6_gatelogs: %d checks passed" % N[0])

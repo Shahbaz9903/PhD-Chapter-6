@@ -43,7 +43,7 @@ TIERS = ("H1", "H2", "A", "B", "C")
 TOL_ABS = {"H1": 1e-5, "H2": 1e-4, "A": 1e-5, "B": 1e-4}      # cap = optimum + TOL_ABS + TOL_REL * |optimum|
 TOL_REL = 1e-7
 ZERO_TIER = 1e-9                                               # a tier optimum at or below this is capped at exactly zero
-E_TOL_FRAC = 0.01                                              # measured energy may lie this share of capacity outside the limits
+E_TOL_FRAC = 0.01                                              # measured energy may lie this share of the upper energy limit outside the limits
 SIMULT_KW = 1e-4                                               # charge and discharge both above this = simultaneous
 INF = np.inf
 
@@ -397,7 +397,8 @@ class Planner:
             raise ValueError("price_exp above the import price would make tier C unbounded")
         tol = E_TOL_FRAC * self.emax
         if (d["e0"] < self.emin - tol).any() or (d["e0"] > self.emax + tol).any():
-            raise ValueError("measured energy is more than %.0f %% of capacity outside the effective limits" % (100 * E_TOL_FRAC))
+            raise ValueError("measured energy is more than %.0f %% of the upper energy limit outside the effective limits"
+                             % (100 * E_TOL_FRAC))
         if (np.abs(d["p_tou"]) > self.pmax[:, None] + 1e-9).any():
             raise ValueError("p_tou exceeds the battery rating")
         return d

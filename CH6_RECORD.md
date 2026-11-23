@@ -29,7 +29,7 @@ claude/ch6_proposal_v2.md), formulation of rev 123 Section 5.2 (claude/ch6_propo
 | C-7 | Tightening | Time-of-day blocks of six hours from midnight; conservative order statistics; a cell with fewer than 100 residuals takes its lead band's pooled value; a plan step takes the largest back-off of the cells it touches |
 | C-8 | Solver interface | HiGHS through scipy.optimize.milp (scipy 1.18.1, already on the PC) instead of the highspy package: same solver, no new installation |
 | C-9 | Infeasible hard rows or envelope | Tiers H1 (volt-hours) and H2 (kWh) are solved first only when the exact problem is infeasible. Each tier is capped at its optimum plus 1e-5 (H1, A) or 1e-4 (H2, B) plus 1e-7 relative; an optimum of zero is held at exactly zero |
-| C-10 | Measured energy outside the effective limits | Within 1 % of capacity the bounds are widened to include it; further out the planner refuses the re-plan and the interface falls back to C4 alone |
+| C-10 | Measured energy outside the effective limits | Within 1 % of the upper energy limit (the code's emax, not the rated capacity; the comment in ch6_planner.py said "capacity" until B1.dev1) the bounds are widened to include it; further out the planner refuses the re-plan and the interface falls back to C4 alone |
 | C-11 | Targets not stated in the proposal | Gate and smoke runs use 222 V; the 25 MVA runs use 222 V; C4E runs at C4's selected target; smoke runs log 1 to 2 January; the switch-on gate stops at the start of U1 |
 | C-12 | Comparator unsafe, C5 safe | The fortnight counts for C5 and towards the three counted fortnights |
 | C-13 | Time and repeatability | One 60 s budget covers every stage of a re-plan, including a re-solve with binaries. scipy.optimize.milp exposes no thread count or seed; repeatability is tested (bit-identical repeat solves) and gate 6 repeats the test on the PC |
@@ -169,6 +169,80 @@ Choices made while building the phase 1 release (CH6-R1.A1), all stated in Part 
 | C-30 | Overwriting | run_ch6.py has no overwrite option |
 | C-31 | Development builds | Make no campaign run |
 
+## 3e. Phase 1, open runs (release CH6-R1.A1 on the author's PC, 15 and 16 November 2026)
+Entered again on 23 November: the workspace was restored from the A1 bundle and the entries written after it
+were lost. Source: project notes ch6_phase1_first_results_2026-11-16 and ch6_phase1_data_check_2026-11-23.
+
+- Incident, 15 Nov 22:42: `run_ch6.py --check` stopped because g2b_engine.py had been altered at 22:41:55 by
+  a stray paste (a PowerShell command at the end of the comment on line 496, 73 bytes). The author restored
+  the registered bytes and the check passed. No run was made with the altered file.
+- Gates 7a and 8: PASS (16 Nov, 01:56). The gate runs are byte-identical to CH5R17_C4_pv1_src7_w2 (S 8,766.47
+  kWh, no minute below 216 V, lowest 219.92 V) and to its age5 run (10,495.31 kWh, 32 minutes, 210.81 V).
+- C4R on W at 222 V, settings 1 to 4: S 8,967.99, 8,383.01, 7,858.76 and 8,668.52 kWh; no minute below 216 V.
+  Kept by the rule: setting 3 (top-up 90 %, reserve 75 %).
+- C4R at setting 3 on D at 218, 220, 222 and 224 V: S 0.49, 6.22, 5,174.1 and 25,107.8 kWh; no minute below
+  216 V; lowest 216.18, 217.19, 219.96 and 221.44 V. C4 (Chapter 5): 21.8, 488.6, 8,766.5 and 28,304.1 kWh,
+  with 3 minutes below 216 V at 218 V.
+- Selections (CH6R1_selection.json): C4 220 V; C4R 220 V with setting 3.
+- F-3. At 222 V the stronger baseline does not remove the cut on the tuning week.
+- F-4. The kept setting is at the edge of the candidate grid. By the slope seen an 85 % reserve would gain
+  under 3 % (an extrapolation). The selection stands as fixed in Part 1a; one exploratory run at 85 % may be
+  added later and is not used for selection.
+- F-5 (development data only). At the selected target, 220 V, the rule-based schedule removes nearly all of
+  the cut on D (6.2 kWh against C4's 488.6). If C4R's cut is also under the 100 kWh floor in the evaluation
+  fortnights, RQ1 against C4R is not testable and the fallback headline (RQ2) and the cost rule of Part 1b
+  carry the paper. Those runs are sealed.
+
+## 3f. Phase 1, sealed stage (16 to 23 November 2026)
+Source: project notes ch6_sealed_stage_audit_2026-11-16 and ch6_sealed_stage_log. Only names, times, status
+and twin check of sealed runs were read.
+
+- Audit of the 59 run definitions against Part 1a and the code while the stage ran: no blocking finding.
+- A-1. The runner stops at the first run that does not end complete; `--retry` makes one new attempt per
+  call. A frozen twin does not end a run early; the run is marked INVALID at its end.
+- A-2. A results file cut short by a full disk would still count as complete until scoring. The plotting
+  tool of 23 November reports the size of every sealed results file without opening it.
+- A-3. No run had simulated beyond day 183 before this stage. Closed: ten runs of U5 ended complete.
+- A-4. C4 at 25 MVA, PV x9 is neither made nor among the 17 reused runs. Chapter 5 runs exist (CH5R16_C4_
+  pv9_src25_w2, _feb, _jun, at 222 V). Part 1b decides whether they are cited as that cell's C4 baseline.
+- F-6. C4's HVAC levers are refused outside the two seasons the Chapter 4 surface covers (summer: day under
+  59 or from 334; winter: days 151 to 242). U3 runs with batteries, EV limit and responsive load only; U2
+  loses the HVAC levers from 1 March, its last five days. C4 and C4R are treated alike. Part 1a does not
+  state it; Part 1b and the chapter must, and C5 follows the same rule.
+- The pace was about 2.1 minutes per simulated day, not the 1.5 assumed.
+- 18 Nov, about midnight: the PC restarted for a Windows update; the stage was resumed with `--retry`. The
+  number of complete runs at the restart was not reported.
+- 22 Nov, 14:46: CH6R1_C4_pv1_src7_U5_uv222, first attempt, ended INVALID after 305.9 min: both twins frozen
+  from minute 325,938 (15 August, 08:18) to the end; no FMU reported dead. Two U5 runs had passed that minute
+  before it, so this is the pattern of the October network failures and not a limit of the models; the cause
+  was not confirmed from the error files. The run was made again as attempt 2 (files with _a2), complete.
+- 23 Nov: all 59 runs have status complete and a healthy twin check (58 first attempts, one second attempt).
+  Gate 9 has not yet been scored on the PC.
+
+## 3g. Data check and plots (23 November 2026)
+- The 27 open runs (10 of Chapter 6, 17 reused) pass eleven health checks each; common inputs are identical
+  within each window; the quantities computed by ch6_kpi.primary equal the recorded ones.
+- Tool: ch6_plots.py, "CH6-R1 plots P1", SHA-256 b59cc26a...3152, kept outside the release (it reads only).
+  Without its option --part2-deposited it opens no sealed run.
+
+## 3h. Drop B1, first step: gate 1a (build CH6-R1.B1.dev1, 23 November 2026)
+Readings fixed before the gate is scored; stated in docs/REGISTRATION_PART0_ADDENDUM2.md.
+
+| # | Point | Choice |
+|---|---|---|
+| C-32 | Gate 1a, the no-action reference | The paired C1 run. A lever's departure is its net injection in the C4 run minus that in the C1 run, for all eleven levers of the matrix, HVAC included, read from the two results files. The gate so tests the linear model across two real runs and no forecast |
+| C-33 | Gate 1a, statistics | Median and 95th percentile of the absolute error per bus over the 20,160 minutes, observed values on the high side |
+| C-34 | Gate 1a, the response of Part 0 ("regime-specific matrices") | One gain per bus and volt-var regime of the C1 voltage (at or below 207 V, between, 220 V or above), least squares through the origin over minutes with a predicted change of at least 0.25 V; a cell under 100 minutes keeps 1; applied once |
+| C-35 | Gate 1a, record | Each scoring is appended to CH6R1_gates.json with the SHA-256 of the two results files |
+
+Note from the simulator's text (not from data), which is why the gate may fail and why the response is by
+volt-var regime: the matrix was measured on the plant without Layer 1 (run kind C0); logged voltages are
+those after the volt-var loop has settled; reactive support is full at or below 207 V, zero from 220 to
+240 V; reactive headroom is 30 % of the square root of (kVA squared minus kW squared), so it shrinks as an
+inverter's active power rises. C4 holds its target plus 1 V (219 to 225 V), at or above the range in which
+C1 receives support. If the linear model holds only where neither run has support, the planner's reference
+has to be the plant without Layer 1 support, or the gains have to enter its rows; decided after the gate.
+
 ## 4. Open design points
 - D-1. Tier B counts EV, load and PV energy lost but not storage losses. With a full battery under PV
   overvoltage the optimum cycles the battery to turn curtailed PV into losses (test T7: 71.3 kWh against
@@ -209,7 +283,11 @@ Choices made while building the phase 1 release (CH6-R1.A1), all stated in Part 
 |---|---|
 | Drop A | Built in dev3. Its runs wait for registration Part 1 |
 | KPI cross-check | Done 15 Nov (section 3a) |
-| Interface layer (corridor, power tracking, schedule with floors), forecasts, K in planner units | The same source, plus K_probe_src7_pv1.json and one logged C4 run of D |
+| K in volts per kW with each lever's results column | Built in B1.dev1 (ch6_kmap.py) |
+| Gate 1a | Built in B1.dev1; scored on the PC after the second addendum to Part 0 is on OSF |
+| Gate 1b, forecasts, tightening calibration | After gate 1a, whose result fixes the planner's voltage reference |
+| Interface layer (corridor, power tracking, schedule with floors), C5-NV, gates 5, 6, 7b, 10 | After gate 1 |
+| Registration Part 1b | Before any run with a planner and before any sealed run is opened |
 | Final run names | Done in dev3 (C-19) |
 | Gates 1, 2, 4 | Logged Chapter 5 runs of D (C1 and C4 at 7 MVA) |
 

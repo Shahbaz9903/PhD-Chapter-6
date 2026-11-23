@@ -32,3 +32,30 @@ def engine_namespace(path):
 def battery_configs(path):
     """[{name, kw_rated, kwh_rated, eta, soc_min_pct, soc_max_pct, has_pv, ...}] as the engine defines them."""
     return [dict(c) for c in engine_namespace(path).BESS_CONFIGS]
+
+
+def constants(path, names):
+    """{name: value} of top-level constants of the engine file given as plain literals, read from the text.
+    Handles 'A = 1.0' and 'A, B = 1.0, 2.0'. A name that is missing or not a literal raises ValueError."""
+    with open(path, "r", encoding="utf-8") as f:
+        tree = ast.parse(f.read())
+    out = {}
+    for node in tree.body:
+        if not isinstance(node, ast.Assign) or len(node.targets) != 1:
+            continue
+        tgt, val = node.targets[0], node.value
+        pairs = []
+        if isinstance(tgt, ast.Name):
+            pairs = [(tgt, val)]
+        elif isinstance(tgt, ast.Tuple) and isinstance(val, ast.Tuple) and len(tgt.elts) == len(val.elts):
+            pairs = [(t, v) for t, v in zip(tgt.elts, val.elts) if isinstance(t, ast.Name)]
+        for t, v in pairs:
+            if t.id in names:
+                try:
+                    out[t.id] = ast.literal_eval(v)
+                except (ValueError, SyntaxError):
+                    raise ValueError("%s is not a plain literal in the engine file" % t.id)
+    missing = [n for n in names if n not in out]
+    if missing:
+        raise ValueError("the engine file does not define %s" % ", ".join(missing))
+    return out
