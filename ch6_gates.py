@@ -8,6 +8,10 @@
     python ch6_gates.py 1a --part0-deposited --addendum2-deposited
                                                 the linear voltage model across the C4 and C1 runs of D; the second
                                                 flag states that the second addendum to Part 0 is on OSF
+    python ch6_gates.py 1c --part0-deposited --addendum3-deposited
+                                                voltage model M1 (matrix plus the reactive response of Layer 1) on the
+                                                C4R runs of D (ch6_gates_vmodel.py); the second flag states that the
+                                                third addendum to Part 0 is on OSF
 
 Gates 7a and 8 compare every column of the results file and of the side log. Pass = no cell differs
 (a missing value equals a missing value). Columns named run, tag or scenario, if a file has them, hold
@@ -161,38 +165,57 @@ def gate9(out_dir):
     return 0
 
 
+FLAGS = {"2": ["--part0-deposited"], "4": ["--part0-deposited"], "1a": ["--part0-deposited", "--addendum2-deposited"],
+         "1c": ["--part0-deposited", "--addendum3-deposited"]}
+NEEDS = {"1a": ", and so must the second addendum to Part 0, which fixes how the gate is computed",
+         "1c": ", and so must the third addendum to Part 0, which fixes the model and how it is checked"}
+
+
+ERRATUM_1A = ("the regimes and the breakpoint check of gate 1a use 207, 220 and 240 V, the defaults in the engine's text. "
+              "The curve in force in every run is 220, 228, 240 and 250 V, set by vr_config_week.py. The computation is left "
+              "as the second addendum fixed it. See docs/REGISTRATION_PART0_ADDENDUM2_ERRATUM.md: the gate is read as failed "
+              "with the matrix as measured, and the regime gains are not relied on.")
+
+
 def main():
     args = sys.argv[1:]
-    if not args or args[0] not in ("1a", "2", "4", "7a", "8", "9") or \
-            args[1:] not in ([], ["--part0-deposited"], ["--part0-deposited", "--addendum2-deposited"]) or \
-            ("--addendum2-deposited" in args and args[0] != "1a"):
+    if not args or args[0] not in ("1a", "1c", "2", "4", "7a", "8", "9") or \
+            any(a not in ("--part0-deposited", "--addendum2-deposited", "--addendum3-deposited") for a in args[1:]) or \
+            (args[1:] and (args[0] not in FLAGS or args[1:] != FLAGS[args[0]][:len(args) - 1])):
         print(__doc__)
         return 2
     man = ch6_guard.verify()
     out_dir = os.path.join(run_ch6.INPUT_ROOT, "OpenDSS_CSV_Exports", "results")
-    if args[0] in ("1a", "2", "4"):
-        flags = ["--part0-deposited", "--addendum2-deposited"] if args[0] == "1a" else ["--part0-deposited"]
+    if args[0] in FLAGS:
+        flags = FLAGS[args[0]]
         if args[1:] != flags:
             print("gate %s: NOT SCORED. Its pass mark is in registration Part 0, which must be on OSF first%s.\n"
-                  "When it is, run:  python ch6_gates.py %s %s"
-                  % (args[0], ", and so must the second addendum to Part 0, which fixes how the gate is computed"
-                     if args[0] == "1a" else "", args[0], " ".join(flags)))
+                  "When it is, run:  python ch6_gates.py %s %s" % (args[0], NEEDS.get(args[0], ""), args[0], " ".join(flags)))
             return 2
         import ch6_gates_logs
         try:
             if args[0] == "2":
                 return ch6_gates_logs.gate2(out_dir, deposited=True)
             ch5_guard, _ = run_ch6.load_ch5()
+            ch5_man = ch5_guard.load_manifest()
+            engine = str(ch5_guard.input_path("g2b_engine.py", ch5_man))
             if args[0] == "1a":
-                code, detail = ch6_gates_logs.gate1a(
-                    out_dir, str(ch5_guard.input_path("g2b_engine.py", ch5_guard.load_manifest())), deposited=True,
-                    addendum2=True, version=(man or {}).get("version"))
-                if code != 2:
-                    if record(out_dir, "1a", detail["registered_verdict"], detail):
-                        print("gate 1a: recorded in %s" % ch6_state.GATE_RECORD)
-                return code
-            return ch6_gates_logs.gate4(out_dir, str(ch5_guard.input_path("g2b_engine.py", ch5_guard.load_manifest())),
-                                        deposited=True)
+                code, detail = ch6_gates_logs.gate1a(out_dir, engine, deposited=True, addendum2=True,
+                                                     version=(man or {}).get("version"))
+            elif args[0] == "1c":
+                import ch6_gates_vmodel
+                code, detail = ch6_gates_vmodel.gate1c(
+                    out_dir, engine, str(ch5_guard.input_path("vr_config_week.py", ch5_man)), deposited=True,
+                    addendum3=True, version=(man or {}).get("version"))
+            else:
+                return ch6_gates_logs.gate4(out_dir, engine, deposited=True)
+            if args[0] == "1a" and code != 2:
+                detail["erratum"] = ERRATUM_1A
+                print("\ngate 1a, note added on 24 November 2026: " + ERRATUM_1A)
+            if code != 2:
+                if record(out_dir, args[0], detail["registered_verdict"], detail):
+                    print("gate %s: recorded in %s" % (args[0], ch6_state.GATE_RECORD))
+            return code
         except ValueError as e:                      # a file that cannot be scored is not a failed gate
             print("gate %s: NOT SCORED, %s" % (args[0], e))
             return 2

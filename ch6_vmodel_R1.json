@@ -1,0 +1,66 @@
+{
+ "buses": [
+  "2",
+  "4",
+  "10",
+  "11",
+  "12",
+  "13",
+  "14",
+  "16",
+  "17"
+ ],
+ "curve_v": [
+  220.0,
+  228.0,
+  240.0,
+  250.0
+ ],
+ "fit": {
+  "config_sha256": "b5f385161f538daab8c10fd21863e1daaec1a4c07e4ce968df3b00ab7fd0cd5c",
+  "engine_sha256": "698c6d741e7841053724d708adde705246d0af5619d558c7dc6bcd161104fb8b",
+  "matrix": "K_probe_src7_pv1.json",
+  "matrix_sha256": "1f120eae3335a8b16787ddcdf3bb206d4d8db08050c74e2f32d23d56260b218b",
+  "minutes": 80640,
+  "reference": {
+   "name": "CH5R17P_C1_pv1_src7_w2",
+   "results_sha256": "88e8839a543d66bfee1d7352f4e665a4c0c3fca6f0cfc5b100ef8793344f6816"
+  },
+  "runs": [
+   {
+    "label": "C4_D_uv218",
+    "name": "CH5R17_C4_pv1_src7_w2_uv218",
+    "results_sha256": "8f57059f120657cdd14645b49270ddb5e4501e123362cd8ba8d39c7bb03d632b"
+   },
+   {
+    "label": "C4_D_uv220",
+    "name": "CH5R17_C4_pv1_src7_w2_uv220",
+    "results_sha256": "9b095ff7bcb435475cc47cfedff59712c0b59dad137e0b0e1e16b939c8c8195a"
+   },
+   {
+    "label": "C4_D_uv222",
+    "name": "CH5R17_C4_pv1_src7_w2",
+    "results_sha256": "a214c530490309239a381f18f473c11cefbcc78f6a51cad7f860f282bacca096"
+   },
+   {
+    "label": "C4_D_uv224",
+    "name": "CH5R17_C4_pv1_src7_w2_uv224",
+    "results_sha256": "86f20b5c8d40914c82302cebf128e9ba4293b838cd41e09e5e0b3cbbb051ce22"
+   }
+  ]
+ },
+ "model": "M1",
+ "oversize": 1.2,
+ "qmax_frac": 0.3,
+ "s_v_per_kvar": [
+  0.02944755284420707,
+  0.029635446261153296,
+  0.029740929461737488,
+  0.029546231128174606,
+  0.029541577167526086,
+  0.029652838672835066,
+  0.029536980744751223,
+  0.029863260841111433,
+  0.03510852994446881
+ ]
+}

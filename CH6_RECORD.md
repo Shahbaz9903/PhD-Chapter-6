@@ -278,6 +278,58 @@ volt-var); gate 1a uses it for one diagnostic if it passes the pairing checks.
   (not yet compared with C1), before the check is computed. Then gate 1b.
 - The deck (v5, slides 47 and 50) repeated the wrong curve; corrected in v6.
 
+## 3j. Drop B1, second step: voltage model M1 and gate 1c (build CH6-R1.B1.dev2, 24 November 2026)
+- Author's instruction of 24 Nov 00:52, "Go ahead", in reply to the proposal of a third addendum.
+- Model M1 (ch6_vmodel.py): predicted voltage = reference voltage + K times the lever departures + s[bus] times
+  the change in total inverter reactive power, where the reactive power is the inverters' own at the
+  predicted voltage (curve in force, headroom from the engine's rule), solved per minute by bisection.
+  Coefficients frozen in ch6_vmodel_R1.json. Check: gate 1c (ch6_gates_vmodel.py) on the four C4R runs of D.
+  Text: docs/REGISTRATION_PART0_ADDENDUM3.md, to be deposited before the gate is scored.
+- E-1 corrected for all new code: the curve is read from vr_config_week.py (apply()), never from the
+  engine's defaults, and the reading is checked against the run itself (C-47).
+- Readings made in building it:
+  - C-40. Gate 1a's computation is left as the second addendum fixed it, so that the recorded result can be
+    reproduced. From this build on, scoring it prints a note on the erratum and stores the note in the record.
+  - C-41. The reactive term is one coefficient per bus on the total inverter reactive power. Three other
+    forms were tried on the fitting set and not adopted (a ratio per bus on the matrix's battery columns; one
+    ratio; a coefficient per bus and inverter bus). None was better with the scored run left out, and the
+    last gave coefficients without physical order. All four are named in the addendum.
+  - C-42. The reference reactive power is the model's own value at the reference run's voltages and powers,
+    not the logged total, so that a run with the reference's levers is predicted as the reference exactly
+    and the planner can form the same quantity from a forecast. The logged total serves as a guard only.
+  - C-43. PV headroom per bus: the results file has PV output per bus, so the systems of a bus are taken at
+    one common share of their ratings. Against the logged total the model's reactive power is within
+    0.14 kvar in the median and 2.6 kvar at the 95th percentile in the five fitting runs.
+  - C-44. s is fitted through the origin on all minutes of the four C4 runs pooled; K is used as measured.
+  - C-45. Gate 1c uses the marks of Part 0 for gate 1a (0.5 V, 1.5 V) on all minutes and on active minutes,
+    per run; a bus with fewer than 100 active minutes misses. PASS needs all four runs.
+  - C-46. Consequences fixed before scoring: the planner uses M1 after a PASS and after a FAIL (the matrix
+    alone is known to be worse); after a FAIL the gate stays failed, M1 is not refitted on the C4R runs, and
+    no claim is made that a plan keeps the voltage limit by its model.
+  - C-47. Guard: the gate is not scored unless the model's reactive power reproduces the logged total of
+    the C1 run and of each C4 run within 1 kvar (median) and 6 kvar (95th percentile). A wrong curve, rating
+    or headroom share fails it by a wide margin (the engine's default curve gives a median error above
+    100 kvar on C1).
+- F-8 (fitting set, not a test). M1 against the matrix alone, active minutes, worst bus, median and 95th
+  percentile: 218 V 0.123, 0.826 V against 0.980, 2.827 V; 220 V 0.052, 0.497 against 0.768, 4.664; 222 V
+  0.065, 0.577 against 1.470, 5.374; 224 V 0.082, 0.417 against 2.555, 7.062. With the scored run left out
+  of the fit the figures change by at most 0.04 V. s fitted on single runs: 0.027 to 0.030 V per kvar
+  (bus 17: 0.034 to 0.035).
+- F-9 (fitting set). Where the C1 voltage of a bus is at or below 220 V, M1 predicts lower than observed:
+  mean -0.5 to -0.7 V, 95th percentile of the absolute error 1.0 to 1.2 V. The cause is not established.
+  A sensitivity that rises as the voltage falls would give this sign; so would a matrix measured at a
+  lighter load than these minutes. The model was not changed. For an action that raises the voltage the
+  error is on the cautious side; for one that lowers it (charging in such a minute) it is not.
+- Checked before the build: the five fitting files in the cloud workspace are the files on the PC (SHA-256
+  equal to those in the gate 1a record of 24 Nov); the four C4R runs have the same uncontrolled EV demand,
+  responsive load and PV as the C1 run; no C4R voltage or reactive power was read.
+- Note for Part 1b (not a decision). In the regulating range the closed-loop effect of active power is the
+  matrix's effect divided by 1 + s H / (8 V), with H the total headroom. In the C1 run the median of
+  s H / (8 V) at bus 17 is 1.85 (5th to 95th percentile 1.54 to 2.26), so the divisor is about 2.9, which is
+  the 0.35 to 0.43 seen in gate 1a. At or below 220 V the inverters are at full injection and the matrix
+  acts in full. A battery's headroom falls as its power rises (at rated power it keeps 55 % of its headroom
+  at rest), so discharging to raise the voltage gives up reactive support.
+
 ## 4. Open design points
 - D-1. Tier B counts EV, load and PV energy lost but not storage losses. With a full battery under PV
   overvoltage the optimum cycles the battery to turn curtailed PV into losses (test T7: 71.3 kWh against
@@ -320,7 +372,8 @@ volt-var); gate 1a uses it for one diagnostic if it passes the pairing checks.
 | KPI cross-check | Done 15 Nov (section 3a) |
 | K in volts per kW with each lever's results column | Built in B1.dev1 (ch6_kmap.py) |
 | Gate 1a | Built in B1.dev1; scored on the PC after the second addendum to Part 0 is on OSF |
-| Gate 1b, forecasts, tightening calibration | After gate 1a, whose result fixes the planner's voltage reference |
+| Voltage model M1, gate 1c | Built in B1.dev2; scored on the PC after the third addendum to Part 0 is on OSF |
+| Gate 1b, forecasts, tightening calibration | After gate 1c; its method text states how the error of M1 enters the back-offs |
 | Interface layer (corridor, power tracking, schedule with floors), C5-NV, gates 5, 6, 7b, 10 | After gate 1 |
 | Registration Part 1b | Before any run with a planner and before any sealed run is opened |
 | Final run names | Done in dev3 (C-19) |

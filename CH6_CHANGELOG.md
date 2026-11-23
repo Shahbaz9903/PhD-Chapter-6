@@ -116,3 +116,21 @@ Nothing is edited in place after a tag.
 - Tests: 148 checks for the log gates (53 before), the others unchanged. Independent review: CH6_RECORD.md, section 6.
 - Phase 1 code is unchanged: run_ch6.py, ch6_campaign.py, ch6_runs.py, ch6_state.py, ch6_select.py, ch6_c4r.py,
   ch6_kpi.py, ch6_rules.py and the folder ch5_R18 are byte for byte those of CH6-R1.A1.
+
+## CH6-R1.B1.dev2 (24 Nov 2026): voltage model M1 and gate 1c
+- ch6_vmodel.py (new): voltage model M1, the measured matrix plus the reactive response of Layer 1 solved to
+  its fixed point. The volt-var curve is read from vr_config_week.py (the curve in force), the inverter
+  ratings and the headroom rule from the engine's text. Nothing imports or runs the simulator.
+- ch6_vmodel_R1.json (new): the nine reactive coefficients, fitted on the C1 run and the four C4 runs of D,
+  with the hashes of what they were fitted on. tools/freeze_vmodel.py writes it.
+- ch6_gates_vmodel.py (new): the fit, and gate 1c, the check of M1 on the four C4R runs of D against the
+  marks of Part 0. ch6_gates.py: `1c --part0-deposited --addendum3-deposited`.
+- docs/REGISTRATION_PART0_ADDENDUM3.md (new): to be deposited before gate 1c is scored.
+  docs/REGISTRATION_PART0_ADDENDUM2_ERRATUM.md: to be placed beside the second addendum.
+- Gate 1a: its computation is unchanged. Scoring it now prints a note on the erratum (the regimes rest on
+  the engine's default curve) and stores the note in the record.
+- CH6_RECORD.md: sections 3i (gates 9 and 1a scored, E-1, F-7) and 3j (M1, gate 1c, F-8, F-9).
+- Tests: test_ch6_vmodel.py (new) with a synthetic plant written from the simulator's rules; the other test
+  files are unchanged. Independent review: CH6_RECORD.md, section 6.
+- Phase 1 code is unchanged: run_ch6.py, ch6_campaign.py, ch6_runs.py, ch6_state.py, ch6_select.py, ch6_c4r.py,
+  ch6_kpi.py, ch6_rules.py and the folder ch5_R18 are byte for byte those of CH6-R1.A1.
