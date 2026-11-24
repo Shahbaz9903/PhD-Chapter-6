@@ -391,6 +391,8 @@ volt-var); gate 1a uses it for one diagnostic if it passes the pairing checks.
   evidence to influence their analysis decisions". That holds for the sealed runs and later stages; it does
   not describe the four gates above. A clarifying statement is to be added to the registration (see the
   author's guidance of 24 Nov).
+- 25 Nov 04:06: the author reports the registration APPROVED, at https://osf.io/ej7b5 (not checked by the builder: the page
+  needs a browser). Whether the foreknowledge clarification was added as an update: not yet reported.
 - How the chapter refers to it: the plans for gates 2, 4, 7a, 8, 9, 1a and 1c were written and
   version-controlled before scoring and placed on OSF on 24 November 2026; every later plan (Part 1b, Part 2,
   Part 3) is placed on OSF before the step it governs.
