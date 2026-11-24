@@ -28,6 +28,14 @@ Tiers, minimised in this order, each capped at its optimum plus a tolerance befo
     B   kWh of EV curtailed + load shed + PV curtailed
     C   energy cost + omega * reserve shortfall + rho * power changes
 
+Reactive response of Layer 1 (optional, static key "reactive"; form L2 of ch6_vrows.py). With it, every voltage
+row is written for the voltage A + s q of model M1 (A = V0 + levers - s Q0) with one variable q per step and
+side: the lower rows with q_lo certified by  z_u <= 1,  (V2-V1) z_u + A_bu + s_bu q_lo <= V2,
+sum_u Hz_u z_u - sum_j kappa_j (pd+pc)_j >= q_lo;  the upper rows with q_hi certified by
+(V2-V1) u_u + A_bu + s_bu q_hi >= V2,  (V4-V3) u_u + A_bu + s_bu q_hi >= V3 (form "abs" steps only),
+u_u = u+_u - u-_u,  u-_u <= 1 (form "abs") or 0 (form "dead"),  sum_u (Hz_u u+_u - Hmin_u u-_u) <= q_hi.
+A plan that meets these rows keeps M1's voltage within them (ch6_vrows.py states why).
+
 Battery exclusivity binaries are left out. Every solution is checked; if a battery charges and
 discharges in the same step, the cascade is solved again with the binaries (use_binaries).
 Solver: HiGHS through scipy.optimize.milp (scipy >= 1.9; the campaign PC has scipy 1.18.1).
@@ -46,6 +54,8 @@ ZERO_TIER = 1e-9                                               # a tier optimum 
 E_TOL_FRAC = 0.01                                              # measured energy may lie this share of the upper energy limit outside the limits
 SIMULT_KW = 1e-4                                               # charge and discharge both above this = simultaneous
 INF = np.inf
+THROUGHPUT_EPS = 1e-6                                          # per kWh charged or discharged, in tier C only
+RX_V_MIN, RX_V_MAX = 150.0, 300.0                              # range of bus voltage over which the reactive rows' bounds hold
 
 
 def horizon(n15=96, n_tail=12, tail_h=2.0):
@@ -97,6 +107,28 @@ class Planner:
         self.Q = len(self.pv_buses)
         self.voltage_rows = bool(s.get("voltage_rows", True))
         self.envelope = bool(s.get("envelope", False))
+        self.simultaneous = str(s.get("simultaneous", "binaries"))
+        if self.simultaneous not in ("binaries", "allow"):
+            raise ValueError("simultaneous must be 'binaries' (re-solve with exclusivity binaries) or 'allow'")
+        self.rx = None
+        if s.get("reactive") is not None:
+            r = s["reactive"]
+            rx = {"s": np.asarray(r["s"], float).reshape(B), "unit_bus": np.asarray(r["unit_bus"], int),
+                  "bat_unit": np.asarray(r["bat_unit"], int).reshape(J), "curve": tuple(float(x) for x in r["curve"]),
+                  "Hz": np.asarray(r["Hz"], float), "Hmin": np.asarray(r["Hmin"], float),
+                  "kappa": np.asarray(r["kappa"], float).reshape(J)}
+            U = len(rx["unit_bus"])
+            v1, v2, v3, v4 = rx["curve"]
+            if not (0 < v1 < v2 < v3 < v4) or (rx["s"] < 0).any() or not np.isfinite(rx["s"]).all():
+                raise ValueError("reactive: the curve must rise and every s must be non-negative")
+            if rx["Hz"].shape != (U,) or rx["Hmin"].shape != (U,) or (rx["Hmin"] < 0).any() or (rx["Hz"] < rx["Hmin"]).any():
+                raise ValueError("reactive: Hz and Hmin need one entry per unit, with 0 <= Hmin <= Hz")
+            if (rx["unit_bus"] < 0).any() or (rx["unit_bus"] >= B).any() or len(set(rx["bat_unit"])) != J \
+                    or (rx["bat_unit"] < 0).any() or (rx["bat_unit"] >= U).any() or (rx["kappa"] < 0).any():
+                raise ValueError("reactive: unit buses, the battery-to-unit map or kappa are not valid")
+            rx["U"] = U
+            rx["pv_units"] = np.array([u for u in range(U) if u not in set(rx["bat_unit"].tolist())], int)
+            self.rx = rx
         if not (len(self.pmax) == len(self.emin) == len(self.emax) == J):
             raise ValueError("pmax, emin, emax must have one entry per battery column of Kb")
         if (self.dt <= 0).any() or (self.pmax < 0).any() or (self.emax < self.emin).any():
@@ -118,6 +150,11 @@ class Planner:
             ix.add(name, *shape)
         if binaries:
             ix.add("z", J, K)
+        rx = self.rx if self.voltage_rows else None
+        if rx is not None:
+            U = rx["U"]
+            for name, shape in (("qlo", (K,)), ("zr", (U, K)), ("qhi", (K,)), ("up", (U, K)), ("um", (U, K))):
+                ix.add(name, *shape)
         n = ix.n
         rows, cols, vals, nrow = [], [], [], [0]
         groups = {}
@@ -150,13 +187,47 @@ class Planner:
             if P:
                 put(rr[:, None, :], ix("cpv")[None, :, :], -self.Kpv[buses][:, :, None])
 
+        dyn_pos = {}
         if self.voltage_rows:
             allb = np.arange(B)
             rr = block("VLO", B * K).reshape(B, K); vlin(rr, allb); put(rr, ix("hlo"), 1.0)
+            if rx is not None:
+                put(rr, ix("qlo")[None, :], rx["s"][:, None])
             rr = block("VHI", B * K).reshape(B, K); vlin(rr, allb); put(rr, ix("hhi"), -1.0)
+            if rx is not None:
+                put(rr, ix("qhi")[None, :], rx["s"][:, None])
             rr = block("VT", B * K).reshape(B, K); vlin(rr, allb); put(rr, ix("sT"), 1.0)
+            if rx is not None:
+                put(rr, ix("qlo")[None, :], rx["s"][:, None])
             if Q:
                 rr = block("VP", Q * K).reshape(Q, K); vlin(rr, self.pv_buses); put(rr, ix("sP"), -1.0)
+                if rx is not None:
+                    put(rr, ix("qhi")[None, :], rx["s"][self.pv_buses][:, None])
+            if rx is not None:
+                v1, v2, v3, v4 = rx["curve"]
+                ub_ = rx["unit_bus"]
+                sb = rx["s"][ub_]
+                # lower side: (V2-V1) z + A_bu + s_bu qlo <= V2
+                rr = block("RZ", U * K).reshape(U, K); vlin(rr, ub_)
+                put(rr, ix("zr"), v2 - v1); put(rr, ix("qlo")[None, :], sb[:, None])
+                rs_ = block("RQLO", K)
+                put(rs_, ix("qlo"), -1.0)
+                jb = rx["bat_unit"]
+                put(rs_[None, :], ix("zr")[jb], rx["Hz"][jb][:, None])
+                put(rs_[None, :], pd, -rx["kappa"][:, None]); put(rs_[None, :], pc, -rx["kappa"][:, None])
+                # upper side: (V2-V1) u + A + s qhi >= V2 ; (V4-V3) u + A + s qhi >= V3
+                for name, slope in (("RUE", v2 - v1), ("RUX", v4 - v3)):
+                    rr = block(name, U * K).reshape(U, K); vlin(rr, ub_)
+                    put(rr, ix("up"), slope); put(rr, ix("um"), -slope); put(rr, ix("qhi")[None, :], sb[:, None])
+                rh_ = block("RQHI", K)
+                put(rh_, ix("qhi"), -1.0)
+                put(rh_[None, :], ix("up")[jb], rx["Hz"][jb][:, None])
+                put(rh_[None, :], ix("um")[jb], -rx["Hmin"][jb][:, None])
+                pvu = rx["pv_units"]
+                if len(pvu):                    # PV headroom changes per solve: placeholders, set in solve()
+                    dyn_pos["zr_pv"] = (np.repeat(rs_[None, :], len(pvu), 0), ix("zr")[pvu])
+                    dyn_pos["up_pv"] = (np.repeat(rh_[None, :], len(pvu), 0), ix("up")[pvu])
+                    dyn_pos["um_pv"] = (np.repeat(rh_[None, :], len(pvu), 0), ix("um")[pvu])
         # feeder head
         hd = block("HEAD", K)
         put(hd, ix("imp"), 1.0); put(hd, ix("exp"), -1.0)
@@ -200,7 +271,7 @@ class Planner:
             nz = np.nonzero(T[i])[0]
             put(cap[i], nz, T[i, nz])
         A = sp.csr_matrix((np.concatenate(vals), (np.concatenate(rows), np.concatenate(cols))), shape=(nrow[0], n))
-        return {"ix": ix, "n": n, "A": A, "groups": groups, "T": T, "m": nrow[0]}
+        return {"ix": ix, "n": n, "A": A, "groups": groups, "T": T, "m": nrow[0], "dyn_pos": dyn_pos}
 
     def _model(self, binaries):
         if binaries not in self._models:
@@ -246,6 +317,31 @@ class Planner:
             lo[rows("VT")] = (V_LO + d["m"] - c_lo).ravel()
             if Q:
                 hi[rows("VP")] = (V_PV - c_hi[self.pv_buses]).ravel()
+        A_now = M["A"]
+        if self.voltage_rows and self.rx is not None:
+            rx = self.rx
+            v1, v2, v3, v4 = rx["curve"]
+            sv = rx["s"]
+            sQlo, sQhi = sv[:, None] * d["Q0"][None, :], sv[:, None] * d["Q0_hi"][None, :]
+            # the voltage rows hold the lever part plus s q; their constant part is A's: c - s Q0
+            lo[rows("VLO")] = (V_LO + d["beta_lo"] - (c_lo - sQlo)).ravel()
+            hi[rows("VHI")] = (V_HI - d["beta_hi"] - (c_hi - sQhi)).ravel()
+            lo[rows("VT")] = (V_LO + d["m"] - (c_lo - sQlo)).ravel()
+            if Q:
+                hi[rows("VP")] = (V_PV - (c_hi - sQhi)[self.pv_buses]).ravel()
+            ub_ = rx["unit_bus"]
+            hi[rows("RZ")] = (v2 - (c_lo - sQlo)[ub_]).ravel()
+            lo[rows("RQLO")] = 0.0
+            lo[rows("RUE")] = (v2 - (c_hi - sQhi)[ub_]).ravel()
+            fa = np.broadcast_to(d["form_abs"][None, :], (rx["U"], K))
+            lo[rows("RUX")] = np.where(fa, (v3 - (c_hi - sQhi)[ub_]), -INF).ravel()
+            hi[rows("RQHI")] = 0.0
+            if M["dyn_pos"]:
+                A_now = M["A"].tolil()
+                for key, src in (("zr_pv", d["H_pv"]), ("up_pv", d["H_pv"]), ("um_pv", -d["H_pv"])):
+                    rr_, cc_ = M["dyn_pos"][key]
+                    A_now[rr_.ravel(), cc_.ravel()] = src.ravel()
+                A_now = A_now.tocsr()
         lo[rows("HEAD")] = hi[rows("HEAD")] = d["pnet"] + d["p_tou"].sum(axis=0)
         if self.envelope:
             hi[rows("ENVI")] = d["imp_env"]; hi[rows("ENVE")] = d["exp_env"]
@@ -271,6 +367,23 @@ class Planner:
                 ub[ix(nm)] = 0.0
         if not self.envelope:
             ub[ix("gi")] = ub[ix("ge")] = 0.0
+        if self.voltage_rows and self.rx is not None:
+            # finite bounds, valid for every bus voltage between RX_V_MIN and RX_V_MAX (free variables slow the MIP)
+            rx = self.rx
+            v1, v2, v3, v4 = rx["curve"]
+            zmin = (v2 - RX_V_MAX) / (v2 - v1)
+            umax = (v2 - RX_V_MIN) / (v2 - v1)
+            Hall = np.zeros((rx["U"], K))
+            Hall[rx["bat_unit"]] = rx["Hz"][rx["bat_unit"]][:, None]
+            Hall[rx["pv_units"]] = d["H_pv"]
+            hsum = Hall.sum(axis=0)
+            lb[ix("zr")] = zmin; ub[ix("zr")] = 1.0
+            lb[ix("qlo")] = zmin * hsum - (rx["kappa"] * self.pmax).sum() * 2.0
+            ub[ix("qlo")] = hsum
+            ub[ix("up")] = umax
+            ub[ix("um")] = np.where(d["form_abs"][None, :], 1.0, 0.0)
+            lb[ix("qhi")] = -hsum
+            ub[ix("qhi")] = umax * hsum
         integrality = np.zeros(n)
         if use_binaries:
             ub[ix("z")] = 1.0; integrality[ix("z")] = 1
@@ -280,6 +393,11 @@ class Planner:
         T[4, ix("exp")] = -self.dt * d["price_exp"]
         T[4, ix("sig")] = d["omega"]
         T[4, ix("w")] = d["rho"]
+        # a throughput term too small to change any tier: it removes charging and discharging in the same step
+        # where nothing requires it (a degenerate optimum), so the re-solve with binaries is kept for real need
+        T_report = T.copy()                                            # tiers as defined, without the term below
+        T[4, ix("pd")] += THROUGHPUT_EPS * self.dt[None, :]
+        T[4, ix("pc")] += THROUGHPUT_EPS * self.dt[None, :]
         cap_rows = np.arange(g["CAP"][0], g["CAP"][0] + len(TIERS))
         stages, x = [], None
 
@@ -291,7 +409,7 @@ class Planner:
                 stages.append({"tier": tier, "status": 1, "ok": False, "value": None, "seconds": 0.0,
                                "binaries": bool(use_binaries)})
                 return None
-            res = milp(T[i], constraints=LinearConstraint(M["A"], lo, hi), bounds=Bounds(lb, ub_now),
+            res = milp(T[i], constraints=LinearConstraint(A_now, lo, hi), bounds=Bounds(lb, ub_now),
                        integrality=integrality, options={"time_limit": float(left), "presolve": True,
                                                          "mip_rel_gap": 0.0})
             st = {"tier": tier, "status": int(res.status), "ok": bool(res.success and res.x is not None),
@@ -334,7 +452,7 @@ class Planner:
         x = np.where(np.abs(x) < 1e-9, 0.0, x)
         pcv, pdv = x[ix("pc")], x[ix("pd")]
         simult = np.argwhere(np.minimum(pcv, pdv) > SIMULT_KW)
-        if len(simult) and not use_binaries:
+        if len(simult) and not use_binaries and self.simultaneous == "binaries":
             again = self.solve(dyn, use_binaries=True, time_budget=time_budget, _deadline=deadline)
             again["stages"] = stages + again["stages"]
             again["simultaneous_steps_relaxed"] = int(len(simult))
@@ -351,7 +469,9 @@ class Planner:
             "V": d["V0"] + lever if self.voltage_rows else None,
             "V_hi": d["V0_hi"] + lever if self.voltage_rows else None, "imp": x[ix("imp")], "exp": x[ix("exp")],
             "sT": x[ix("sT")], "sP": x[ix("sP")], "sig": x[ix("sig")],
-            "tiers": {t: float(T[i] @ x) for i, t in enumerate(TIERS)},
+            "q_lo": x[ix("qlo")] if (self.voltage_rows and self.rx is not None) else None,
+            "q_hi": x[ix("qhi")] if (self.voltage_rows and self.rx is not None) else None,
+            "tiers": {t: float(T_report[i] @ x) for i, t in enumerate(TIERS)},
             "simultaneous_steps": int(len(simult)), "seconds": time.perf_counter() - t_start,
         })
         return out
@@ -385,6 +505,11 @@ class Planner:
                 raise ValueError("V0_hi must not be below V0")
             if (d["beta_lo"] > d["m"] + 1e-9).any():
                 raise ValueError("beta_lo must not exceed m (the hard row would bind before the target row)")
+            if self.rx is not None:
+                arr("Q0", (K,)); arr("Q0_hi", (K,), dyn.get("Q0"))
+                arr("H_pv", (len(self.rx["pv_units"]), K), 0.0, nonneg=True)
+                fa = np.broadcast_to(np.asarray(dyn.get("form_abs", False), bool), (K,)).copy()
+                d["form_abs"] = fa
         else:
             d["V0"] = d["V0_hi"] = np.zeros((B, K)); d["m"] = 0.0
         if self.envelope:

@@ -461,6 +461,30 @@ volt-var); gate 1a uses it for one diagnostic if it passes the pairing checks.
   calibrates a second time and the planner uses the larger back-off. Any change of forecaster in Part 1b is
   labelled as made after this result, and the verdict is not revisited.
 
+## 3o. Part 1b, item 1: the planner's voltage rows with the reactive response (25 Nov 2026, not yet in a build)
+- Decision of the author, 25 Nov 04:49 ("Go ahead", to the recommendation): the registered forecaster of the
+  fourth addendum is kept for the main comparison; no change of forecaster after gate 1b.
+- ch6_vrows.py: L1, the tangent of M1 about the no-action point (exact inside one segment of the curve), and
+  L2, rows that bound M1 from the safe side with one variable q per step and side:
+  lower rows from f >= min(1, e) and the headroom chord; upper rows from f <= max(e, 0) (form "dead", steps with
+  every no-action bus voltage below 240 V) or f <= max(e, x, -1) (form "abs"). Each form is valid everywhere;
+  the choice per step only sets how tight the rows are.
+- Development check on the eight runs of D (all seen; exploratory): L1 against M1 on active minutes p95 0.5 to
+  1.0 V overall, but where the C1 voltage is at or below 222 V it over-predicts by up to 5.8 V (95th
+  percentile), because M1 is concave there (a tangent over-states a rise that crosses 220 V). Not adopted.
+  L2: the lower bound never exceeds M1 (largest +0.000 V), median 0.09 to 0.26 V below it; against the plant
+  its 95th percentile over-prediction is 0.02 to 0.20 V on active minutes, 0.24 V at most where C1 is at or
+  below 222 V. The upper bound (forms by regime) is never below M1, median 0.00 to 0.37 V above.
+- ch6_planner.py: static key "reactive" adds the L2 rows (variables q_lo, z, q_hi, u+, u- per step; PV headroom
+  set per solve); without it the planner is unchanged (346 checks). Plans of three synthetic cases keep M1's
+  voltage at or above 216 + beta, where the matrix-only plan leaves M1 below the target row (test_ch6_vrows.py,
+  32 checks). Tier C gets a throughput term of 1e-6 per kWh (removes degenerate simultaneous charging);
+  tiers are reported without it.
+- D-8 (open, for gate 6). Where a plan needs charging and discharging in one step (energy dumping), the
+  re-solve with exclusivity binaries is slow: 8.3 s for a 12-step case without the reactive rows, over 170 s
+  with them. A static option "simultaneous": "allow" keeps the LP plan and counts such steps. Which option the
+  campaign uses, and the time limit, are to be fixed with gate 6 on logged states of 108 steps.
+
 ## 4. Open design points
 - D-1. Tier B counts EV, load and PV energy lost but not storage losses. With a full battery under PV
   overvoltage the optimum cycles the battery to turn curtailed PV into losses (test T7: 71.3 kWh against
