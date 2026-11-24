@@ -370,8 +370,32 @@ volt-var); gate 1a uses it for one diagnostic if it passes the pairing checks.
 - Reading under the third addendum: the planner's network rows use M1. Statements about the network rows
   say that the model was revised after gate 1a and checked on four runs of one fortnight that share one
   reference run. No claim that a plan keeps a voltage limit rests on the model alone.
-- Open: the OSF times of the erratum and of the third addendum, which must precede 12:16:04 on 24 Nov; the
-  author's flag states the addendum was on OSF.
+- OSF: the third addendum was not on OSF when the gate was scored (see 3l).
+
+## 3l. The registration on OSF (24 November 2026, 19:43 Sydney time)
+- Correction of fact. No document had been on OSF before 24 November 2026, 19:43. On 24 Nov 19:27 the author
+  asked what OSF is and how to use it. The flags --part0-deposited, --addendum2-deposited and
+  --addendum3-deposited were therefore given without a deposit. The fault was the builder's: the guides asked
+  for deposits and did not explain them or check that they had been made.
+- OSF ended the creation of new projects on 16 November 2026; registrations continue. The author made an
+  Open-Ended Registration in OSF Registries, "PhD Chapter 6: Grid-To-Building Planner, Plan Documents",
+  created and registered 24 Nov 2026 19:43 (status at 19:44: pending approval). Files: CH6_registration_documents.zip
+  (SHA-256 52258e22685a10f4abebc2fa950be26406a265c9706417b8492d997af71eeb23; the six documents of docs/ and
+  SHA256SUMS.txt) and SHA256SUMS.txt. Description names build CH6-R1.B1.dev2 and its manifest SHA-256.
+- What was scored or run before 19:43 on 24 Nov: gates 2 and 4 (15 Nov 12:15), the 69 runs of phase 1
+  (15 to 23 Nov), gates 7a and 8 (16 Nov 01:56), gate 9 (24 Nov 00:22), gate 1a (24 Nov 00:32 and 00:33),
+  gate 1c (24 Nov 12:16). Each plan was written before the check it governs and is held in the release's
+  git history with file hashes; none was publicly time-stamped before the check. The sealed runs remain
+  unopened (status and twin check only), so the seal is unaffected.
+- The registration's foreknowledge field states that the author has "not sufficiently observed relevant
+  evidence to influence their analysis decisions". That holds for the sealed runs and later stages; it does
+  not describe the four gates above. A clarifying statement is to be added to the registration (see the
+  author's guidance of 24 Nov).
+- How the chapter refers to it: the plans for gates 2, 4, 7a, 8, 9, 1a and 1c were written and
+  version-controlled before scoring and placed on OSF on 24 November 2026; every later plan (Part 1b, Part 2,
+  Part 3) is placed on OSF before the step it governs.
+- From now on: no command with a "deposited" flag is given until the author has sent the time of the
+  registration it refers to.
 
 ## 4. Open design points
 - D-1. Tier B counts EV, load and PV energy lost but not storage losses. With a full battery under PV
