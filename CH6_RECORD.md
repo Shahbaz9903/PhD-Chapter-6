@@ -351,6 +351,28 @@ volt-var); gate 1a uses it for one diagnostic if it passes the pairing checks.
   acts in full. A battery's headroom falls as its power rises (at rated power it keeps 55 % of its headroom
   at rest), so discharging to raise the voltage gives up reactive support.
 
+## 3k. Gate 1c scored (24 November 2026, 12:16:04, build CH6-R1.B1.dev2, on the PC)
+- Registered verdict: PASS, the marks of Part 0 met in all four C4R runs of D, on all minutes and on active
+  minutes, at every bus. Recorded in CH6R1_gates.json with the addendum's SHA-256 f4eb368a..., the model file
+  1370bebb..., and the four pinned results files (hashes equal to those in ch6_vmodel_R1.json).
+- Worst bus, active minutes, median and 95th percentile: 218 V 0.040, 0.554 V; 220 V 0.043, 0.528 V;
+  222 V 0.070, 0.596 V; 224 V 0.083, 0.610 V. All minutes: 95th percentile 0.38 to 0.60 V.
+- Beside the marks (worst bus, active minutes, 95th percentile): matrix alone 5.18 to 7.73 V; no model 3.55
+  to 5.51 V; matrix with s times the logged change in reactive power 1.20 to 1.38 V (meets the marks in all
+  four). The matrix alone was not better than M1 in any run.
+- F-9 confirmed on the check runs: where the C1 voltage of a bus is at or below 220 V (1,647 to 1,770
+  bus-minutes per run), mean error -0.60 to -0.71 V, median 0.66 to 0.74 V, 95th percentile 1.16 to 1.23 V.
+- Error by size of the matrix change, 9 V or more: 95th percentile 1.13 to 1.33 V (3,389 to 14,232
+  bus-minutes); 0.25 to 3 V: 0.07 to 0.19 V.
+- Predicted against logged total inverter reactive power: median 0.8 to 2.6 kvar, 95th percentile 17.7 to
+  25.0 kvar. Inverter rule at each run's own voltages: median 0.12 to 0.13 kvar, 95th percentile 2.0 to 2.5
+  kvar (the curve in force holds in the C4R runs). No curtailment and no rail clamp in any run.
+- Reading under the third addendum: the planner's network rows use M1. Statements about the network rows
+  say that the model was revised after gate 1a and checked on four runs of one fortnight that share one
+  reference run. No claim that a plan keeps a voltage limit rests on the model alone.
+- Open: the OSF times of the erratum and of the third addendum, which must precede 12:16:04 on 24 Nov; the
+  author's flag states the addendum was on OSF.
+
 ## 4. Open design points
 - D-1. Tier B counts EV, load and PV energy lost but not storage losses. With a full battery under PV
   overvoltage the optimum cycles the battery to turn curtailed PV into losses (test T7: 71.3 kWh against
