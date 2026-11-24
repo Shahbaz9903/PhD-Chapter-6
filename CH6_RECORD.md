@@ -396,7 +396,7 @@ volt-var); gate 1a uses it for one diagnostic if it passes the pairing checks.
 - Fourth addendum: Open-Ended Registration https://osf.io/xu9yn, created and registered 25 Nov 2026 04:11 (Sydney),
   pending approval at 04:11; file REGISTRATION_PART0_ADDENDUM4.md; foreknowledge option: data observed, proposed
   analyses not performed. Title and summary repeat those of the first registration; the build and manifest SHA-256
-  are to be added as an update. Registered before gate 1b was computed.
+  are to be added as an update (the author has deferred OSF updates). Registered before gate 1b was computed.
 - How the chapter refers to it: the plans for gates 2, 4, 7a, 8, 9, 1a and 1c were written and
   version-controlled before scoring and placed on OSF on 24 November 2026; every later plan (Part 1b, Part 2,
   Part 3) is placed on OSF before the step it governs.
@@ -441,6 +441,26 @@ volt-var); gate 1a uses it for one diagnostic if it passes the pairing checks.
   32 mutations, 30 killed; two cannot change behaviour (the forecaster's history holds minute t, which nothing
   reads; a target check that the run-name check always reaches first). Tests: 118 checks in test_ch6_v0fc.py.
 
+## 3n. Gate 1b scored (25 November 2026, 04:16:06, build CH6-R1.B1.dev3, on the PC): FAIL
+- Registered before scoring: fourth addendum, osf.io/xu9yn, 25 Nov 04:11. Scored twice (04:16:06 and 04:24:03),
+  identical; the first is the verdict. Recorded with the addendum's SHA-256 86b527af..., model file 1370bebb...
+- Lower back-off at alpha = 0.05 (V; blocks 00-06, 06-12, 12-18, 18-24 h):
+  0 to 1 h 0.502, 3.507, 2.042, 2.395; 1 to 4 h 3.195, 4.567, 2.400, 2.429; 4 to 24 h 2.850, 3.959, 3.015,
+  3.183; 24 to 48 h 2.238, 3.461, 2.256, 1.286. Blocks meeting both marks: 1 of 4 (the 0 to 1 h mark is met only
+  from midnight to 06:00; the 4 to 24 h mark is met in all four blocks).
+- Upper at 0.05: up to 4.828 V. At 0.01 (pooled): lower 4.675, 6.087, 6.031, 5.073 V; upper 5.152, 6.222,
+  6.640, 4.236 V.
+- Beside: pure forecast error (C1) gives nearly the same lower table (0 to 1 h: 0.504, 3.668, 2.069, 2.825), and
+  so do the C1-history and 222 V variants; reconstruction minus C1: median 0.000, p95 0.120 V. The failure lies
+  in the forecast, not in M1. Without the anchor the 1 to 48 h back-offs are smaller (4 to 24 h: 0.711, 3.697,
+  2.110, 2.109) and the 0 to 1 h ones similar; this is a beside-the-gate result, seen after scoring.
+- |r_lo| by band, median and p95: 0.41, 3.42 V (0 to 1 h); 0.70, 4.52; 0.98, 4.61; 1.72, 7.19 (24 to 48 h, mean
+  +1.71 V because a 2-hour step carries its minimum).
+- Consequences fixed in Part 0 and the fourth addendum: the gate stays failed; the planner uses these back-offs
+  (with the caps of Part 0 Section 2); the mechanism arm beta = 0 runs in every evaluation fortnight; Part 1b
+  calibrates a second time and the planner uses the larger back-off. Any change of forecaster in Part 1b is
+  labelled as made after this result, and the verdict is not revisited.
+
 ## 4. Open design points
 - D-1. Tier B counts EV, load and PV energy lost but not storage losses. With a full battery under PV
   overvoltage the optimum cycles the battery to turn curtailed PV into losses (test T7: 71.3 kWh against
@@ -484,7 +504,7 @@ volt-var); gate 1a uses it for one diagnostic if it passes the pairing checks.
 | K in volts per kW with each lever's results column | Built in B1.dev1 (ch6_kmap.py) |
 | Gate 1a | Built in B1.dev1; scored on the PC after the second addendum to Part 0 is on OSF |
 | Voltage model M1, gate 1c | Built in B1.dev2; scored on the PC after the third addendum to Part 0 is on OSF |
-| Gate 1b, no-action voltage forecast, back-offs | Built in B1.dev3; scored on the PC after the fourth addendum is registered on OSF |
+| Gate 1b, no-action voltage forecast, back-offs | Scored 25 Nov: FAIL (0 to 1 h band); beta = 0 arm in every evaluation fortnight |
 | Interface layer (corridor, power tracking, schedule with floors), C5-NV, gates 5, 6, 7b, 10 | After gate 1 |
 | Registration Part 1b | Before any run with a planner and before any sealed run is opened |
 | Final run names | Done in dev3 (C-19) |
