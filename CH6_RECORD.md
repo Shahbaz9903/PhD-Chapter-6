@@ -393,6 +393,10 @@ volt-var); gate 1a uses it for one diagnostic if it passes the pairing checks.
   author's guidance of 24 Nov).
 - 25 Nov 04:06: the author reports the registration APPROVED, at https://osf.io/ej7b5 (not checked by the builder: the page
   needs a browser). Whether the foreknowledge clarification was added as an update: not yet reported.
+- Fourth addendum: Open-Ended Registration https://osf.io/xu9yn, created and registered 25 Nov 2026 04:11 (Sydney),
+  pending approval at 04:11; file REGISTRATION_PART0_ADDENDUM4.md; foreknowledge option: data observed, proposed
+  analyses not performed. Title and summary repeat those of the first registration; the build and manifest SHA-256
+  are to be added as an update. Registered before gate 1b was computed.
 - How the chapter refers to it: the plans for gates 2, 4, 7a, 8, 9, 1a and 1c were written and
   version-controlled before scoring and placed on OSF on 24 November 2026; every later plan (Part 1b, Part 2,
   Part 3) is placed on OSF before the step it governs.
