@@ -139,3 +139,13 @@ Nothing is edited in place after a tag.
   files are unchanged. Independent review: CH6_RECORD.md, section 6.
 - Phase 1 code is unchanged: run_ch6.py, ch6_campaign.py, ch6_runs.py, ch6_state.py, ch6_select.py, ch6_c4r.py,
   ch6_kpi.py, ch6_rules.py and the folder ch5_R18 are byte for byte those of CH6-R1.A1.
+
+## CH6-R1.B1.dev3 (25 Nov 2026): the no-action voltage forecast and gate 1b
+- ch6_v0fc.py (new): reconstruction of the no-action voltage (inverse of M1) and its forecast.
+- ch6_gates_1b.py (new): gate 1b; ch6_gates.py: `1b --part0-deposited --addendum4-deposited`; any exception in
+  gates 1b and 1c is recorded before it is raised.
+- docs/REGISTRATION_PART0_ADDENDUM4.md (new), to be registered on OSF before gate 1b is scored.
+- CH6_RECORD.md: sections 3k (gate 1c, PASS), 3l (the OSF registration, and the correction that nothing had
+  been deposited before 24 Nov 19:43), 3m (gate 1b).
+- Tests: test_ch6_v0fc.py (new). ch6_vmodel.py, ch6_gates_vmodel.py, ch6_tighten.py and all phase 1 code are
+  unchanged.

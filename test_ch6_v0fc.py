@@ -147,6 +147,8 @@ def test_forecaster():
     ok(np.allclose(f["minute"], prof[f["k"] - first][:, None]), "a profile that repeats by day type is forecast exactly")
     f = F.forecast(np.repeat(prof[:, None], 2, 1) + 1.5, first, 12 * 1440 + 30, last)
     ok(np.allclose(f["minute"], prof[f["k"] - first][:, None] + 1.5) and np.allclose(f["offset"], 0.0), "a constant shift, too")
+    ok(F.ref_minutes(np.array([15 * 1440 + 600]), 15 * 1440 + 300, 14 * 1440)[0] == 14 * 1440 + 600,
+       "a Monday target with only a Sunday in the history: the fallback takes the Sunday (weekday from weekend)")
     iss = F.issue_minutes(1440, 21600)
     ok(iss[0] == 2895 and iss[-1] == 21585 and (np.diff(iss) == 15).all() and (iss % 15 == 0).all(), "issue minutes")
     ok(raises(ValueError, F.steps_of, np.array([2880])) != "" and raises(ValueError, F.steps_of, np.array([-1])) != "",
@@ -186,6 +188,14 @@ def test_reconstruct():
         vn = v.copy()
         vn[3, 3] = np.nan
         ok(raises(ValueError, F.reconstruct, vn, pred, H, H0, units, s, TV.CURVE), "a missing voltage is refused")
+        a = F.reconstruct(v, pred, H, H0, units, s, TV.CURVE)
+        v2, p2, H2, H02 = v.copy(), pred.copy(), H.copy(), H0.copy()
+        v2[1500:] += 7.0
+        p2[1500:] -= 2.0
+        H2[1500:] *= 0.5
+        H02[1500:] *= 1.7
+        b = F.reconstruct(v2, p2, H2, H02, units, s, TV.CURVE)
+        ok(np.array_equal(a[:1500], b[:1500]), "the reconstruction of a minute uses that minute only (no leakage through it)")
     finally:
         shutil.rmtree(tmp)
 
@@ -210,10 +220,12 @@ def test_tables_and_verdict():
     ok(big["beta_lo"].max() > 30.0 and big["beta_hi"].max() > 30.0, "no cap: the gate sees the back-off as calibrated")
     t01 = G1B.tables(r_lo, r_hi, lead, tod, 0.01)
     ok(t01["pooled"].all() and (t01["beta_lo"] >= t["beta_lo"].min()).all(), "alpha = 0.01 is pooled over time of day")
-    good = np.array([[1.0, 2.0, 2.0, 9.0], [0, 0, 0, 0], [5.0, 4.0, 9.0, 1.0], [9, 9, 9, 9]])
-    ok(G1B.verdict(good) == (True, 3, 3), "pass: 3 of 4 blocks in each band, the marks included")
-    ok(G1B.verdict(np.array([[1.0, 2.01, 3.0, 1.0], [0] * 4, [1.0] * 4, [0] * 4])) == (False, 2, 4), "fail in the 0 to 1 h band")
-    ok(G1B.verdict(np.array([[0.0] * 4, [99.0] * 4, [5.0, 5.0, 5.01, 6.0], [99.0] * 4])) == (False, 4, 2),
+    good = np.array([[1.0, 2.0, 2.0, 9.0], [0, 0, 0, 0], [5.0, 4.0, 1.0, 1.0], [9, 9, 9, 9]])
+    ok(G1B.verdict(good) == (True, 3, 3, 4), "pass: 3 of 4 blocks meet both marks, the marks themselves included")
+    split = np.array([[9.0, 1.0, 1.0, 1.0], [0] * 4, [1.0, 1.0, 1.0, 9.0], [0] * 4])
+    ok(G1B.verdict(split) == (False, 2, 3, 3), "each band meets 3 of 4 blocks, but only 2 blocks meet both: FAIL")
+    ok(G1B.verdict(np.array([[1.0, 2.01, 3.0, 1.0], [0] * 4, [1.0] * 4, [0] * 4])) == (False, 2, 2, 4), "fail in the 0 to 1 h band")
+    ok(G1B.verdict(np.array([[0.0] * 4, [99.0] * 4, [5.0, 5.0, 5.01, 6.0], [99.0] * 4])) == (False, 2, 4, 2),
        "fail in the 4 to 24 h band; the 1 to 4 h and 24 to 48 h bands do not count")
 
 
@@ -241,8 +253,22 @@ def test_gate1b():
         b05 = np.array(det["alpha_0.05"]["beta_lo"])
         want = G1B.verdict(b05)
         ok(code == (0 if want[0] else 1) and det["registered_verdict"] == ("PASS" if want[0] else "FAIL")
-           and (det["blocks_0_1h"], det["blocks_4_24h"]) == want[1:], "verdict from the table")
+           and (det["blocks_0_1h"], det["blocks_4_24h"]) == want[2:], "verdict from the table")
         ok(("gate 1b: PASS" in text) == want[0] and "lower back-off, alpha = 0.05 (the gate)" in text, "printed")
+        ok(det["blocks_both"] == want[1] and all(det[k] is not None for k in ("beside_c1_history_0.05", "beside_c4_222v_0.05",
+                                                                            "beside_no_anchor_0.05", "beside_pure_forecast_0.05")),
+           "the tables beside the gate are recorded")
+        ok("history taken from the C1 run" in text and "the C4 run at 222 V" in text, "and printed")
+        ok(all(all(r) for r in det["alpha_0.01"]["pooled_lo"]) and not all(all(r) for r in det["alpha_0.05"]["pooled_lo"]),
+           "alpha = 0.01 is pooled over time of day, alpha = 0.05 is not")
+        ok(raises(PermissionError, G1B.gate1b, res, eng, cfg, deposited=True, addendum4="yes", model_path=mp), "the flag must be True")
+        saved_rec = F.reconstruct
+        try:
+            F.reconstruct = lambda *a, **k: saved_rec(*a, **k) + 1e-3
+            ok("does not invert model M1" in raises(ValueError, G1B.gate1b, res, eng, cfg, deposited=True, addendum4=True, model_path=mp),
+               "a reconstruction that does not give back the measured voltage is not scored")
+        finally:
+            F.reconstruct = saved_rec
         json.dumps(det)
         # recompute a sample of residuals independently: the loop forecaster and M1 directly
         K = truth["K"]
@@ -267,6 +293,20 @@ def test_gate1b():
                "residuals of the issue at %d recomputed with the loop forecaster" % t)
             row += n
         ok(row == len(lead) and used == 3, "all pairs accounted for")
+        # a bus whose history is constant: its 2-hour steps carry one value while the other buses' do not
+        flat = v0rec.copy()
+        flat[:, 4] = 224.0
+        fl, fh, _, _, _ = G1B.residuals(c4["v"], pred, c4["H"], c1["H"], flat, 1440, units, s, TV.CURVE, issues=np.array([9000]))
+        ks, vals, lo, hi, off = slow_forecast(flat, 1440, 9000, 21599)
+        ix = ks - 1440
+        phi = M.predict(hi, pred[ix], c4["H"][ix], c1["H"][ix], units, s, TV.CURVE)[0]
+        ok(np.allclose(fh, c4["v"][ix] - phi, atol=2e-4), "upper residuals when one bus's forecast is flat over a step")
+        nl, nh, _, _, _ = G1B.residuals(c4["v"], pred, c4["H"], c1["H"], v0rec, 1440, units, s, TV.CURVE,
+                                        issues=np.array([9000]), anchor=False)
+        ks, vals, lo, hi, off = slow_forecast(v0rec, 1440, 9000, 21599)
+        ix = ks - 1440
+        plo = M.predict(lo - off[None, :], pred[ix], c4["H"][ix], c1["H"][ix], units, s, TV.CURVE)[0]
+        ok(np.allclose(nl, c4["v"][ix] - plo, atol=2e-4), "without the anchor: the forecast less its offset")
         # pure forecast beside: with no departure the residual is the C1 voltage minus its forecast
         pl, ph, pld, ptd, _ = G1B.residuals(c1["v"], np.zeros_like(pred), c1["H"], c1["H"], c1["v"], 1440, units, s, TV.CURVE,
                                             issues=np.array([9000]))
@@ -347,6 +387,7 @@ def test_gate1b():
             return go
         ok("has no run of D" in case("a selected target without a run", sel(221)), "says so")
         ok("has no run of D" in case("a selected target that is not a number", sel("220")), "says so")
+        ok("names 220 V" in case("a selected target other than the one the addendum names", sel(222)), "says so")
         c4n = names[("C4", 220)]
         case("the C4 run missing", lambda d: os.remove(os.path.join(d, c4n + "_results.csv")))
         def meta(nm, fn):

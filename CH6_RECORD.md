@@ -397,6 +397,44 @@ volt-var); gate 1a uses it for one diagnostic if it passes the pairing checks.
 - From now on: no command with a "deposited" flag is given until the author has sent the time of the
   registration it refers to.
 
+## 3m. Drop B1, third step: the no-action voltage forecast and gate 1b (build CH6-R1.B1.dev3, 24 and 25 Nov 2026)
+- Author's instruction of 24 Nov 22:56: "Continue with the campaign".
+- ch6_v0fc.py: reconstruction of the no-action voltage by inverting M1 (exact; unique for s >= 0), and the
+  forecast: same-day-type persistence (weekday or weekend, visible at t - 1, fallback to the latest day),
+  anchored on the mean offset of the last 15 minutes, held without decay; plan steps 96 x 15 min (mean) and
+  12 x 2 h (minimum for the lower rows, maximum for the upper).
+- ch6_gates_1b.py: residual = measured voltage of the C4 run at 220 V minus M1 applied to the forecast with the
+  levers and headroom realised at the target; back-offs by ch6_tighten.calibrate (registered in Part 0),
+  pooled over buses, uncapped for the gate. Pass: at least three of four blocks meet both marks (2.0 V at
+  0 to 1 h and 5.0 V at 4 to 24 h). docs/REGISTRATION_PART0_ADDENDUM4.md fixes all of this before scoring.
+- Readings made in building it:
+  - C-51. The no-action voltage is forecast directly; declared a deviation from proposal v2 (no validated
+    network model from PV, load and EV forecasts to voltage).
+  - C-52. The gate reads the lower back-off without the cap (the cap of 5 V at the C4 level would meet the
+    5.0 V mark by construction).
+  - C-53 (after review). Both marks must hold in the same block (stricter than counting each band alone).
+  - C-54 (after review). Part 1b calibrates a second time with the planner's estimated no-action levers and
+    its form of the voltage model; the planner uses the larger back-off cell by cell.
+  - C-55. The calibration plant is the C4 run at the selected target, pinned to 220 V in the code.
+  - C-56. The first scored attempt is the verdict.
+- From the calendar alone: 1,247 issues, 3,316,320 forecast pairs, 12.5 % on the fallback reference (all
+  weekend targets on 7 and 8 January from weekday history); no weekday target from weekend history in D.
+- No forecast, residual or back-off has been computed on real data.
+- Independent review (24 Nov, synthetic data only): no blocking bug and no leakage (the reconstruction is
+  row-wise; references and the anchor use minutes up to t - 1; checked by perturbing every minute from t on).
+  Six findings rated high, all on the text or the reading, all taken in: the no-action levers come from the
+  C1 run, which a planner cannot know (limit, and the second calibration of C-54); the planner's linear rows
+  are not M1 (C-54); the pass-mark reading was the lenient one (C-53); "forecast and model error together"
+  overclaimed (reworded; a table with the C1 voltage as history added beside the gate); the direct voltage
+  forecast was not declared a deviation (C-51); three statements of what was known were inexact (corrected).
+  Medium and low findings also taken in: the fallback share and the missing weekday-from-weekend case are
+  stated; the anchor held without decay is justified; the selected target is pinned; the first scored
+  attempt is the verdict; any exception is recorded; the telemetry assumption and minute-level levers are
+  stated as limits; memory is freed after the main tables; tests added for the review's gaps.
+  The fixes were tested but not reviewed again. Mutation testing (ch6_v0fc.py, ch6_gates_1b.py, the 1b flags):
+  32 mutations, 30 killed; two cannot change behaviour (the forecaster's history holds minute t, which nothing
+  reads; a target check that the run-name check always reaches first). Tests: 118 checks in test_ch6_v0fc.py.
+
 ## 4. Open design points
 - D-1. Tier B counts EV, load and PV energy lost but not storage losses. With a full battery under PV
   overvoltage the optimum cycles the battery to turn curtailed PV into losses (test T7: 71.3 kWh against
@@ -440,7 +478,7 @@ volt-var); gate 1a uses it for one diagnostic if it passes the pairing checks.
 | K in volts per kW with each lever's results column | Built in B1.dev1 (ch6_kmap.py) |
 | Gate 1a | Built in B1.dev1; scored on the PC after the second addendum to Part 0 is on OSF |
 | Voltage model M1, gate 1c | Built in B1.dev2; scored on the PC after the third addendum to Part 0 is on OSF |
-| Gate 1b, forecasts, tightening calibration | After gate 1c; its method text states how the error of M1 enters the back-offs |
+| Gate 1b, no-action voltage forecast, back-offs | Built in B1.dev3; scored on the PC after the fourth addendum is registered on OSF |
 | Interface layer (corridor, power tracking, schedule with floors), C5-NV, gates 5, 6, 7b, 10 | After gate 1 |
 | Registration Part 1b | Before any run with a planner and before any sealed run is opened |
 | Final run names | Done in dev3 (C-19) |

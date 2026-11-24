@@ -235,6 +235,11 @@ def main():
                 if record(out_dir, args[0], "NOT SCORED", {"reason": str(e), "release": (man or {}).get("version")}):
                     print("gate %s: the attempt is recorded in %s" % (args[0], ch6_state.GATE_RECORD))
             return 2
+        except Exception as e:                       # anything else: recorded for gates 1b and 1c, then raised
+            if args[0] in ("1b", "1c"):
+                record(out_dir, args[0], "NOT SCORED", {"reason": "%s: %s" % (type(e).__name__, e),
+                                                        "release": (man or {}).get("version")})
+            raise
     return gate9(out_dir) if args[0] == "9" else gate_pair(out_dir, args[0])
 
 

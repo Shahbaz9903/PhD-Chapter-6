@@ -29,7 +29,7 @@ import ch6_tighten as T
 import ch6_v0fc as F
 import ch6_vmodel as M
 from ch6_fortnights import ALL
-from ch6_gates_logs import C1_RUN, _meta_check, _need, _paired, _sha_file, high, predicted_change
+from ch6_gates_logs import C1_RUN, _find, _meta_check, _need, _paired, _sha_file, high, predicted_change
 import ch6_gates_vmodel as GV
 from ch6_gates_vmodel import fit_model, inputs, load_model, read_run, run_inputs, same_model
 
@@ -39,6 +39,8 @@ ALPHA, ALPHA_CONS = 0.05, 0.01
 MARK_0_1H_V, MARK_4_24H_V, MIN_BLOCKS = 2.0, 5.0, 3
 BAND_0_1H, BAND_4_24H = 0, 2
 SELECTION_FILE = "CH6R1_selection.json"
+TARGET_V, TARGET_RUN = 220, "CH5R17_C4_pv1_src7_w2_uv220"         # named in the fourth addendum
+SENS_RUN = "CH5R17_C4_pv1_src7_w2"                                  # C4 at 222 V: beside the gate only
 
 
 def selected_c4(out_dir):
@@ -51,7 +53,9 @@ def selected_c4(out_dir):
     names = ch6_runs.reused_names().get("C4_D_uv%s" % t)
     if not isinstance(t, int) or not names:
         raise ValueError("the selected C4 target (%s) has no run of D" % t)
-    return t, names
+    if t != TARGET_V or TARGET_RUN not in names:
+        raise ValueError("the selected C4 target is %s V; the fourth addendum names %d V (%s)" % (t, TARGET_V, TARGET_RUN))
+    return t, (TARGET_RUN,)
 
 
 def residuals(v_obs, pred, H, H0, v0_hist, minute0, units, s, curve, issues=None, anchor=True, chunk=4):
@@ -113,10 +117,12 @@ def tables(r_lo, r_hi, lead, tod, alpha, pool_tod=None):
 
 
 def verdict(beta_lo):
-    """(pass, blocks meeting the 0 to 1 h mark, blocks meeting the 4 to 24 h mark)."""
-    a = int((beta_lo[BAND_0_1H] <= MARK_0_1H_V).sum())
-    b = int((beta_lo[BAND_4_24H] <= MARK_4_24H_V).sum())
-    return (a >= MIN_BLOCKS and b >= MIN_BLOCKS), a, b
+    """(pass, blocks meeting both marks, blocks meeting the 0 to 1 h mark, blocks meeting the 4 to 24 h mark).
+    Pass: at least three of the four time-of-day blocks meet both marks (fourth addendum)."""
+    m1 = beta_lo[BAND_0_1H] <= MARK_0_1H_V
+    m2 = beta_lo[BAND_4_24H] <= MARK_4_24H_V
+    both = int((m1 & m2).sum())
+    return both >= MIN_BLOCKS, both, int(m1.sum()), int(m2.sum())
 
 
 def _abs_by_band(r, lead):
@@ -158,7 +164,6 @@ def gate1b(out_dir, engine_path, config_path, deposited=False, addendum4=False, 
     K, units, const, curve = inputs(engine_path, config_path)
     s = np.asarray(frozen["s_v_per_kvar"], float)
     target, names = selected_c4(out_dir)
-    from ch6_gates_logs import _find
     name = _find(out_dir, names, ("_results.csv", "_meta.json"))
     if name is None:
         raise ValueError("the C4 run of D at %d V is not in %s" % (target, out_dir))
@@ -179,20 +184,34 @@ def gate1b(out_dir, engine_path, config_path, deposited=False, addendum4=False, 
     r_lo, r_hi, lead, tod, n_issues = residuals(c4["v"], pred, c4["H"], c1["H"], v0rec, d0, units, s, curve)
     t05 = tables(r_lo, r_hi, lead, tod, ALPHA)
     t01 = tables(r_lo, r_hi, lead, tod, ALPHA_CONS)
-    ok, a, b = verdict(t05["beta_lo"])
+    ok, both, a, b = verdict(t05["beta_lo"])
     # beside the gate
+    abs_band = _abs_by_band(r_lo, lead)
+    n_pairs, n_resid = int(len(lead)), int(r_lo.size)
+    del r_lo, r_hi, lead, tod
+
+    def beside(*args, **kw):
+        x = residuals(*args, **kw)
+        return tables(x[0], x[1], x[2], x[3], ALPHA)
     z = np.zeros_like(pred)
-    p_lo, p_hi, p_lead, p_tod, _ = residuals(c1["v"], z, c1["H"], c1["H"], c1["v"], d0, units, s, curve)
-    tpure = tables(p_lo, p_hi, p_lead, p_tod, ALPHA)
-    n_lo, n_hi, n_lead, n_tod, _ = residuals(c4["v"], pred, c4["H"], c1["H"], v0rec, d0, units, s, curve, anchor=False)
-    tnoanc = tables(n_lo, n_hi, n_lead, n_tod, ALPHA)
+    tpure = beside(c1["v"], z, c1["H"], c1["H"], c1["v"], d0, units, s, curve)
+    tnoanc = beside(c4["v"], pred, c4["H"], c1["H"], v0rec, d0, units, s, curve, anchor=False)
+    tc1h = beside(c4["v"], pred, c4["H"], c1["H"], c1["v"], d0, units, s, curve)
+    tsens = None
+    sname = _find(out_dir, (SENS_RUN,), ("_results.csv", "_meta.json"))
+    if sname is not None:
+        c4s = read_run(out_dir, sname, K, units, const)
+        _paired(c4s, c1)
+        ps = predicted_change(c4s["inj"], c1["inj"], K["K"])
+        vs = F.reconstruct(c4s["v"], ps, c4s["H"], c1["H"], units, s, curve)
+        tsens = beside(c4s["v"], ps, c4s["H"], c1["H"], vs, d0, units, s, curve)
     rec_err = v0rec - c1["v"]
 
     print("gate 1b: model M1 (%s...), refitted here and equal to the frozen file; curve %s V"
           % (_sha_file(model_path)[:16], "/".join("%.0f" % x for x in curve)))
     print("gate 1b: controlled run %s (C4 at the selected target, %d V); no-action levers from %s" % (name, target, C1_RUN))
     print("gate 1b: %d issues every 15 minutes, %d forecast pairs, %d residuals per side (pooled over 9 buses)"
-          % (n_issues, len(lead), r_lo.size))
+          % (n_issues, n_pairs, n_resid))
     print("gate 1b: back-offs in volts without caps; * = the cell has under 100 residuals or is pooled over time of day\n")
     _print_table("lower back-off, alpha = 0.05 (the gate)", t05, "beta_lo")
     _print_table("upper back-off, alpha = 0.05", t05, "beta_hi")
@@ -201,29 +220,35 @@ def gate1b(out_dir, engine_path, config_path, deposited=False, addendum4=False, 
     print("\n   beside the gate (no pass mark):")
     _print_table("lower back-off, alpha = 0.05, pure forecast error (C1 run, its own history, no model)", tpure, "beta_lo")
     _print_table("lower back-off, alpha = 0.05, forecast without the 15-minute anchor", tnoanc, "beta_lo")
+    _print_table("lower back-off, alpha = 0.05, history taken from the C1 run (M1's whole error at the target)", tc1h, "beta_lo")
+    if tsens is not None:
+        _print_table("lower back-off, alpha = 0.05, the C4 run at 222 V as the controlled plant", tsens, "beta_lo")
     print("   reconstructed no-action voltage minus the C1 voltage, all minutes and buses: median |.| %.3f V, p95 %.3f V, "
           "mean %+.3f V" % (high(rec_err, 50.0), high(rec_err, 95.0), float(rec_err.mean())))
     print("   |r_lo| by lead band (pairs x buses, median, p95, mean V):")
-    for h, row in enumerate(_abs_by_band(r_lo, lead)):
+    for h, row in enumerate(abs_band):
         print("      %-12s %10d %8.3f %8.3f %+8.3f" % ("%g to %g h" % (T.LEAD_EDGES_H[h], T.LEAD_EDGES_H[h + 1]),
                                                      row["pairs"], row["median_abs_v"], row["p95_abs_v"], row["mean_v"]))
-    print("\ngate 1b: %s. Lower back-off at alpha = 0.05: at most %.1f V in the 0 to 1 h band in %d of 4 blocks; at most "
-          "%.1f V in the 4 to 24 h band in %d of 4 blocks (3 of 4 needed in each)."
-          % ("PASS" if ok else "FAIL", MARK_0_1H_V, a, MARK_4_24H_V, b))
+    print("\ngate 1b: %s. Lower back-off at alpha = 0.05: blocks meeting both marks (at most %.1f V in the 0 to 1 h band "
+          "and at most %.1f V in the 4 to 24 h band): %d of 4, 3 needed. (0 to 1 h mark alone: %d of 4; 4 to 24 h mark "
+          "alone: %d of 4.)" % ("PASS" if ok else "FAIL", MARK_0_1H_V, MARK_4_24H_V, both, a, b))
     print("   What follows is fixed in Part 0 and the fourth addendum: the planner uses these back-offs (capped as "
           "Part 0 Section 2 states)%s."
           % ("" if ok else "; after a FAIL the mechanism arm beta = 0 runs in every evaluation fortnight"))
     detail = {"release": version, "addendum4_sha256": _sha_file(ADDENDUM4) if os.path.isfile(ADDENDUM4) else None,
               "model_file_sha256": _sha_file(model_path), "controlled_run": {"name": name, "target": target,
                                                                             "results_sha256": c4["sha"]},
-              "reference": {"name": C1_RUN, "results_sha256": c1["sha"]}, "issues": n_issues, "pairs": int(len(lead)),
-              "registered_verdict": "PASS" if ok else "FAIL", "blocks_0_1h": a, "blocks_4_24h": b,
+              "reference": {"name": C1_RUN, "results_sha256": c1["sha"]}, "issues": n_issues, "pairs": n_pairs,
+              "registered_verdict": "PASS" if ok else "FAIL", "blocks_both": both, "blocks_0_1h": a, "blocks_4_24h": b,
               "lead_edges_h": list(T.LEAD_EDGES_H), "tod_edges_h": list(T.TOD_EDGES_H)}
     for key, tab in (("alpha_0.05", t05), ("alpha_0.01", t01), ("beside_pure_forecast_0.05", tpure),
-                     ("beside_no_anchor_0.05", tnoanc)):
+                     ("beside_no_anchor_0.05", tnoanc), ("beside_c1_history_0.05", tc1h), ("beside_c4_222v_0.05", tsens)):
+        if tab is None:
+            detail[key] = None
+            continue
         detail[key] = {"beta_lo": _tab(tab["beta_lo"]), "beta_hi": _tab(tab["beta_hi"]), "n": tab["n"].tolist(),
                        "pooled_lo": tab["pooled"].tolist(), "pooled_hi": tab["pooled_hi"].tolist()}
     detail["reconstruction_minus_c1"] = {"median_abs_v": high(rec_err, 50.0), "p95_abs_v": high(rec_err, 95.0),
                                          "mean_v": float(rec_err.mean())}
-    detail["abs_r_lo_by_band"] = _abs_by_band(r_lo, lead)
+    detail["abs_r_lo_by_band"] = abs_band
     return (0 if ok else 1), detail
