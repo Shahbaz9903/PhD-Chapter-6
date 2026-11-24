@@ -12,11 +12,16 @@
                                                 voltage model M1 (matrix plus the reactive response of Layer 1) on the
                                                 C4R runs of D (ch6_gates_vmodel.py); the second flag states that the
                                                 third addendum to Part 0 is on OSF
+    python ch6_gates.py 1b --part0-deposited --addendum4-deposited
+                                                forecast of the no-action voltage and the back-offs from D
+                                                (ch6_gates_1b.py); the second flag states that the fourth addendum
+                                                to Part 0 is on OSF
 
 Gates 7a and 8 compare every column of the results file and of the side log. Pass = no cell differs
 (a missing value equals a missing value). Columns named run, tag or scenario, if a file has them, hold
-the run name and are not compared. Each scoring of gates 1a, 1c, 7a, 8 and 9 is appended to CH6R1_gates.json in
-the results folder; gates 2 and 4 print their result only. For gate 1c an attempt that is not scored is appended too.
+the run name and are not compared. Each scoring of gates 1a, 1b, 1c, 7a, 8 and 9 is appended to CH6R1_gates.json in
+the results folder; gates 2 and 4 print their result only. For gates 1b and 1c an attempt that is not scored is
+appended too.
 """
 import json
 import os
@@ -167,9 +172,10 @@ def gate9(out_dir):
 
 
 FLAGS = {"2": ["--part0-deposited"], "4": ["--part0-deposited"], "1a": ["--part0-deposited", "--addendum2-deposited"],
-         "1c": ["--part0-deposited", "--addendum3-deposited"]}
+         "1c": ["--part0-deposited", "--addendum3-deposited"], "1b": ["--part0-deposited", "--addendum4-deposited"]}
 NEEDS = {"1a": ", and so must the second addendum to Part 0, which fixes how the gate is computed",
-         "1c": ", and so must the third addendum to Part 0, which fixes the model and how it is checked"}
+         "1c": ", and so must the third addendum to Part 0, which fixes the model and how it is checked",
+         "1b": ", and so must the fourth addendum to Part 0, which fixes the forecast and how the back-offs are computed"}
 
 
 ERRATUM_1A = ("the regimes and the breakpoint check of gate 1a use 207, 220 and 240 V, the defaults in the engine's text. "
@@ -180,8 +186,9 @@ ERRATUM_1A = ("the regimes and the breakpoint check of gate 1a use 207, 220 and 
 
 def main():
     args = sys.argv[1:]
-    if not args or args[0] not in ("1a", "1c", "2", "4", "7a", "8", "9") or \
-            any(a not in ("--part0-deposited", "--addendum2-deposited", "--addendum3-deposited") for a in args[1:]) or \
+    if not args or args[0] not in ("1a", "1b", "1c", "2", "4", "7a", "8", "9") or \
+            any(a not in ("--part0-deposited", "--addendum2-deposited", "--addendum3-deposited", "--addendum4-deposited")
+                for a in args[1:]) or \
             (args[1:] and (args[0] not in FLAGS or args[1:] != FLAGS[args[0]][:len(args) - 1])):
         print(__doc__)
         return 2
@@ -203,6 +210,11 @@ def main():
             if args[0] == "1a":
                 code, detail = ch6_gates_logs.gate1a(out_dir, engine, deposited=True, addendum2=True,
                                                      version=(man or {}).get("version"))
+            elif args[0] == "1b":
+                import ch6_gates_1b
+                code, detail = ch6_gates_1b.gate1b(
+                    out_dir, engine, str(ch5_guard.input_path("vr_config_week.py", ch5_man)), deposited=True,
+                    addendum4=True, version=(man or {}).get("version"))
             elif args[0] == "1c":
                 import ch6_gates_vmodel
                 code, detail = ch6_gates_vmodel.gate1c(
@@ -219,9 +231,9 @@ def main():
             return code
         except ValueError as e:                      # a file that cannot be scored is not a failed gate
             print("gate %s: NOT SCORED, %s" % (args[0], e))
-            if args[0] == "1c":                      # third addendum: every attempt is recorded, with its reason
-                if record(out_dir, "1c", "NOT SCORED", {"reason": str(e), "release": (man or {}).get("version")}):
-                    print("gate 1c: the attempt is recorded in %s" % ch6_state.GATE_RECORD)
+            if args[0] in ("1b", "1c"):              # third and fourth addenda: every attempt is recorded
+                if record(out_dir, args[0], "NOT SCORED", {"reason": str(e), "release": (man or {}).get("version")}):
+                    print("gate %s: the attempt is recorded in %s" % (args[0], ch6_state.GATE_RECORD))
             return 2
     return gate9(out_dir) if args[0] == "9" else gate_pair(out_dir, args[0])
 
