@@ -149,3 +149,8 @@ Nothing is edited in place after a tag.
   been deposited before 24 Nov 19:43), 3m (gate 1b).
 - Tests: test_ch6_v0fc.py (new). ch6_vmodel.py, ch6_gates_vmodel.py, ch6_tighten.py and all phase 1 code are
   unchanged.
+
+## CH6-R1.B1.dev4 (25 Nov 2026): planner voltage rows with the reactive response; C5 at run time (development)
+- ch6_vrows.py (new), ch6_planner.py (option "reactive", option "simultaneous", throughput term in tier C).
+- ch6_c5.py (new), ch6_backoffs_1b.json (new), run_ch6.py --dev-c5.
+- Tests: test_ch6_vrows.py, test_ch6_c5.py (new). Phase 1 runs are unaffected: run_ch6.py --run is unchanged.

@@ -17,6 +17,7 @@ g2b_engine.py and every Chapter 5 file stay byte for byte as released.
 import argparse
 import hashlib
 import json
+import time
 import os
 import sys
 
@@ -152,13 +153,81 @@ def check(man):
     return 0 if miss == 0 else 1
 
 
+DEV_C5 = {"smoke7": ("7", "1", ["--smoke", "--period", "jan"]),
+          "smoke25": ("25", "9", ["--smoke", "--period", "jan"])}
+
+
+def dev_c5(which, attempt_label):
+    """A development run of C5 (not a campaign run): C4 at 222 V with the planner above it from minute 0.
+    Its files are named DEV_C5_<which>_<label>, never a campaign name, and nothing is overwritten."""
+    import ch6_c5
+    import ch6_kmap
+    src, pv, extra = DEV_C5[which]
+    ch5_guard, run_ch5 = load_ch5()
+    man5 = ch5_guard.load_manifest()
+    eng = str(ch5_guard.input_path("g2b_engine.py", man5))
+    out_dir = os.path.join(os.path.dirname(eng), "OpenDSS_CSV_Exports", "results")
+    tag = "DEV_C5_%s_%s" % (which, attempt_label)
+    if any(f.startswith(tag) for f in os.listdir(out_dir)):
+        print("[ch6] ABORT: files named %s exist; nothing is overwritten (give another --label)" % tag)
+        return 2
+    with open(os.path.join(ROOT, "ch6_vmodel_R1.json"), "r", encoding="utf-8") as f:
+        model = json.load(f)
+    with open(os.path.join(ROOT, "ch6_backoffs_1b.json"), "r", encoding="utf-8") as f:
+        bk = json.load(f)
+    k7 = ch6_kmap.load(ch6_kmap.k_file(7, 1))["K"]
+    kc = ch6_kmap.load(ch6_kmap.k_file(int(src), int(pv)))["K"]
+    scale = float(abs(kc).mean() / abs(k7).mean())            # s fitted at 7 MVA; scaled with the matrix elsewhere
+    cfg = {"engine_path": eng, "s": model["s_v_per_kvar"], "curve_v": model["curve_v"],
+           "k_file": ch6_kmap.k_file(int(src), int(pv)), "switch_on_min": 0, "target_v": 222.0,
+           "backoffs": {"lead_edges_h": bk["lead_edges_h"], "tod_edges_h": bk["tod_edges_h"],
+                        "beta_lo": bk["alpha_0.05"]["beta_lo"], "beta_hi": bk["alpha_0.05"]["beta_hi"]},
+           "voltage_rows": True, "time_budget_s": 60.0, "stop_min": 2 * 1440, "scale_s": scale,
+           "simultaneous": "allow"}
+    import ch5_adapter
+    base_load = run_ch5.load_module
+    holder = {}
+
+    def load_module(name, path):
+        mod = base_load(name, path)
+        if name == "g2b_engine":
+            rt = ch6_c5.C5Runtime(mod, cfg)
+            holder["rt"] = rt
+            holder["rec"] = rt.install(ch5_adapter)
+            print("[ch6] DEV C5 installed: interface I1, switch-on minute 0, m = %.1f V, s scaled by %.3f"
+                  % (rt.m, scale))
+        return mod
+    run_ch5.load_module = load_module
+    run_ch5.run_tag = lambda *x, **k: tag
+    sys.argv = [os.path.join(R18, "run_ch5.py"), "--controller", "C4", "--source", src, "--pv-scale", pv] + extra
+    t0 = time.time()
+    rc = run_ch5.main()
+    rt = holder.get("rt")
+    if rt is not None:
+        rt.write(os.path.join(out_dir, tag + "_c5_plans.jsonl"))
+        summ = rt.summary()
+        summ.update(holder.get("rec", {}))
+        summ["wall_seconds"] = time.time() - t0
+        with open(os.path.join(out_dir, tag + "_c5_summary.json"), "w", encoding="utf-8") as f:
+            json.dump(summ, f, indent=1, default=str)
+        print("[ch6] DEV C5 summary: %s" % json.dumps(summ, default=str))
+    return rc
+
+
 def main():
     ap = argparse.ArgumentParser(description="Chapter 6 run driver (drop A)")
     ap.add_argument("--run", help="a run name of the registered matrix (python ch6_campaign.py list)")
     ap.add_argument("--check", action="store_true", help="verify everything; no simulation")
     ap.add_argument("--attempt", type=int, default=1, choices=(1, 2, 3),
                     help="2 or 3 makes the run again under a new name (suffix _a2, _a3); used by the campaign runner")
+    ap.add_argument("--dev-c5", choices=sorted(DEV_C5), help="a development run of C5 (not a campaign run)")
+    ap.add_argument("--label", default="1", help="with --dev-c5: a label for the files (default 1)")
     a = ap.parse_args()
+    if a.dev_c5:
+        if a.run or a.check:
+            ap.error("--dev-c5 is given alone")
+        ch6_guard.verify()
+        return dev_c5(a.dev_c5, a.label)
     if bool(a.run) == bool(a.check):
         ap.error("give exactly one of --run or --check")
     man = ch6_guard.verify()

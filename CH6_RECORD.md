@@ -485,6 +485,31 @@ volt-var); gate 1a uses it for one diagnostic if it passes the pairing checks.
   with them. A static option "simultaneous": "allow" keeps the LP plan and counts such steps. Which option the
   campaign uses, and the time limit, are to be fixed with gate 6 on logged states of 108 steps.
 
+## 3p. Part 1b, the run-time layer of C5 (build CH6-R1.B1.dev4, 25 Nov 2026; development build)
+- Author's instruction 25 Nov 15:23: lighter checks while building (review once per release, mutation testing
+  before a release only) and work through to the gate runs.
+- ch6_c5.py: C5 inside the co-simulation. Records the plant each minute, reconstructs the no-action voltage
+  (inverse of M1), re-plans every 15 minutes from the switch-on minute (forecast of the fourth addendum for
+  the no-action voltage; same-day-type persistence for the TOU reference, EV demand, responsive load, PV per
+  bus and the no-action feeder import), and makes the plan's battery power for the current step the schedule
+  that C4 corrects (interface I1, power tracking), with the engine's rail latch and ramp. Before switch-on and
+  without a valid plan the schedule is the engine's TOU. The TOU reference is computed every minute from the
+  measured state on shadow copies of the schedule's ramp and latch state. The curve in force is read at the
+  first minute; if it is not the model's, the planner is disabled and every re-plan says why.
+- Back-offs: ch6_backoffs_1b.json, the uncapped tables of gate 1b's first scored attempt; caps applied at run
+  time (lower at m = target + 1 - 216 V, upper at 7.5 V). Provisional until the second calibration.
+- At 25 MVA the reactive coefficients are those fitted at 7 MVA scaled by the ratio of the mean absolute
+  matrix entries of the two cells (an assumption, not yet checked).
+- A measured state of charge just past a rail is planned from the nearest state inside the planner's limits;
+  such re-plans are counted.
+- run_ch6.py --dev-c5 smoke7|smoke25 --label X: a development run of C5 (two simulated days, planner from
+  minute 0), files named DEV_C5_*, never a campaign name; it writes the plans and a summary beside the
+  results. Not a campaign run and not a gate.
+- Tests: test_ch6_c5.py on a stand-in engine (84 checks): before switch-on the battery commands equal a plain
+  run bit for bit and the engine's schedule is called once per minute; at each re-plan the history holds
+  minute t - 1 and nothing later; one re-plan per 15 minutes; the first plan at minute 1455; median solve
+  0.7 s on the build machine for 108 steps.
+
 ## 4. Open design points
 - D-1. Tier B counts EV, load and PV energy lost but not storage losses. With a full battery under PV
   overvoltage the optimum cycles the battery to turn curtailed PV into losses (test T7: 71.3 kWh against
