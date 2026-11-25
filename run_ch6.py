@@ -154,7 +154,8 @@ def check(man):
 
 
 DEV_C5 = {"smoke7": ("7", "1", ["--smoke", "--period", "jan"]),
-          "smoke25": ("25", "9", ["--smoke", "--period", "jan"])}
+          "smoke25": ("25", "9", ["--smoke", "--period", "jan"]),
+          "smoke7_c4only": ("7", "1", ["--smoke", "--period", "jan"])}     # the same run with the planner never on
 
 
 def dev_c5(which, attempt_label):
@@ -179,7 +180,8 @@ def dev_c5(which, attempt_label):
     kc = ch6_kmap.load(ch6_kmap.k_file(int(src), int(pv)))["K"]
     scale = float(abs(kc).mean() / abs(k7).mean())            # s fitted at 7 MVA; scaled with the matrix elsewhere
     cfg = {"engine_path": eng, "s": model["s_v_per_kvar"], "curve_v": model["curve_v"],
-           "k_file": ch6_kmap.k_file(int(src), int(pv)), "switch_on_min": 0, "target_v": 222.0,
+           "k_file": ch6_kmap.k_file(int(src), int(pv)),
+           "switch_on_min": 10 ** 9 if which.endswith("c4only") else 0, "target_v": 222.0,
            "backoffs": {"lead_edges_h": bk["lead_edges_h"], "tod_edges_h": bk["tod_edges_h"],
                         "beta_lo": bk["alpha_0.05"]["beta_lo"], "beta_hi": bk["alpha_0.05"]["beta_hi"]},
            "voltage_rows": True, "time_budget_s": 60.0, "stop_min": 2 * 1440, "scale_s": scale,

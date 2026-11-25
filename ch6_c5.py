@@ -291,7 +291,8 @@ class C5Runtime:
                "V0": V0, "V0_hi": np.maximum(V0_hi, V0), "beta_lo": blo.T if blo.ndim > 1 else np.broadcast_to(blo, (len(self.buses), Ksteps)),
                "beta_hi": bhi.T if bhi.ndim > 1 else np.broadcast_to(bhi, (len(self.buses), Ksteps)), "m": self.m,
                "ev_fc": np.maximum(ev_fc, 0.0), "load_fc": np.maximum(base, 0.0)[None, :], "pnet": imp,
-               "price": price, "reserve": np.zeros(len(bats)), "omega": 0.0, "rho": 0.0,
+               "price": price, "reserve": self._tou_reserve(e0c, p_tou, dt),
+               "omega": float(self.cfg.get("omega", self.cosim.TOU_PEAK_C / 100.0)), "rho": 0.0,
                "Q0": Q0, "Q0_hi": Q0_hi, "H_pv": np.maximum(H0[:, self.pv_u].T, 0.0),
                "form_abs": L.upper_form(V0_hi.T, self.curve)}
         if dyn["beta_lo"].shape != (len(self.buses), Ksteps):
@@ -318,6 +319,20 @@ class C5Runtime:
                     "tiers": out.get("tiers")})
         self.plans.append(rec)
         self.plan = {"t": int(t), "p_now": out["p"][:, 0].copy()}
+
+    def _tou_reserve(self, e0, p_tou, dt):
+        """Terminal reserve: the energy each battery would hold at the end of the horizon under the forecast TOU
+        schedule from its present state (the no-action reference), within the planner's limits. A plan may end
+        below it only by paying omega per kWh in tier C."""
+        if not self.cfg.get("reserve_tou", True):
+            return np.zeros(len(e0))
+        e = e0.copy()
+        eta = 0.95
+        for k in range(p_tou.shape[1]):
+            p = p_tou[:, k]
+            e = e - np.where(p > 0, p / eta, p * eta) * dt[k]
+            e = np.clip(e, self.planner.emin, self.planner.emax)
+        return e
 
     def _pmax(self):
         return np.array([u["kva"] / self.const["oversize"] for u in self.bats])

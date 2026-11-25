@@ -510,6 +510,19 @@ volt-var); gate 1a uses it for one diagnostic if it passes the pairing checks.
   minute t - 1 and nothing later; one re-plan per 15 minutes; the first plan at minute 1455; median solve
   0.7 s on the build machine for 108 steps.
 
+- 25 Nov 19:22: first development run DEV_C5_smoke7_1 on the PC (dev4; 2 simulated days at 7 MVA, C4 at 222 V,
+  planner from minute 0): complete in 3.7 min. 192 re-plans, 95 solved (every one from minute 1455; the 97
+  before have no forecast, by design), none failed; solve median 0.54 s, largest 1.69 s; curve in force read
+  as 220/228/240/250 V; 3 plans needed the hard rows relaxed (22:30 to 23:45, low no-action voltage after
+  the batteries had discharged); 9 re-plans started from a state just past a rail (0.3 kWh). Logged day:
+  lowest bus voltage 220.6 V, no minute below 220 V. With no terminal reserve the plan discharges the
+  batteries through the day (fleet SoC 10 to 21 % at the end); the terminal reserve is a Part 1b setting to
+  be chosen on D.
+
+- dev5 (25 Nov): terminal reserve = the energy the forecast TOU schedule would leave at the horizon end from
+  the present state, shortfall priced at the peak tariff in tier C (a candidate setting, to be chosen on D);
+  --dev-c5 smoke7_c4only: the same development run with the planner never switched on, for comparison.
+
 ## 4. Open design points
 - D-1. Tier B counts EV, load and PV energy lost but not storage losses. With a full battery under PV
   overvoltage the optimum cycles the battery to turn curtailed PV into losses (test T7: 71.3 kWh against
