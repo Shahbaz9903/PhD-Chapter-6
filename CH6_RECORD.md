@@ -532,6 +532,21 @@ volt-var); gate 1a uses it for one diagnostic if it passes the pairing checks.
   possible, median 0.84 s, largest 3.2 s. Next: a development run over D (--dev-c5 D7) against the open C4
   run of D at 222 V.
 
+- 25 Nov 22:39: development run DEV_C5_D7_1 (dev6) over D, against the open C4 run at 222 V
+  (CH5R17_C4_pv1_src7_w2; uncontrolled EV demand, responsive load and PV identical). Exploratory, not a
+  campaign result. Services cut S: C5 5,742 kWh (EV 1,717, shed 4,026) against C4 8,767 kWh (35 % less);
+  minutes below 216 V: 0 and 0; lowest voltage 219.68 and 219.92 V; feeder import 244,595 against
+  242,692 kWh (+0.8 %); battery discharge 48,219 against 40,922 kWh; fleet SoC at the end 58.7 against
+  93.8 % (about 1,100 kWh less stored, small against the 3,000 kWh of services cut saved). Daily S, C5 then
+  C4: day 3 1,078 and 1,047; days 4 to 6 349 and 1,212; days 9 to 13 4,310 and 6,482. Re-plans: 1,343 of
+  1,343 possible solved, median 0.88 s, largest 3.4 s; 127 plans relaxed the hard rows; 384 started from a
+  state past a rail; 8 used charging and discharging in one step. Wall time 55 min. Caveats: one development
+  run on the fortnight the back-offs and M1 were fitted on, interface I1 only, EV and shedding still C4's
+  alone, against C4 (not C4R, which carries the claim).
+- 25 Nov 21:41, the author: C5 must be the full grid-to-building controller of the proposal, not voltages
+  only. Plan given in reply: corridor interface with the plan's EV, shedding and PV passed to C4; the DNSP
+  envelope and event; the ablation arms; HVAC events after gate 3.
+
 ## 4. Open design points
 - D-1. Tier B counts EV, load and PV energy lost but not storage losses. With a full battery under PV
   overvoltage the optimum cycles the battery to turn curtailed PV into losses (test T7: 71.3 kWh against
