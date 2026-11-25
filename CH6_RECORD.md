@@ -584,6 +584,58 @@ Deviations and open points, recorded before any run with them:
   needs an actuator written as a run-time hook and new probe runs for the matrix column; not started.
 - Tests on a stand-in plant only (test_ch6_c5.py, 105 checks). Nothing has run in the co-simulation yet.
 
+## 3r. Development run DEV_C5_D7_I3F (dev7) and the three changes of dev8 (26 Nov 2026)
+Run: fortnight D, C4 at 222 V with C5 under I3F (corridor 1 x, floors). Exploratory, not a campaign result.
+Against C4 alone (CH5R17_C4_pv1_src7_w2) and C5 under I1 (DEV_C5_D7_1):
+
+| | C4 | C5 I1 | C5 I3F |
+| --- | --- | --- | --- |
+| S (kWh) | 8,766 | 5,742 | 22,910 |
+| load shed (kWh) | 6,172 | 4,025 | 19,326 |
+| N216 (min) | 0 | 0 | 8 |
+| L (V) | 219.92 | 219.68 | 211.07 |
+| feeder import (kWh) | 242,692 | 244,595 | 230,597 |
+
+Run counts: 1,341 of 1,440 re-plans solved; floors added 1,238 kWh of EV curtailment and 17,257 kWh of shed;
+corridor binding 99,439 battery-minutes; signed-bound conflicts with a rail 3,616; overrides 17 minutes; 39
+resets. Minutes below 216 V: 4639 to 4649 (Wednesday 4 Jan, 05:19 to 05:29; lowest 211.94 V), 11684 (211.07 V)
+and 11759.
+
+Diagnosis (from the run's own files; the dev runs are not sealed):
+- D-10, the priority order. Tier A (target shortfall to 216 V + m = 223 V) sits above tier B (services), so the
+  plan sheds whenever the batteries cannot lift a bus from 222 to 223 V. The plans of I1 carried the same cuts
+  (mean tier B 4,467 against 4,402 kWh per plan) but C4 did not apply them; the floors did.
+- D-11, the corridor forced charging. In 05:15 to 05:29 the fleet alternated between about 580 and 1,010 kW of
+  charging minute by minute: the corridor's signed bound pulled the battery back to the plan's charging, the
+  voltage fell, the override (previous-minute voltage below 216 V + beta_lo) lifted the corridor, C4 eased the
+  charging, the voltage recovered, and the corridor returned.
+- D-12, the reference moved with the plan. The plan at minute 4635 charged 1,028 kW with a forecast no-action
+  voltage of 226.3 V and tier A at 0. Its persistence reference, minute 3195 (the previous weekday), had the
+  batteries at 10.5 to 47.1 % state of charge, so the TOU schedule then grid-charged at rated power; at 4635 they
+  were at 59.8 to 73.2 %, above the TOU's 50 % off-peak target, so the TOU held. The anchor moved the forecast up
+  by the difference while the forecast TOU power kept yesterday's charging, and the plan's charging counted as
+  no departure. The TOU reference depends on the state of charge, which the plan changes.
+- M1 at these minutes (offline, from the idle minute 4629 as the reference, so the loads have drifted 10 to 16
+  minutes): at -786, -987, -1,008 and -1,092 kW M1 gives 220.60, 216.99, 216.54 and 216.11 V at the worst bus
+  against 220.21, 214.93, 214.41 and 212.11 V measured (matrix alone 213.18 to 207.73 V). M1 is 0.4 to 4.0 V high
+  in this deep, fast undervoltage; the back-off for 00:00 to 06:00 within the first hour is 0.50 V. Open: to be
+  measured on more minutes and covered in the second back-off calibration of Part 1b.
+
+Changes in dev8 (the author's approval, 26 Nov 03:07: "Yes go ahead"):
+1. Planner static "tier_order": "services_first" gives H1, H2, B, A, C, so services are cut only as far as the
+   hard rows need. The default stays "target_first" (rev 123, proposal v2); C5 uses services_first. Deviation
+   from proposal v2 Section 5, to be disclosed.
+2. The corridor only restricts: its bounds are never below zero. A battery held idle at the edge can leave the
+   corridor by the schedule's own movement and is reset at the next plan.
+3. The no-action reference for the batteries is "idle" (all batteries at zero) instead of the TOU schedule, so
+   it does not depend on the plan. The TOU schedule stays the fallback and the basis of the terminal reserve
+   (which still uses the persistence of the TOU history: open). The gate 1b back-offs were calibrated for the
+   TOU reference; they are used unchanged in development runs only. Deviation from proposal v2 Section 5
+   ("No-action reference"), to be disclosed; M1's validation (gate 1c) was for departures from the TOU
+   schedule.
+4. Plans now record the reference and forecast TOU power of the current step, the no-action forecast per bus and
+   the matrix-only planned voltage, so a plan can be checked against the plant after the run.
+
 ## 4. Open design points
 - D-1. Tier B counts EV, load and PV energy lost but not storage losses. With a full battery under PV
   overvoltage the optimum cycles the battery to turn curtailed PV into losses (test T7: 71.3 kWh against

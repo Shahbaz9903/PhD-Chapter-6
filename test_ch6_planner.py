@@ -311,4 +311,19 @@ try:
     TG.calibrate(res[:50], lead[:50], tod[:50], cap_lo=7.0); ok(False, "should refuse thin data")
 except ValueError:
     ok(True, "")
+# tier order: services first cuts only as far as the hard rows need
+for order, want in (("target_first", 100.0), ("services_first", 0.0)):
+    st = one_bus(tier_order=order)
+    pl = PL.Planner(st)
+    r = pl.solve(dyn1(8, 221.0, e0=0.0, ev=200.0))
+    ok(r["ok"] and abs(r["cev"].max() - want) < 1e-3 and r["tier_order"] == order,
+       "%s: EV curtailed %.1f kW for a target 2 V above a voltage that meets the hard rows" % (order, r["cev"].max()))
+    if order == "services_first":
+        ok(abs(r["tiers"]["A"] - 2.0 * 8 * 0.25) < 1e-3, "services_first leaves the target shortfall (2 V over 2 h)")
+r = PL.Planner(one_bus(tier_order="services_first")).solve(dyn1(8, 214.0, e0=0.0, ev=200.0))
+ok(r["ok"] and abs(r["cev"].max() - 100.0) < 1e-3, "services_first still cuts what the hard rows need (2 V below 216 V)")
+try:
+    PL.Planner(one_bus(tier_order="other")); ok(False, "an unknown order is refused")
+except ValueError:
+    ok(True, "")
 print("test_ch6_planner: %d checks passed" % n_ok)

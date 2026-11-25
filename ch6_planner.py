@@ -21,7 +21,8 @@ Rows:
     sig_j >= R_j - e[j,K-1]                                 terminal reserve shortfall
     w[j,k] >= |p[j,k] - p[j,k-1]|                           power-change term (p[j,-1] = p_prev)
 
-Tiers, minimised in this order, each capped at its optimum plus a tolerance before the next:
+Tiers, minimised in this order (static "tier_order" "target_first", the default; with "services_first" B comes
+before A), each capped at its optimum plus a tolerance before the next:
     H1  volt-hours outside the hard rows      (solved only if the hard rows cannot all be met)
     H2  kWh outside the envelope              (solved only if the envelope cannot be met)
     A   volt-hours below the target and above the PV-bus target
@@ -108,6 +109,11 @@ class Planner:
         self.voltage_rows = bool(s.get("voltage_rows", True))
         self.envelope = bool(s.get("envelope", False))
         self.simultaneous = str(s.get("simultaneous", "binaries"))
+        # tier order: "target_first" (H1, H2, A, B, C; rev 123 and proposal v2) or "services_first" (H1, H2, B, A, C:
+        # services are cut only as far as the hard rows need; the margin up to the target is sought without them)
+        self.order = str(s.get("tier_order", "target_first"))
+        if self.order not in ("target_first", "services_first"):
+            raise ValueError("tier_order must be 'target_first' or 'services_first'")
         if self.simultaneous not in ("binaries", "allow"):
             raise ValueError("simultaneous must be 'binaries' (re-solve with exclusivity binaries) or 'allow'")
         self.rx = None
@@ -432,7 +438,10 @@ class Planner:
                     hi[cap_rows[i]] = 0.0 if v <= ZERO_TIER else v + TOL_ABS[tier] + TOL_REL * abs(v)
             return xx
 
-        main = (("A",) if self.voltage_rows else ()) + ("B", "C")
+        if self.order == "services_first":
+            main = ("B",) + (("A",) if self.voltage_rows else ()) + ("C",)
+        else:
+            main = (("A",) if self.voltage_rows else ()) + ("B", "C")
         # fast path: hard rows and envelope met exactly
         ub_fast = ub.copy()
         for nm in ("hlo", "hhi", "gi", "ge"):
@@ -466,7 +475,7 @@ class Planner:
             lever = lever - self.Kpv @ x[ix("cpv")]
         out.update({
             "p": p, "pc": pcv, "pd": pdv, "e": x[ix("e")], "cev": x[ix("cev")], "r": x[ix("r")], "cpv": x[ix("cpv")],
-            "V": d["V0"] + lever if self.voltage_rows else None,
+            "V": d["V0"] + lever if self.voltage_rows else None, "tier_order": self.order,
             "V_hi": d["V0_hi"] + lever if self.voltage_rows else None, "imp": x[ix("imp")], "exp": x[ix("exp")],
             "sT": x[ix("sT")], "sP": x[ix("sP")], "sig": x[ix("sig")],
             "q_lo": x[ix("qlo")] if (self.voltage_rows and self.rx is not None) else None,

@@ -159,7 +159,7 @@ DEV_C5 = {"smoke7": ("7", "1", ["--smoke", "--period", "jan"]),
           "D7": ("7", "1", ["--weeks", "2"])}                                # the development fortnight D, logged 2 to 15 Jan
 
 
-def dev_c5(which, attempt_label, interface="I1", width_mult=1.0):
+def dev_c5(which, attempt_label, interface="I1", width_mult=1.0, reference="idle", tier_order="services_first"):
     """A development run of C5 (not a campaign run): C4 at 222 V with the planner above it from minute 0.
     Its files are named DEV_C5_<which>_<label>, never a campaign name, and nothing is overwritten."""
     import ch6_c5
@@ -186,7 +186,8 @@ def dev_c5(which, attempt_label, interface="I1", width_mult=1.0):
            "backoffs": {"lead_edges_h": bk["lead_edges_h"], "tod_edges_h": bk["tod_edges_h"],
                         "beta_lo": bk["alpha_0.05"]["beta_lo"], "beta_hi": bk["alpha_0.05"]["beta_hi"]},
            "voltage_rows": True, "time_budget_s": 60.0, "stop_min": (2 if "--smoke" in extra else 15) * 1440, "scale_s": scale,
-           "simultaneous": "allow", "interface": interface, "width_mult": float(width_mult)}
+           "simultaneous": "allow", "interface": interface, "width_mult": float(width_mult),
+           "reference": reference, "tier_order": tier_order}
     import ch5_adapter
     base_load = run_ch5.load_module
     holder = {}
@@ -197,8 +198,9 @@ def dev_c5(which, attempt_label, interface="I1", width_mult=1.0):
             rt = ch6_c5.C5Runtime(mod, cfg)
             holder["rt"] = rt
             holder["rec"] = rt.install(ch5_adapter)
-            print("[ch6] DEV C5 installed: interface %s, width x%g, switch-on minute %s, m = %.1f V, s scaled by %.3f"
-                  % (interface, float(width_mult), cfg["switch_on_min"], rt.m, scale))
+            print("[ch6] DEV C5 installed: interface %s, width x%g, reference %s, tiers %s, switch-on minute %s, "
+                  "m = %.1f V, s scaled by %.3f" % (interface, float(width_mult), reference, tier_order,
+                                                   cfg["switch_on_min"], rt.m, scale))
         return mod
     run_ch5.load_module = load_module
     run_ch5.run_tag = lambda *x, **k: tag
@@ -229,12 +231,16 @@ def main():
                     help="with --dev-c5: how the plan reaches C4 (default I1)")
     ap.add_argument("--width", type=float, default=1.0, choices=(0.0, 1.0, 2.0),
                     help="with --dev-c5 and I3 or I3F: the corridor width multiplier (default 1)")
+    ap.add_argument("--reference", default="idle", choices=("idle", "tou"),
+                    help="with --dev-c5: the planner's no-action reference for the batteries (default idle)")
+    ap.add_argument("--tier-order", default="services_first", choices=("services_first", "target_first"),
+                    help="with --dev-c5: the planner's tier order (default services_first)")
     a = ap.parse_args()
     if a.dev_c5:
         if a.run or a.check:
             ap.error("--dev-c5 is given alone")
         ch6_guard.verify()
-        return dev_c5(a.dev_c5, a.label, a.interface, a.width)
+        return dev_c5(a.dev_c5, a.label, a.interface, a.width, a.reference, a.tier_order)
     if bool(a.run) == bool(a.check):
         ap.error("give exactly one of --run or --check")
     man = ch6_guard.verify()

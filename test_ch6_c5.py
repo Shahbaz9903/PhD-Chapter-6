@@ -279,16 +279,15 @@ def test_corridor():
 
     def check(m, rt_):                                    # before the controller acts at minute m
         trace.append((m, rt_.plan is not None))
-    ens = {}
+    ens, caps = {}, []
     orig_cap = rt._capability
 
     def cap(b, dt, c):
         j = rt.bat_names.index(b.name)
         m = rt.cur_minute
-        n0 = rt.n["corridor_rail_conflict_battery_minutes"]
         out = orig_cap(b, dt, c)
-        held = (rt.plan is not None and not rt.override_now and rt.e_nom_t[j] == m
-                and rt.n["corridor_rail_conflict_battery_minutes"] == n0)
+        caps.append(out)
+        held = rt.plan is not None and not rt.override_now and rt.e_nom_t[j] == m
         if held:
             ens.setdefault((m, j), rt.e_nom[j])
         else:
@@ -303,10 +302,14 @@ def test_corridor():
     w = np.array(rec["corridor_half_width_kwh"])
     ok(np.allclose(w, 0.1 * 0.84 * kwh), "half-width = 10 %% of the usable energy (%s kWh)" % np.round(w, 1))
     held = [(m, j, en) for (m, j), en in ens.items() if en is not None]
-    bad = [(m, j, float(E[m, j] - en)) for m, j, en in held if abs(E[m, j] - en) > w[j] + 1e-6]
-    ok(len(held) > 10000 and not bad, "after every battery-minute with a plan, no override and no rail conflict, the "
-       "battery lies within its corridor (%d battery-minutes, %d outside: %s)" % (len(held), len(bad), bad[:3]))
-    # the nominal is the schedule alone: with no corrector it equals the measured energy
+    ok(len(held) > 10000 and all(c[0] >= 0 and c[1] >= 0 for c in caps), "the corridor never commands: every "
+       "capability it returns is at or above zero (%d battery-minutes held)" % len(held))
+    bad = [(m, j) for m, j, en in held if (E[m, j] < en - w[j] - 1e-6 and cmds[m, j] > 1e-9)
+           or (E[m, j] > en + w[j] + 1e-6 and cmds[m, j] < -1e-9)]
+    ok(not bad, "a battery below its corridor is never discharged further, and one above it never charged further "
+       "(%d exceptions)" % len(bad))
+    inside = sum(1 for m, j, en in held if abs(E[m, j] - en) <= w[j] + 1e-6)
+    ok(inside > 0.5 * len(held), "most held battery-minutes end inside the corridor (%d of %d)" % (inside, len(held)))
     s = rt.summary()
     ok(s["counts"]["corridor_binding_battery_minutes"] > 100, "the stand-in corrector is held by the corridor "
        "(%d battery-minutes)" % s["counts"]["corridor_binding_battery_minutes"])
@@ -413,6 +416,24 @@ def test_floors():
            "%s: %d plans, each with the current step's EV fraction and DR state in range" % (itf, len(oks)))
 
 
+def test_reference():
+    for refn in ("idle", "tou"):
+        cos, adm = make_cosim(), make_adapter_module(c4=True)
+        rt, tmp = runtime(cos, switch_on=0, stop=1440, reference=refn)
+        rec = rt.install(adm)
+        with contextlib.redirect_stdout(io.StringIO()):
+            simulate(cos, adm, 1, rt)
+        shutil.rmtree(tmp)
+        pr, pt = rt.h["p_ref"][:1440], rt.h["p_tou"][:1440]
+        want = np.zeros_like(pt) if refn == "idle" else pt
+        ok(rec["reference"] == refn and np.isfinite(pr).all() and np.array_equal(pr, want),
+           "reference %s: the no-action battery power is %s" % (refn, "zero" if refn == "idle" else "the TOU schedule"))
+    try:
+        runtime(make_cosim(), 0, 1440, reference="other"); ok(False, "an unknown reference is refused")
+    except ValueError:
+        ok(True, "")
+
+
 def test_bad_interface():
     cos = make_cosim()
     try:
@@ -432,5 +453,6 @@ if __name__ == "__main__":
     test_nominal_is_schedule()
     test_override()
     test_floors()
+    test_reference()
     test_bad_interface()
     print("test_ch6_c5: %d checks passed" % N[0])

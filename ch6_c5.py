@@ -13,7 +13,15 @@ at run time, as ch6_c4r.py does):
      current step, with the engine's rail latch and ramp limit (interface I1). Before switch-on, and whenever no
      valid plan exists, it is the engine's TOU schedule itself.
   4. The TOU schedule is also computed every minute from the measured state on shadow copies of the schedule's
-     own state (ramp and latches), as the no-action reference: p_tou.
+     own state (ramp and latches): p_tou. It is the fallback schedule and the basis of the terminal reserve.
+
+No-action reference (cfg "reference"). "tou" (dev4 to dev7, and proposal v2): the batteries on the TOU schedule.
+"idle" (default from dev8): the batteries idle. The TOU schedule depends on the state of charge (it grid-charges
+at rated power off-peak below 50 %), and the plan changes the state of charge, so under "tou" the reference of
+today is not the reference of the history it is forecast from: in DEV_C5_D7_I3F the history held rated TOU
+charging at 05:15 (state of charge 10 to 21 %), today's TOU held none (60 to 73 %), the anchor moved the forecast
+up by the difference and the plan's 1,000 kW of charging was taken as no departure (CH6_RECORD.md 3r). With
+"idle" the reference does not depend on the plan.
 
 Before switch-on the engine's tou_step is called exactly once per battery and minute on the real state, so a C5
 run equals a C4 run up to switch-on (gate 7b).
@@ -24,7 +32,7 @@ Interfaces (cfg "interface"; the plan, the corrector and everything else are the
   I2   I1 plus floors: the plan's EV curtailment and load shed of the current step are floors that C4 may deepen
        but not relax. They are applied after C4's decision, in the adapter's _apply: the EV limit becomes the lower
        of C4's and the plan's, the demand-response state the higher of C4's and the plan's.
-  I3   I1 plus a state-of-charge corridor (tube): each battery's energy is kept within +/- w of a nominal
+  I3   I1 plus a state-of-charge corridor (tube): C4 may not move a battery's energy beyond +/- w of a nominal
        trajectory. The nominal energy is the energy the battery would hold under the plan's schedule alone: it
        is advanced every minute by the schedule's command of that minute (the plan's power after the engine's
        ramp limit and rail latch, the engine's SoC update), so the measured energy minus the nominal is the
@@ -33,10 +41,11 @@ Interfaces (cfg "interface"; the plan, the corrector and everything else are the
        or after a minute with no plan, that battery's nominal is reset to the measured energy (counted). The planner's energy limits are tightened by w on each side, so the
        measured energy stays within the engine's limits whenever the nominal stays within the planner's
        (constraint tightening as in tube MPC). The corridor acts through the adapter's soc_capability, which C4
-       uses both for its decisions (its battery capability, which C4 floors at zero) and for its SoC clip at
-       injection. The corridor's bounds are signed: at the edge of the corridor the clip can require a battery
-       to charge (or discharge), which holds it at the edge when C4 would push it further out; where the
-       engine's own capability cannot meet that (a rail), the engine's limit wins and the minute is counted. Override: in a minute whose previous-minute voltages show the lowest bus
+       uses both for its decisions (its battery capability) and for its SoC clip at injection. The corridor only
+       restricts: its bounds are never below zero, so it never makes a battery charge or discharge. At the edge
+       C4 may still hold a battery idle against the schedule (the energy then leaves the corridor by at most the
+       schedule's own movement; the battery is reset at the next plan). Dev8: signed bounds (dev7) forced night
+       charging into an undervoltage and were removed (CH6_RECORD.md 3r). Override: in a minute whose previous-minute voltages show the lowest bus
        below 216 V + beta_lo, the highest bus above 253 V - beta_hi, or a PV bus above 245.5 V (beta of the plan's
        current step), the corridor is lifted and C4 has the engine's capability alone.
   I3F  I3 with the floors of I2.
@@ -106,6 +115,7 @@ class C5Runtime:
         B, J = len(self.buses), len(self.bats)
         nan = np.nan
         self.h = {"v": np.full((n, B), nan), "p": np.full((n, J), nan), "p_tou": np.full((n, J), nan),
+                  "p_ref": np.full((n, J), nan),
                   "ev_unc": np.full(n, nan), "ev_act": np.full(n, nan), "shed": np.full(n, nan),
                   "base": np.full(n, nan), "grid": np.full(n, nan), "v0": np.full((n, B), nan),
                   "pv_bus": np.full((n, len(self.pv_u)), nan), "noact_imp": np.full(n, nan)}
@@ -118,6 +128,9 @@ class C5Runtime:
         self.first_minute = None
         self.disabled = None
         self.curve_engine = None
+        self.reference = str(cfg.get("reference", "idle"))
+        if self.reference not in ("idle", "tou"):
+            raise ValueError("reference must be 'idle' or 'tou'")
         self.interface = str(cfg.get("interface", "I1"))
         if self.interface not in INTERFACES:
             raise ValueError("interface %r is not one of %s" % (self.interface, INTERFACES))
@@ -145,7 +158,7 @@ class C5Runtime:
         self.override_now = False
         self.n = {"override_minutes": 0, "corridor_binding_battery_minutes": 0, "reanchors": 0,
                   "ev_floor_minutes": 0, "dr_floor_minutes": 0,
-                  "corridor_rail_conflict_battery_minutes": 0}
+                  "corridor_outside_battery_minutes": 0}
         self.e_floor = {"ev_kwh": 0.0, "dr_kwh": 0.0}
         self._bind_seen = set()
 
@@ -185,7 +198,8 @@ class C5Runtime:
                 rt._floors(dec, minute, ev, resp_mgr)
                 return out
             adapter_module.Ch5Controller._apply = apply
-        return {"installed": True, "interface": self.interface, "switch_on_min": self.switch_on, "m": self.m,
+        return {"installed": True, "interface": self.interface, "reference": self.reference,
+                "tier_order": str(self.cfg.get("tier_order", "services_first")), "switch_on_min": self.switch_on, "m": self.m,
                 "voltage_rows": bool(self.cfg.get("voltage_rows", True)), "corridor_half_width_kwh":
                 [float(x) for x in self.w] if self.corridor else None, "tube_tighten": self.tighten,
                 "dr_fraction": self.dr_frac}
@@ -202,7 +216,7 @@ class C5Runtime:
 
     def _capability(self, b, dt_min, cap):
         """C4's battery capability (max discharge kW, max charge kW) within the corridor, unless overridden.
-        Signed: a negative discharge capability means the battery must charge at least that much."""
+        Never below zero: the corridor restricts and never commands."""
         minute = self.cur_minute
         if minute is None or minute < self.switch_on or self.override_now or self.plan is None:
             return cap
@@ -213,15 +227,11 @@ class C5Runtime:
         e = b.soc_pct / 100.0 * b.kwh_rated
         h = dt_min / 60.0
         lo, hi = en - self.w[j], en + self.w[j]                     # the corridor after this minute
-        dis_c = (e - lo) * b.eta / h if e >= lo else -(lo - e) / (b.eta * h)
-        chg_c = (hi - e) / (b.eta * h) if hi >= e else -(e - hi) * b.eta / h
+        dis_c = max(0.0, (e - lo) * b.eta / h)
+        chg_c = max(0.0, (hi - e) / (b.eta * h))
         dis, chg = min(cap[0], dis_c), min(cap[1], chg_c)
-        if -chg > dis:                                              # the corridor asks more than the engine allows
-            self.n["corridor_rail_conflict_battery_minutes"] += 1
-            if dis < 0:                                             # must charge: as much as the engine allows
-                dis, chg = -cap[1], cap[1]
-            else:                                                   # must discharge: as much as the engine allows
-                dis, chg = cap[0], -cap[0]
+        if e < lo - 1e-6 or e > hi + 1e-6:
+            self.n["corridor_outside_battery_minutes"] += 1
         if (dis < cap[0] - 1e-9 or chg < cap[1] - 1e-9) and (minute, j) not in self._bind_seen:
             self._bind_seen.add((minute, j))
             self.n["corridor_binding_battery_minutes"] += 1
@@ -252,6 +262,7 @@ class C5Runtime:
             orig_tou(b, minute, dt_min)                              # the engine's schedule, once, on the real state
             self.shadow[b.name] = {f: getattr(b, f) for f in SHADOW_FIELDS}
             self.h["p_tou"][minute, j] = b.cmd_kw
+            self.h["p_ref"][minute, j] = b.cmd_kw if self.reference == "tou" else 0.0
             return
         real = {f: getattr(b, f) for f in SHADOW_FIELDS}
         sh = self.shadow.get(b.name, real)
@@ -261,6 +272,7 @@ class C5Runtime:
         self.shadow[b.name] = {f: getattr(b, f) for f in SHADOW_FIELDS}
         p_tou = b.cmd_kw
         self.h["p_tou"][minute, j] = p_tou
+        self.h["p_ref"][minute, j] = p_tou if self.reference == "tou" else 0.0
         for f in SHADOW_FIELDS:
             setattr(b, f, real[f])
         if active:
@@ -355,10 +367,10 @@ class C5Runtime:
 
     def _reconstruct(self, t):
         h = self.h
-        if not (np.isfinite(h["v"][t]).all() and np.isfinite(h["p"][t]).all() and np.isfinite(h["p_tou"][t]).all()
+        if not (np.isfinite(h["v"][t]).all() and np.isfinite(h["p"][t]).all() and np.isfinite(h["p_ref"][t]).all()
                 and np.isfinite(h["pv_bus"][t]).all()):
             return
-        p, pt = h["p"][t][None, :], h["p_tou"][t][None, :]
+        p, pt = h["p"][t][None, :], h["p_ref"][t][None, :]
         dev = np.array([h["ev_unc"][t] - h["ev_act"][t]])
         shed = np.array([h["shed"][t]])
         w = self._w(p - pt, dev, shed)
@@ -403,6 +415,7 @@ class C5Runtime:
         V0 = self._agg(fc["lo"], st, "min").T                      # (B, K): a 15-minute step is constant anyway
         V0_hi = self._agg(fc["hi"], st, "max").T
         p_tou = self._agg(self._persist(h["p_tou"], t, k), st).T
+        p_ref = self._agg(self._persist(h["p_ref"], t, k), st).T
         ev_fc = self._agg(self._persist(h["ev_unc"], t, k), st)
         base = self._agg(self._persist(h["base"], t, k), st)
         pvb = self._agg(self._persist(h["pv_bus"], t, k), st)
@@ -415,12 +428,12 @@ class C5Runtime:
         bhi = self._agg(self.bhi[li, di], st, "max")
         blo = np.minimum(blo, self.m)
         bhi = np.minimum(bhi, P.V_HI - P.V_PV)
-        if not all(np.isfinite(a).all() for a in (V0, V0_hi, p_tou, ev_fc, base, pvb, imp)):
+        if not all(np.isfinite(a).all() for a in (V0, V0_hi, p_tou, p_ref, ev_fc, base, pvb, imp)):
             rec["reason"] = "a forecast is missing (history too short)"
             self.plans.append(rec)
             self.plan = None
             return
-        H0 = self._headroom(p_tou.T, pvb)
+        H0 = self._headroom(p_ref.T, pvb)
         fv_lo = M.vv_fraction(V0.T[:, [u["bus_index"] for u in self.units]], self.curve)
         fv_hi = M.vv_fraction(V0_hi.T[:, [u["bus_index"] for u in self.units]], self.curve)
         Q0, Q0_hi = (H0 * fv_lo).sum(axis=1), (H0 * fv_hi).sum(axis=1)
@@ -441,7 +454,7 @@ class C5Runtime:
         e0c = np.clip(e0, self.planner.emin, self.planner.emax)         # a state just past a rail is planned from it
         rec["e0_clipped_kwh"] = float(np.abs(e0c - e0).max())
         dyn = {"e0": e0c,
-               "p_prev": np.array([b.cmd_kw for b in bats]), "p_tou": np.clip(p_tou, -self._pmax()[:, None], self._pmax()[:, None]),
+               "p_prev": np.array([b.cmd_kw for b in bats]), "p_tou": np.clip(p_ref, -self._pmax()[:, None], self._pmax()[:, None]),
                "V0": V0, "V0_hi": np.maximum(V0_hi, V0), "beta_lo": blo.T if blo.ndim > 1 else np.broadcast_to(blo, (len(self.buses), Ksteps)),
                "beta_hi": bhi.T if bhi.ndim > 1 else np.broadcast_to(bhi, (len(self.buses), Ksteps)), "m": self.m,
                "ev_fc": np.maximum(ev_fc, 0.0), "load_fc": np.maximum(base, 0.0)[None, :], "pnet": imp,
@@ -469,6 +482,9 @@ class C5Runtime:
             self.plan = None
             return
         rec.update({"p_now": [float(x) for x in out["p"][:, 0]], "e_end": [float(x) for x in out["e"][:, -1]],
+                    "p_ref_now_kw": float(p_ref[:, 0].sum()), "p_tou_fc_now_kw": float(p_tou[:, 0].sum()),
+                    "V0_now": [float(x) for x in V0[:, 0]],
+                    "v_matrix_now_min": float(np.min(out["V"][:, 0])) if out.get("V") is not None else None,
                     "V0_now_min": float(V0[:, 0].min()), "beta_lo_now": float(np.asarray(dyn["beta_lo"])[:, 0].max()),
                     "tiers": out.get("tiers")})
         ev0, ld0 = float(dyn["ev_fc"][0]), float(dyn["load_fc"][0, 0])
@@ -521,7 +537,8 @@ class C5Runtime:
               "Kdr": Km[:, [self.i_dr]], "Kpv": np.zeros((len(self.buses), 0)),
               "pv_buses": [self.buses.index(b) for b in sorted({self.units[i]["bus"] for i in self.pv_u})],
               "voltage_rows": bool(self.cfg.get("voltage_rows", True)),
-              "simultaneous": str(self.cfg.get("simultaneous", "allow"))}
+              "simultaneous": str(self.cfg.get("simultaneous", "allow")),
+              "tier_order": str(self.cfg.get("tier_order", "services_first"))}
         if st["voltage_rows"]:
             st["reactive"] = {"s": self.s, "unit_bus": [u["bus_index"] for u in self.units], "bat_unit": self.jb,
                               "curve": self.curve, "Hz": Hz, "Hmin": Hmin, "kappa": kap}

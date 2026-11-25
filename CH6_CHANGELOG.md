@@ -171,3 +171,11 @@ Nothing is edited in place after a tag.
 - Tests: test_ch6_c5.py, a stand-in corrector; identity with no plan for all four interfaces, the corridor
   held, the nominal equal to the measured energy without a corrector, the override, the floors.
 - PV curtailment is not passed to C4 (no actuator in C4, no PV lever in the matrix): CH6_RECORD.md 3q.
+
+## CH6-R1.B1.dev8 (26 Nov 2026, development): services first, a corridor that only restricts, an idle reference
+- ch6_planner.py: static "tier_order" ("target_first" default, "services_first").
+- ch6_c5.py: cfg "reference" ("idle" default, "tou"), "tier_order" (default "services_first"); corridor bounds
+  never below zero; plans record the current step's reference, forecast TOU power, no-action forecast and
+  matrix-only planned voltage.
+- run_ch6.py --dev-c5 ... --reference idle|tou --tier-order services_first|target_first.
+- CH6_RECORD.md 3r: the I3F development run, its diagnosis (D-10 to D-12, M1 at deep undervoltage).
