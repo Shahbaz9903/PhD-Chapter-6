@@ -73,30 +73,67 @@ def make_cosim():
     return cos
 
 
-def make_adapter_module():
+def make_adapter_module(c4=False):
+    """c4: a stand-in corrector that pushes every battery away from its schedule (discharge on even days, charge on
+    odd days) within the capability the module's soc_capability gives, clips the total command to it, as the
+    adapter does at injection, and applies an EV limit and a DR state through _apply."""
     mod = types.SimpleNamespace()
+
+    def soc_capability(b, dt_min):
+        h = dt_min / 60.0
+        dis = max(0.0, min(b.kw_rated, (b.soc_pct - b.soc_min_pct - 1e-6) / 100.0 * b.kwh_rated * b.eta / h))
+        chg = max(0.0, min(b.kw_rated, (b.soc_max_pct - b.soc_pct - 1e-6) / 100.0 * b.kwh_rated / b.eta / h))
+        return dis, chg
 
     class Ch5Controller:
         def __init__(self):
             self.h = types.SimpleNamespace(final_v=None, dss=types.SimpleNamespace(get_total_power_kw=lambda: 900.0))
+            self.decs = []
 
         def __call__(self, voltages, current_dr, minute, bess_list, ev, resp_mgr):
             for b in bess_list:
                 b.tou_step(minute, 1.0)
+            if c4:
+                sign = 1.0 if (minute // 1440) % 2 == 0 else -1.0
+                for b in bess_list:
+                    dis, chg = mod.soc_capability(b, 1.0)          # looked up at call time, as in the adapter
+                    b.cmd_kw = float(np.clip(b.cmd_kw + sign * 0.6 * b.kw_rated, -chg, dis))
+                    dis, chg = mod.soc_capability(b, 1.0)
+                    b.cmd_kw = float(np.clip(b.cmd_kw, -chg, dis))
+                hod = (minute % 1440) / 60.0
+                dec = types.SimpleNamespace(ev_limit_pct=60.0 if 18 <= hod < 18.5 else 100.0,
+                                            resp_dr_frac=0.5 if 18 <= hod < 18.25 else 0.0)
+                self._apply(dec, minute, bess_list, ev, resp_mgr, {})
             return {}
 
+        def _apply(self, dec, minute, bess_list, ev, resp_mgr, bg):
+            ev.set_limit(dec.ev_limit_pct)
+            resp_mgr.set_dr(dec.resp_dr_frac)
+            self.decs.append((minute, ev.power_limit_pct, resp_mgr.dr))
+            return dec
+
+    mod.soc_capability = soc_capability
     mod.Ch5Controller = Ch5Controller
     return mod
 
 
 class EV:
     actual_kw = 0.0
+    power_limit_pct = 100.0
+
+    def set_limit(self, pct):
+        self.power_limit_pct = float(np.clip(pct, 0.0, 100.0))
 
     def get_uncontrolled_power(self, m):
         return 100.0 if 17 * 60 <= m % 1440 < 19 * 60 else 0.0
 
 
 class Resp:
+    dr = 0.0
+
+    def set_dr(self, x):
+        self.dr = float(np.clip(x, 0.0, 1.0))
+
     def total_curtailed_kW(self):
         return 0.0
 
@@ -114,6 +151,7 @@ def simulate(cos, adm, days, rt=None, check=None):
     pv = cos.PVInterpolator()
     ev, resp = EV(), Resp()
     cmds = []
+    soc = []
     for m in range(days * 1440):
         pv.get_all_kw(m)
         if check is not None:
@@ -129,16 +167,20 @@ def simulate(cos, adm, days, rt=None, check=None):
         v = 225.0 - 4.0 * np.cos((hod - 15.0) * np.pi / 12.0) + K["K"][:, cols] @ p
         ad.h.final_v = {str(bb): float(x) / 250.0 for bb, x in zip(K["buses"], v)}
         cmds.append(p)
+        soc.append([b.soc_pct for b in bats])
+    simulate.soc = np.array(soc)
+    simulate.ad = ad
     return np.array(cmds), bats
 
 
-def runtime(cos, switch_on, stop):
+def runtime(cos, switch_on, stop, **extra):
     tmp = tempfile.mkdtemp()
     eng = TV._write(tmp, "eng.py", TV.FAKE_ENGINE)
     cfg = {"engine_path": eng, "s": [0.0295] * 8 + [0.0351], "curve_v": list(TV.CURVE), "k_file": ch6_kmap.k_file(7, 1),
            "switch_on_min": switch_on, "target_v": 222.0, "stop_min": stop, "time_budget_s": 30.0,
            "backoffs": {"lead_edges_h": [0, 1, 4, 24, 48], "tod_edges_h": [0, 6, 12, 18, 24],
                         "beta_lo": [[1.0] * 4] * 4, "beta_hi": [[1.0] * 4] * 4}}
+    cfg.update(extra)
     rt = ch6_c5.C5Runtime(cos, cfg)
     return rt, tmp
 
@@ -214,8 +256,181 @@ def test_wrong_curve():
        "a curve in force other than the model's disables the planner; every re-plan records why")
 
 
+def test_no_plan_identity_all_interfaces():
+    """With the planner never on, every interface leaves the corrector's run bit for bit as without C5."""
+    cosA, admA = make_cosim(), make_adapter_module(c4=True)
+    ref, _ = simulate(cosA, admA, 2)
+    ref_dec = list(simulate.ad.decs)
+    for itf in ("I1", "I2", "I3", "I3F"):
+        cosB, admB = make_cosim(), make_adapter_module(c4=True)
+        rt, tmp = runtime(cosB, switch_on=10 ** 6, stop=2 * 1440, interface=itf)
+        rt.install(admB)
+        got, _ = simulate(cosB, admB, 2, rt)
+        shutil.rmtree(tmp)
+        ok(np.array_equal(ref, got) and simulate.ad.decs == ref_dec, "%s before switch-on: commands, EV limits and DR "
+           "states equal the plain run's, bit for bit" % itf)
+
+
+def test_corridor():
+    cos, adm = make_cosim(), make_adapter_module(c4=True)
+    rt, tmp = runtime(cos, switch_on=0, stop=4 * 1440, interface="I3")
+    rec = rt.install(adm)
+    trace = []
+
+    def check(m, rt_):                                    # before the controller acts at minute m
+        trace.append((m, rt_.plan is not None))
+    ens = {}
+    orig_cap = rt._capability
+
+    def cap(b, dt, c):
+        j = rt.bat_names.index(b.name)
+        m = rt.cur_minute
+        n0 = rt.n["corridor_rail_conflict_battery_minutes"]
+        out = orig_cap(b, dt, c)
+        held = (rt.plan is not None and not rt.override_now and rt.e_nom_t[j] == m
+                and rt.n["corridor_rail_conflict_battery_minutes"] == n0)
+        if held:
+            ens.setdefault((m, j), rt.e_nom[j])
+        else:
+            ens[(m, j)] = None
+        return out
+    rt._capability = cap
+    with contextlib.redirect_stdout(io.StringIO()):
+        cmds, bats = simulate(cos, adm, 4, rt, check=check)
+    shutil.rmtree(tmp)
+    kwh = np.array([b.kwh_rated for b in bats])
+    E = simulate.soc / 100.0 * kwh[None, :]
+    w = np.array(rec["corridor_half_width_kwh"])
+    ok(np.allclose(w, 0.1 * 0.84 * kwh), "half-width = 10 %% of the usable energy (%s kWh)" % np.round(w, 1))
+    held = [(m, j, en) for (m, j), en in ens.items() if en is not None]
+    bad = [(m, j, float(E[m, j] - en)) for m, j, en in held if abs(E[m, j] - en) > w[j] + 1e-6]
+    ok(len(held) > 10000 and not bad, "after every battery-minute with a plan, no override and no rail conflict, the "
+       "battery lies within its corridor (%d battery-minutes, %d outside: %s)" % (len(held), len(bad), bad[:3]))
+    # the nominal is the schedule alone: with no corrector it equals the measured energy
+    s = rt.summary()
+    ok(s["counts"]["corridor_binding_battery_minutes"] > 100, "the stand-in corrector is held by the corridor "
+       "(%d battery-minutes)" % s["counts"]["corridor_binding_battery_minutes"])
+    ok(abs(rt.planner.emin - (rt.emin0 + w)).max() < 1e-9 and abs(rt.planner.emax - (rt.emax0 - w)).max() < 1e-9,
+       "the planner's energy limits are tightened by the half-width")
+    # nominal carried across plans: a plan issued at t starts from the previous plan's nominal unless re-anchored
+    oks = [p for p in rt.plans if p["ok"]]
+    ok(all("reanchored" in p for p in oks), "each plan records the batteries whose nominal was reset")
+    # without the corridor the same corrector leaves the band
+    cos2, adm2 = make_cosim(), make_adapter_module(c4=True)
+    rt2, tmp2 = runtime(cos2, switch_on=0, stop=4 * 1440, interface="I1")
+    rt2.install(adm2)
+    with contextlib.redirect_stdout(io.StringIO()):
+        simulate(cos2, adm2, 4, rt2)
+    shutil.rmtree(tmp2)
+    E2 = simulate.soc / 100.0 * kwh[None, :]
+    spread = np.abs(E2[1500:] - E[1500:]).max()
+    ok(spread > w.max(), "under I1 the same corrector moves the batteries further than the corridor allows (%.0f kWh)"
+       % spread)
+
+
+def test_nominal_is_schedule():
+    cos, adm = make_cosim(), make_adapter_module(c4=False)
+    rt, tmp = runtime(cos, switch_on=0, stop=3 * 1440, interface="I3")
+    rt.install(adm)
+    gaps = []
+
+    def check(m, rt_):
+        if m > 0 and rt_.plan is not None and (rt_.e_nom_t == m - 1).all():
+            gaps.append(np.abs(rt_.e_nom - simulate_soc_now(rt_)).max())
+    bats_ref = {}
+
+    def simulate_soc_now(rt_):
+        return np.array([b.soc_pct / 100.0 * b.kwh_rated for b in bats_ref["b"]])
+    orig = rt._battery_step
+
+    def bstep(b, minute, dt, o):
+        bats_ref.setdefault("all", {})[b.name] = b
+        bats_ref["b"] = [bats_ref["all"][n] for n in rt.bat_names if n in bats_ref["all"]]
+        return orig(b, minute, dt, o)
+    rt._battery_step = bstep
+    with contextlib.redirect_stdout(io.StringIO()):
+        simulate(cos, adm, 3, rt, check=check)
+    shutil.rmtree(tmp)
+    ok(len(gaps) > 1000 and max(gaps) < 1e-6, "with no corrector the nominal energy equals the measured energy "
+       "(%d minutes, largest gap %.2e kWh)" % (len(gaps), max(gaps) if gaps else -1))
+
+
+def test_override():
+    cos, adm = make_cosim(), make_adapter_module(c4=True)
+    bk = {"lead_edges_h": [0, 1, 4, 24, 48], "tod_edges_h": [0, 6, 12, 18, 24],
+          "beta_lo": [[9.0] * 4] * 4, "beta_hi": [[1.0] * 4] * 4}      # capped at m = 7 V: threshold 223 V
+    rt, tmp = runtime(cos, switch_on=0, stop=3 * 1440, interface="I3", backoffs=bk)
+    rt.install(adm)
+    seen = []
+    orig_cap = rt._capability
+
+    def cap(b, dt, c):
+        out = orig_cap(b, dt, c)
+        if rt.override_now:
+            seen.append(out == c)
+        return out
+    rt._capability = cap
+    with contextlib.redirect_stdout(io.StringIO()):
+        simulate(cos, adm, 3, rt)
+    shutil.rmtree(tmp)
+    n = rt.summary()["counts"]["override_minutes"]
+    ok(n > 0 and len(seen) > 0 and all(seen), "in override minutes (%d) the corrector has the engine's capability" % n)
+    vmin = np.nanmin(rt.h["v"], axis=1)
+    ok(np.nanmin(vmin) < 223.0, "the stand-in's voltages do fall below the override threshold")
+
+
+def test_floors():
+    cos, adm = make_cosim(), make_adapter_module(c4=True)
+    rt, tmp = runtime(cos, switch_on=0, stop=1440, interface="I2")
+    rt.install(adm)
+    shutil.rmtree(tmp)
+    ad, ev, resp = adm.Ch5Controller(), EV(), Resp()
+    rt.plan = {"t": 0, "p_now": np.zeros(len(rt.bat_names)), "ev_frac_now": 0.5, "dr_now": 0.4, "blo_now": 0.0,
+               "bhi_now": 0.0}
+    rt.cur_minute = 5
+    dec = types.SimpleNamespace(ev_limit_pct=80.0, resp_dr_frac=0.1)
+    ad._apply(dec, 5, [], ev, resp, {})
+    ok(ev.power_limit_pct == 50.0 and abs(resp.dr - 0.4) < 1e-12, "a plan deeper than C4 sets the floors: EV 50 %, DR 0.4")
+    dec = types.SimpleNamespace(ev_limit_pct=30.0, resp_dr_frac=0.7)
+    ad._apply(dec, 6, [], ev, resp, {})
+    ok(ev.power_limit_pct == 30.0 and abs(resp.dr - 0.7) < 1e-12, "C4 deeper than the plan keeps its own decision")
+    rt.plan = None
+    dec = types.SimpleNamespace(ev_limit_pct=90.0, resp_dr_frac=0.0)
+    ad._apply(dec, 7, [], ev, resp, {})
+    ok(ev.power_limit_pct == 90.0 and resp.dr == 0.0, "with no plan C4's decision stands")
+    ok(rt.n["ev_floor_minutes"] == 1 and rt.n["dr_floor_minutes"] == 1 and abs(rt.e_floor["dr_kwh"] - 0.3 * 0.3 * 600 / 60) < 1e-9,
+       "floor minutes and the energy the floors added are counted")
+    # a whole run with I2 and I3F solves and records the plan's EV and shed of the current step
+    for itf in ("I2", "I3F"):
+        cos2, adm2 = make_cosim(), make_adapter_module(c4=True)
+        rt2, tmp2 = runtime(cos2, switch_on=0, stop=2 * 1440 + 60, interface=itf, target_v=226.0)
+        rt2.install(adm2)
+        with contextlib.redirect_stdout(io.StringIO()):
+            simulate(cos2, adm2, 2, rt2)
+        shutil.rmtree(tmp2)
+        oks = [p for p in rt2.plans if p["ok"]]
+        ok(len(oks) > 50 and all(0.0 <= p["ev_frac_now"] <= 0.8 and 0.0 <= p["dr_now"] <= 1.0 for p in oks),
+           "%s: %d plans, each with the current step's EV fraction and DR state in range" % (itf, len(oks)))
+
+
+def test_bad_interface():
+    cos = make_cosim()
+    try:
+        runtime(cos, 0, 1440, interface="I4")
+    except ValueError:
+        ok(True, "an unknown interface is refused")
+    else:
+        ok(False, "an unknown interface is refused")
+
+
 if __name__ == "__main__":
     test_identity_before_switch_on()
     test_planning()
     test_wrong_curve()
+    test_no_plan_identity_all_interfaces()
+    test_corridor()
+    test_nominal_is_schedule()
+    test_override()
+    test_floors()
+    test_bad_interface()
     print("test_ch6_c5: %d checks passed" % N[0])

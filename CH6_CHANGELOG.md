@@ -154,3 +154,20 @@ Nothing is edited in place after a tag.
 - ch6_vrows.py (new), ch6_planner.py (option "reactive", option "simultaneous", throughput term in tier C).
 - ch6_c5.py (new), ch6_backoffs_1b.json (new), run_ch6.py --dev-c5.
 - Tests: test_ch6_vrows.py, test_ch6_c5.py (new). Phase 1 runs are unaffected: run_ch6.py --run is unchanged.
+
+## CH6-R1.B1.dev5 (25 Nov 2026, development)
+- ch6_c5.py: terminal reserve from the TOU forecast; run_ch6.py --dev-c5 smoke7_c4only (C4 with the planner never on).
+
+## CH6-R1.B1.dev6 (25 Nov 2026, development)
+- run_ch6.py --dev-c5 D7 (development run over D); CH6_RECORD.md: the dev5 runs.
+
+## CH6-R1.B1.dev7 (25 Nov 2026, development): interfaces I2, I3 and I3F
+- ch6_c5.py: cfg "interface" (I1, I2, I3, I3F), "width_mult", "corridor_frac", "tube_tighten". I2 applies the
+  plan's EV curtailment and load shed of the current step as floors after C4's decision (adapter _apply). I3
+  keeps each battery within +/- w of a nominal energy advanced by the schedule's own command, through the
+  adapter's soc_capability (signed bounds), with the planner's energy limits tightened by w and a voltage
+  override. I3F is I3 with the floors. With no plan every interface leaves C4 as it is.
+- run_ch6.py --dev-c5 ... --interface I1|I2|I3|I3F --width 0|1|2.
+- Tests: test_ch6_c5.py, a stand-in corrector; identity with no plan for all four interfaces, the corridor
+  held, the nominal equal to the measured energy without a corrector, the override, the floors.
+- PV curtailment is not passed to C4 (no actuator in C4, no PV lever in the matrix): CH6_RECORD.md 3q.

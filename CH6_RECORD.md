@@ -547,6 +547,43 @@ volt-var); gate 1a uses it for one diagnostic if it passes the pairing checks.
   only. Plan given in reply: corridor interface with the plan's EV, shedding and PV passed to C4; the DNSP
   envelope and event; the ablation arms; HVAC events after gate 3.
 
+## 3q. Part 1b, the plan's other levers reach C4: interfaces I2, I3 and I3F (build CH6-R1.B1.dev7, 25 Nov 2026; development)
+The author's instruction (25 Nov): C5 is to be an integrated G2B controller that optimises a range of variables,
+not voltages alone. Item 1 of the plan given in reply: the corridor interface, with the planner's EV, shedding
+and PV plans passed to C4.
+
+What was built (ch6_c5.py; g2b_engine.py and the adapter unedited, methods replaced in the run's process only):
+- I2, floors: after C4's decision each minute, the EV limit becomes the lower of C4's and 100 (1 - c/E), with
+  c the plan's EV curtailment and E the EV forecast of the current step, and the demand-response state the
+  higher of C4's and r / (0.30 x base forecast), with r the plan's shed. C4 may deepen either, never relax it.
+- I3, corridor: the nominal energy of each battery is advanced every minute by the schedule's own command (the
+  plan's power after the engine's ramp and rail latch), so measured minus nominal is the energy C4's corrections
+  moved; the half-width w is 10 % of the battery's usable energy (SBRC 50.4 kWh, the 455 kWh batteries
+  38.2 kWh). The corridor is imposed through the adapter's soc_capability, which C4 uses for its decisions and
+  for its clip at injection; its bounds are signed, so at the edge the clip holds the battery there. The planner
+  starts from the nominal energy while the measured one is inside the corridor (otherwise it is reset and
+  counted) and its energy limits are tightened by w (constraint tightening, as in tube MPC; Mayne, Seron and
+  Rakovic, Automatica 41 (2005) 219-224, to be checked against the paper before it is cited). Override: in a
+  minute whose previous-minute voltages show the lowest bus below 216 V + beta_lo, the highest above
+  253 V - beta_hi or a PV bus above 245.5 V, the corridor is lifted.
+- I3F: I3 with the floors of I2.
+
+Deviations and open points, recorded before any run with them:
+- The proposal (Section 5.3) splits C4's battery levers inside C4, with energy outside the corridor in a last
+  cost class usable only for voltage. C4 is not edited here, so the override is decided outside C4 from the
+  previous minute's measured voltages. Within the corridor C4 acts as in Chapter 5.
+- The proposal's width basis (95th percentile of C4's energy beyond its schedule over 4-hour windows) was found
+  unusable (F-2). The 10 % of usable energy is a design value chosen without outcome data, to be fixed in
+  Part 1b; the sensitivity at 0 and 2 x stays.
+- The proposal logged the plan's EV curtailment and shed without imposing them under I3. I3F imposes them, in
+  answer to the author's scope instruction; which interface is C5's headline one is to be decided in Part 1b.
+- C4's battery-depletion taper (bess_energy_kwh) still reads the engine's rails, not the corridor.
+- In C5 runs under I3 or I3F, the run metadata's SoC-clip counts include clips made by the corridor.
+- PV curtailment is not passed: C4 has no PV actuator (PV is curtailed only by the inverters' volt-watt
+  response) and the registered matrix has no PV lever, so the planner's PV variables stay at zero. Adding it
+  needs an actuator written as a run-time hook and new probe runs for the matrix column; not started.
+- Tests on a stand-in plant only (test_ch6_c5.py, 105 checks). Nothing has run in the co-simulation yet.
+
 ## 4. Open design points
 - D-1. Tier B counts EV, load and PV energy lost but not storage losses. With a full battery under PV
   overvoltage the optimum cycles the battery to turn curtailed PV into losses (test T7: 71.3 kWh against
