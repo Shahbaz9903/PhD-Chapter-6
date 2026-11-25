@@ -155,7 +155,8 @@ def check(man):
 
 DEV_C5 = {"smoke7": ("7", "1", ["--smoke", "--period", "jan"]),
           "smoke25": ("25", "9", ["--smoke", "--period", "jan"]),
-          "smoke7_c4only": ("7", "1", ["--smoke", "--period", "jan"])}     # the same run with the planner never on
+          "smoke7_c4only": ("7", "1", ["--smoke", "--period", "jan"]),     # the same run with the planner never on
+          "D7": ("7", "1", ["--weeks", "2"])}                                # the development fortnight D, logged 2 to 15 Jan
 
 
 def dev_c5(which, attempt_label):
@@ -184,7 +185,7 @@ def dev_c5(which, attempt_label):
            "switch_on_min": 10 ** 9 if which.endswith("c4only") else 0, "target_v": 222.0,
            "backoffs": {"lead_edges_h": bk["lead_edges_h"], "tod_edges_h": bk["tod_edges_h"],
                         "beta_lo": bk["alpha_0.05"]["beta_lo"], "beta_hi": bk["alpha_0.05"]["beta_hi"]},
-           "voltage_rows": True, "time_budget_s": 60.0, "stop_min": 2 * 1440, "scale_s": scale,
+           "voltage_rows": True, "time_budget_s": 60.0, "stop_min": (2 if "--smoke" in extra else 15) * 1440, "scale_s": scale,
            "simultaneous": "allow"}
     import ch5_adapter
     base_load = run_ch5.load_module

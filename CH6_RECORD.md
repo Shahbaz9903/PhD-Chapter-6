@@ -523,6 +523,15 @@ volt-var); gate 1a uses it for one diagnostic if it passes the pairing checks.
   the present state, shortfall priced at the peak tariff in tier C (a candidate setting, to be chosen on D);
   --dev-c5 smoke7_c4only: the same development run with the planner never switched on, for comparison.
 
+- 25 Nov 20:03: development runs DEV_C5_smoke7_2 (dev5, terminal reserve) and DEV_C5_smoke7_c4only_1 (same two
+  days, planner never on). Logged day, services cut S: C4 alone 22.6 kWh (EV 3.9, shed 18.7); C5 without the
+  reserve (run 1) 9.8 kWh; C5 with it 0.5 kWh. No minute below 220 V in any (lowest 220.3, 220.6, 220.65 V).
+  But both C5 runs end the day with the batteries at a mean 14 % state of charge against 50 % for C4 alone,
+  about 1,150 kWh less stored: the reserve sits in tier C and the services-cut tiers above it use the energy.
+  A one-day comparison therefore favours C5 unfairly; it is judged over a fortnight. Re-plans solved 95 of 95
+  possible, median 0.84 s, largest 3.2 s. Next: a development run over D (--dev-c5 D7) against the open C4
+  run of D at 222 V.
+
 ## 4. Open design points
 - D-1. Tier B counts EV, load and PV energy lost but not storage losses. With a full battery under PV
   overvoltage the optimum cycles the battery to turn curtailed PV into losses (test T7: 71.3 kWh against
