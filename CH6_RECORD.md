@@ -656,6 +656,36 @@ with relaxed hard rows, wall 35.7 min.
 - Next development runs on dev8: I1 (the corridor against power tracking on one build), then I3F at widths 0
   and 2.
 
+## 3t. Development runs on dev8: I1, and I3F at widths 0 and 2 (27 Nov 2026)
+Fortnight D, C4 at 222 V, idle reference, services_first. Exploratory, not campaign results. Cost: feeder import
+at the TOU energy prices (12.503 and 10.403 c/kWh; no demand or network charge), with the end-of-window
+difference in stored energy against C4 bought back off-peak through a 0.95 efficiency.
+
+| Run | S (kWh) | EV | shed | N216 | L (V) | import (kWh) | end stored (kWh) | throughput (kWh) | cost, end state adjusted |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| C4 | 8,766 | 2,595 | 6,172 | 0 | 219.92 | 242,692 | 3,118 | 42,481 | $27,493 |
+| C5 I1 | 4,670 | 1,716 | 2,954 | 0 | 219.88 | 246,071 | 2,072 | 57,428 | $27,900 |
+| C5 I3F x1 | 5,508 | 1,791 | 3,717 | 0 | 219.98 | 244,543 | 1,682 | 49,755 | $27,835 |
+| C5 I3F x0 | 5,987 | 2,393 | 3,595 | 0 | 219.97 | 244,780 | 2,015 | 54,951 | $27,758 |
+| C5 I3F x2 | 5,578 | 1,466 | 4,112 | 0 | 219.98 | 244,112 | 1,645 | 43,006 | $27,868 |
+
+Throughput: the sum of |battery power| over the window. All C5 runs: 1,343 of 1,440 re-plans solved (the
+first day has no forecast), 1 to 3 plans with relaxed hard rows, median solve 0.60 to 0.79 s, maximum 1.5 to
+2.1 s, no override minute. The plans cut 43 kWh of EV in the I1 run and none in the others.
+
+Reading (one fortnight of development data; no test):
+- Power tracking (I1) cut the least: 47 % below C4 and 15 % below I3F x1. The corridor lowers battery
+  throughput (x2 is within 1.2 % of C4's) and raises services cut; on D it trades one for the other and does not
+  improve services cut, which is where the proposal placed it (I3 as C5's interface).
+- Width: x0 cut the most; x1 and x2 differ by 70 kWh. The width runs change two things at once, the corridor and
+  the tightening of the planner's energy limits (by 2 w in all: 20 % of usable energy at x1, 40 % at x2), so they
+  do not isolate the width.
+- Every C5 run cost 1.0 to 1.5 % more than C4 at equal end state ($265 to $407 over the fortnight). The TOU spread
+  (2.1 c/kWh) is smaller than the round-trip loss on the extra throughput; services rank above cost in the
+  planner's order, as Part 1a Section 12 states the order of aims.
+- Which interface C5 carries is a development choice to be registered in Part 1b with its rule, before any
+  evaluation run; a choice other than I3 is a deviation from proposal v2 to be disclosed.
+
 ## 4. Open design points
 - D-1. Tier B counts EV, load and PV energy lost but not storage losses. With a full battery under PV
   overvoltage the optimum cycles the battery to turn curtailed PV into losses (test T7: 71.3 kWh against
