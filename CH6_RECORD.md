@@ -636,6 +636,26 @@ Changes in dev8 (the author's approval, 26 Nov 03:07: "Yes go ahead"):
 4. Plans now record the reference and forecast TOU power of the current step, the no-action forecast per bus and
    the matrix-only planned voltage, so a plan can be checked against the plant after the run.
 
+## 3s. Development run DEV_C5_D7_I3F_dev8 (dev8, 26 Nov 2026)
+Fortnight D, C4 at 222 V with C5 under I3F (corridor 1 x, floors), idle reference, services_first. Exploratory,
+not a campaign result. S 5,508 kWh (EV 1,791, shed 3,717) against C4 alone 8,766 kWh (37 % less) and C5 I1 on
+dev6 5,742 kWh; N216 0; L 219.98 V (C4 219.92 V); feeder import 244,543 kWh (C4 242,692). 1,343 of 1,440
+re-plans solved (the 97 others: the first day, no forecast yet), median solve 0.61 s, maximum 1.49 s, 2 plans
+with relaxed hard rows, wall 35.7 min.
+- The plans cut no EV and shed no load in any step (planned 0 kWh, floors applied 0 minutes): with services
+  ranked first, the hard rows never needed them on D. Every cut in the run is C4's own. Under I3F on D the
+  floors therefore did nothing, and I3 would differ from I3F only through C4's response to a different state.
+- Corridor: binding 62,398 battery-minutes, a battery outside its corridor 11,564 battery-minutes (held idle
+  at the edge), 0 override minutes, 97 resets.
+- Stored energy (seven batteries): start 2,890 kWh in both; end 1,682 kWh (C5) against 3,118 kWh (C4). The end
+  of D is a Sunday, when TOU refills the fleet; at 06:00 on weekdays C5 held 2,269 to 2,627 kWh against C4's
+  1,689 to 2,248 kWh, and at 17:00 on weekdays 388 to 1,918 kWh against 340 to 571 kWh. The difference at the
+  end is a weekend effect of the end date, not a steady drain, but the import comparison is not at equal stored
+  energy: 1,436 kWh more is left to be bought back after the window. To be settled by the terminal-reserve
+  design and by a KPI at equal end state in Part 1b.
+- Next development runs on dev8: I1 (the corridor against power tracking on one build), then I3F at widths 0
+  and 2.
+
 ## 4. Open design points
 - D-1. Tier B counts EV, load and PV energy lost but not storage losses. With a full battery under PV
   overvoltage the optimum cycles the battery to turn curtailed PV into losses (test T7: 71.3 kWh against
