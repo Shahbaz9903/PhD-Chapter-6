@@ -725,6 +725,35 @@ Deviations and open points, recorded before any run with them:
 - Tests on stand-ins only (test_ch6_envelope.py, 38 checks).
 - Development runs proposed on D at 7 MVA, PV x1, C4 at 222 V, I1: C5, C5-NV and C4E at each level (6 runs).
 
+## 3v. Development runs of the envelope on dev9 (27 Nov 2026)
+Six runs on D (C4 at 222 V, interface I1, idle reference, services first), labels DEV_C5_D7_EnvF_* and EnvT_*.
+Exploratory, not campaign results. Scored with ch6_envelope.compliance; cost as in 3t.
+
+| Arm | Level | S (kWh) | over (kWh) | minutes over | largest excess (kW) | intervals over, strict and 0.25 kW | cost, end state adjusted | stored at end (kWh) |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| C4E | flexible | 9,437 | 3.1 | 124 | 25.1 | 18, 16 | $27,424 | 3,117 |
+| C5 | flexible | 4,681 | 2.0 | 112 | 15.0 | 15, 12 | $27,879 | 2,250 |
+| C5-NV | flexible | 9,732 | 3.2 | 123 | 25.4 | 21, 15 | $27,415 | 349 |
+| C4E | tight | 9,961 | 28.2 | 1,797 | 30.3 | 354, 208 | $27,421 | 3,099 |
+| C5 | tight | 4,735 | 21.5 | 1,478 | 20.9 | 267, 155 | $27,905 | 1,630 |
+| C5-NV | tight | 9,131 | 22.1 | 1,401 | 25.8 | 245, 145 | $27,490 | 641 |
+
+No run had a minute below 216 V (L 219.63 to 220.78 V). Without the envelope, against the flexible level: C1
+3,539 kWh over in 1,556 minutes, C4 568 kWh in 305, C5 I1 (dev8) 558 kWh in 338.
+- Step-downs (5 and 10 Jan): no arm met the strict test before the last minutes (time to comply 166 to 178 of 180
+  minutes); C5's first step-down had 1 minute over. The residual excess (up to 15 to 30 kW) comes from the hook's
+  estimate (-1 kW per kW, losses and voltage-dependent loads neglected): a margin below the limit is needed.
+- At 16:30 on 5 Jan C4E and C5-NV held 344 and 347 kWh (the floor), C5 1,629 kWh. Hook energy over D (flexible),
+  battery, EV, shed: C4E 21, 223, 302 kWh; C5 55, 124, 246; C5-NV 28, 213, 296. Tight: C4E 4,705, 285, 351;
+  C5 1,956, 129, 249; C5-NV 1,333, 268, 334.
+- C5-NV ended D with 349 kWh (flexible) and 641 kWh (tight) stored: without the voltage rows the planner spends the
+  batteries on energy cost.
+- Plans: 1,342 or 1,343 of 1,440 solved; one failure in EnvF_C5 at minute 5265 (4 Jan 15:45), tier C, solver status
+  4, not yet examined. Median solve 0.66 to 0.69 s (C5), 0.05 s (C5-NV); maximum 2.13 s.
+- C5 discharged up to 925 kW between 16:45 and 17:00 on 5 Jan, before the step-down, taking import below zero; the
+  reason in the plan has not been examined.
+- Figures (b1_plots.py), the progress document of 27 Nov and deck v7 were made from these files.
+
 ## 4. Open design points
 - D-1. Tier B counts EV, load and PV energy lost but not storage losses. With a full battery under PV
   overvoltage the optimum cycles the battery to turn curtailed PV into losses (test T7: 71.3 kWh against
