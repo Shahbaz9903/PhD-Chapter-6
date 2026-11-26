@@ -159,9 +159,12 @@ DEV_C5 = {"smoke7": ("7", "1", ["--smoke", "--period", "jan"]),
           "D7": ("7", "1", ["--weeks", "2"])}                                # the development fortnight D, logged 2 to 15 Jan
 
 
-def dev_c5(which, attempt_label, interface="I1", width_mult=1.0, reference="idle", tier_order="services_first"):
+def dev_c5(which, attempt_label, interface="I1", width_mult=1.0, reference="idle", tier_order="services_first",
+           envelope=None, c4_only=False, voltage_rows=True):
     """A development run of C5 (not a campaign run): C4 at 222 V with the planner above it from minute 0.
-    Its files are named DEV_C5_<which>_<label>, never a campaign name, and nothing is overwritten."""
+    Its files are named DEV_C5_<which>_<label>, never a campaign name, and nothing is overwritten.
+    envelope: None, "flexible" or "tight" (ch6_envelope.py): the planner's envelope rows and the minute hook.
+    c4_only: the planner is never switched on (with an envelope: the C4E arm). voltage_rows=False: C5-NV."""
     import ch6_c5
     import ch6_kmap
     src, pv, extra = DEV_C5[which]
@@ -182,12 +185,13 @@ def dev_c5(which, attempt_label, interface="I1", width_mult=1.0, reference="idle
     scale = float(abs(kc).mean() / abs(k7).mean())            # s fitted at 7 MVA; scaled with the matrix elsewhere
     cfg = {"engine_path": eng, "s": model["s_v_per_kvar"], "curve_v": model["curve_v"],
            "k_file": ch6_kmap.k_file(int(src), int(pv)),
-           "switch_on_min": 10 ** 9 if which.endswith("c4only") else 0, "target_v": 222.0,
+           "switch_on_min": 10 ** 9 if (which.endswith("c4only") or c4_only) else 0, "target_v": 222.0,
            "backoffs": {"lead_edges_h": bk["lead_edges_h"], "tod_edges_h": bk["tod_edges_h"],
                         "beta_lo": bk["alpha_0.05"]["beta_lo"], "beta_hi": bk["alpha_0.05"]["beta_hi"]},
-           "voltage_rows": True, "time_budget_s": 60.0, "stop_min": (2 if "--smoke" in extra else 15) * 1440, "scale_s": scale,
+           "voltage_rows": bool(voltage_rows), "time_budget_s": 60.0, "stop_min": (2 if "--smoke" in extra else 15) * 1440, "scale_s": scale,
            "simultaneous": "allow", "interface": interface, "width_mult": float(width_mult),
-           "reference": reference, "tier_order": tier_order}
+           "reference": reference, "tier_order": tier_order,
+           "envelope": {"level": envelope} if envelope else None}
     import ch5_adapter
     base_load = run_ch5.load_module
     holder = {}
@@ -198,6 +202,12 @@ def dev_c5(which, attempt_label, interface="I1", width_mult=1.0, reference="idle
             rt = ch6_c5.C5Runtime(mod, cfg)
             holder["rt"] = rt
             holder["rec"] = rt.install(ch5_adapter)
+            if envelope:
+                import ch6_envelope
+                hk = ch6_envelope.EnvelopeHook(mod, rt.env)
+                holder["hook"] = hk
+                holder["rec"]["envelope_hook"] = hk.install(ch5_adapter)
+                print("[ch6] DEV envelope installed: %s" % json.dumps(holder["rec"]["envelope_hook"]))
             print("[ch6] DEV C5 installed: interface %s, width x%g, reference %s, tiers %s, switch-on minute %s, "
                   "m = %.1f V, s scaled by %.3f" % (interface, float(width_mult), reference, tier_order,
                                                    cfg["switch_on_min"], rt.m, scale))
@@ -213,6 +223,9 @@ def dev_c5(which, attempt_label, interface="I1", width_mult=1.0, reference="idle
         summ = rt.summary()
         summ.update(holder.get("rec", {}))
         summ["wall_seconds"] = time.time() - t0
+        summ["c4_only"] = bool(c4_only)
+        if holder.get("hook") is not None:
+            summ["envelope_hook_counts"] = holder["hook"].summary()
         with open(os.path.join(out_dir, tag + "_c5_summary.json"), "w", encoding="utf-8") as f:
             json.dump(summ, f, indent=1, default=str)
         print("[ch6] DEV C5 summary: %s" % json.dumps(summ, default=str))
@@ -235,12 +248,19 @@ def main():
                     help="with --dev-c5: the planner's no-action reference for the batteries (default idle)")
     ap.add_argument("--tier-order", default="services_first", choices=("services_first", "target_first"),
                     help="with --dev-c5: the planner's tier order (default services_first)")
+    ap.add_argument("--envelope", choices=("flexible", "tight"),
+                    help="with --dev-c5: the DNSP import envelope (ch6_envelope.py) in the planner and every minute")
+    ap.add_argument("--c4-only", action="store_true",
+                    help="with --dev-c5: the planner is never switched on (with --envelope: the C4E arm)")
+    ap.add_argument("--no-voltage-rows", action="store_true",
+                    help="with --dev-c5: the planner without its voltage rows and voltage tier (C5-NV)")
     a = ap.parse_args()
     if a.dev_c5:
         if a.run or a.check:
             ap.error("--dev-c5 is given alone")
         ch6_guard.verify()
-        return dev_c5(a.dev_c5, a.label, a.interface, a.width, a.reference, a.tier_order)
+        return dev_c5(a.dev_c5, a.label, a.interface, a.width, a.reference, a.tier_order, a.envelope, a.c4_only,
+                      not a.no_voltage_rows)
     if bool(a.run) == bool(a.check):
         ap.error("give exactly one of --run or --check")
     man = ch6_guard.verify()

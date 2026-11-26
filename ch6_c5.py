@@ -128,6 +128,11 @@ class C5Runtime:
         self.first_minute = None
         self.disabled = None
         self.curve_engine = None
+        self.env = None
+        if cfg.get("envelope"):
+            import ch6_envelope as EN
+            ev_ = cfg["envelope"]
+            self.env = ev_ if isinstance(ev_, EN.Envelope) else EN.load(str(ev_.get("level", "flexible")), ev_.get("file"))
         self.reference = str(cfg.get("reference", "idle"))
         if self.reference not in ("idle", "tou"):
             raise ValueError("reference must be 'idle' or 'tou'")
@@ -377,8 +382,13 @@ class C5Runtime:
         pvb = h["pv_bus"][t][None, :]
         H, H0 = self._headroom(p, pvb), self._headroom(pt, pvb)
         h["v0"][t] = F.reconstruct(h["v"][t][None, :], w, H, H0, self.units, self.s, self.curve)[0]
-        if np.isfinite(h["grid"][t]):
-            h["noact_imp"][t] = h["grid"][t] + float((p - pt).sum()) + dev[0] + shed[0]
+        # The feeder-head power read at minute t is the engine's pre-solve: minute t's loads and PV with the battery,
+        # EV and demand-response commands of minute t - 1 (written after the controller call of t - 1). The no-action
+        # import of minute t removes those commands (dev7 and earlier used minute t's own commands: a one-minute lag).
+        if t >= 1 and np.isfinite(h["grid"][t]) and np.isfinite(h["p"][t - 1]).all() and np.isfinite(h["ev_act"][t - 1]) \
+                and np.isfinite(h["shed"][t - 1]):
+            h["noact_imp"][t] = (h["grid"][t] + float(h["p"][t - 1].sum() - pt.sum()) + h["ev_unc"][t] - h["ev_act"][t - 1]
+                                 + h["shed"][t - 1])
 
     def _persist(self, x, t, k):
         """Same-day-type persistence of history x (minutes from 0) for target minutes k, issued at t."""
@@ -462,6 +472,11 @@ class C5Runtime:
                "omega": float(self.cfg.get("omega", self.cosim.TOU_PEAK_C / 100.0)), "rho": 0.0,
                "Q0": Q0, "Q0_hi": Q0_hi, "H_pv": np.maximum(H0[:, self.pv_u].T, 0.0),
                "form_abs": L.upper_form(V0_hi.T, self.curve)}
+        if self.env is not None:                                  # the tightest known 5-minute value in each step
+            ki, ke = self.env.known(t, k)
+            dyn["imp_env"] = self._agg(ki, st, "min")
+            dyn["exp_env"] = self._agg(ke, st, "min")
+            rec["imp_env_now_kw"] = float(dyn["imp_env"][0])
         if dyn["beta_lo"].shape != (len(self.buses), Ksteps):
             dyn["beta_lo"] = np.broadcast_to(np.asarray(blo).reshape(1, -1), (len(self.buses), Ksteps))
             dyn["beta_hi"] = np.broadcast_to(np.asarray(bhi).reshape(1, -1), (len(self.buses), Ksteps))
@@ -486,7 +501,10 @@ class C5Runtime:
                     "V0_now": [float(x) for x in V0[:, 0]],
                     "v_matrix_now_min": float(np.min(out["V"][:, 0])) if out.get("V") is not None else None,
                     "V0_now_min": float(V0[:, 0].min()), "beta_lo_now": float(np.asarray(dyn["beta_lo"])[:, 0].max()),
-                    "tiers": out.get("tiers")})
+                    "tiers": out.get("tiers"), "relaxed": bool(out.get("relaxed_hard_rows")),
+                    "pnet_now_kw": float(imp[0]),
+                    "imp_plan_now_kw": float(np.asarray(out["imp"])[0] - np.asarray(out["exp"])[0])
+                    if out.get("imp") is not None else None})
         ev0, ld0 = float(dyn["ev_fc"][0]), float(dyn["load_fc"][0, 0])
         cev0 = float(out["cev"][0]) if np.size(out["cev"]) else 0.0
         r0 = float(np.asarray(out["r"]).reshape(-1, Ksteps)[:, 0].sum()) if np.size(out["r"]) else 0.0
@@ -538,7 +556,8 @@ class C5Runtime:
               "pv_buses": [self.buses.index(b) for b in sorted({self.units[i]["bus"] for i in self.pv_u})],
               "voltage_rows": bool(self.cfg.get("voltage_rows", True)),
               "simultaneous": str(self.cfg.get("simultaneous", "allow")),
-              "tier_order": str(self.cfg.get("tier_order", "services_first"))}
+              "tier_order": str(self.cfg.get("tier_order", "services_first")),
+              "envelope": self.env is not None}
         if st["voltage_rows"]:
             st["reactive"] = {"s": self.s, "unit_bus": [u["bus_index"] for u in self.units], "bat_unit": self.jb,
                               "curve": self.curve, "Hz": Hz, "Hmin": Hmin, "kappa": kap}

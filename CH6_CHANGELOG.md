@@ -179,3 +179,12 @@ Nothing is edited in place after a tag.
   matrix-only planned voltage.
 - run_ch6.py --dev-c5 ... --reference idle|tou --tier-order services_first|target_first.
 - CH6_RECORD.md 3r: the I3F development run, its diagnosis (D-10 to D-12, M1 at deep undervoltage).
+
+## CH6-R1.B1.dev9 (27 Nov 2026, development): the DNSP envelope (item 2)
+- ch6_envelope.py (new): generator, knowledge at each minute, EnvelopeHook (minute layer and the C4E arm),
+  compliance; ch6_envelope_R1.json (registered parameters and digests).
+- ch6_c5.py: cfg "envelope" (level); the planner built with its envelope rows and given the tightest known
+  5-minute value per step; plans record the step's limit, the planned import and the no-action import forecast;
+  the no-action import without the one-minute lag.
+- run_ch6.py --dev-c5 ... --envelope flexible|tight, --c4-only, --no-voltage-rows.
+- test_ch6_envelope.py (new).

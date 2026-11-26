@@ -686,6 +686,45 @@ Reading (one fortnight of development data; no test):
 - Which interface C5 carries is a development choice to be registered in Part 1b with its rule, before any
   evaluation run; a choice other than I3 is a deviation from proposal v2 to be disclosed.
 
+## 3u. Part 1b, item 2: the DNSP envelope (build CH6-R1.B1.dev9, 27 Nov 2026; development)
+Values proposed on 27 Nov 00:37 and approved by the author at 01:13 ("go ahead"); sized from C1's feeder import
+on D (CH5R17P_C1_pv1_src7_w2, no planner): median 684 kW, 95th percentile 1,258 kW, maximum 1,658 kW. C1 is
+above 1,200 kW for 1,313 minutes of D, mostly in TOU charging at 22:00 and from 05:00 to 07:00; its weekday
+17:00 to 21:00 import has a median of 744 kW and a maximum of 1,056 kW.
+
+ch6_envelope.py and ch6_envelope_R1.json (parameters and SHA-256 of both levels: flexible aa3a880d...,
+tight 5c04643f...):
+- Import limit at the 11 kV connection point (grid_kw), 5-minute intervals: a flat level, flexible 1,200 kW or
+  tight 950 kW; the firm level 700 kW. Once a week (Monday to Sunday weeks from 2 Jan 2023), on one weekday drawn
+  with seed 20261127, an unannounced step-down from 17:00 to 20:00: one, two and three thirds of the way to the
+  firm level in the 17:00, 17:05 and 17:10 intervals, firm to 20:00, the level again from 20:00. In D: Thursday
+  5 Jan and Tuesday 10 Jan. No export limit at the 7 MVA cell.
+- Publication: a 24-hour schedule every 6 hours with the level beyond its end; the step-down is never
+  published, so a controller learns of it at its first minute (17:00, also a re-plan minute).
+- Planner: the existing envelope rows of ch6_planner.py (imp - exp within the limits, slack in tier H2), with the
+  tightest known 5-minute value of each step. Order: H1 (voltage), H2 (envelope), B (services), A (223 V
+  margin), C (cost).
+- Minute layer: EnvelopeHook, a run-time hook after C4's decision (and after C5's floors under I2 and I3F). It
+  estimates this minute's import from the engine's pre-solve with -1 kW per kW of net injection and covers any
+  excess with battery discharge (shared by each battery's room within soc_capability), then the EV limit (not
+  below 20 %), then the demand-response state (not above 1), and counts what it cannot cover. With
+  --c4-only it is the C4E arm (C4 with the envelope, no planner).
+- Compliance (ch6_envelope.compliance): minutes and kWh over, per 5-minute interval over by 0.01 kW (strict) and
+  0.25 kW (practical), and minutes to comply after each step-down (until every later minute of the step-down
+  complies; none if its last minute does not).
+- Also changed: the no-action import of minute t now removes the commands that the engine's pre-solve of t holds
+  (those of t - 1); dev4 to dev8 removed minute t's own, a one-minute lag that matters when the hook moves the
+  batteries by hundreds of kW in a minute.
+
+Deviations and open points, recorded before any run with them:
+- Proposal v2 had the level follow a registered headroom profile; it is flat here (approved). With a flat level
+  the publication and refresh rules change nothing except that the step-down is unannounced.
+- The proposal put the envelope row inside C4; C4 is not edited, so the hook acts after C4's decision.
+- Under I3 and I3F the hook's battery room includes the corridor; the corridor's override covers voltage only.
+- The hook's battery commands carry the engine's VLT_DISCH and VLT_CHRG modes in the results file.
+- Tests on stand-ins only (test_ch6_envelope.py, 38 checks).
+- Development runs proposed on D at 7 MVA, PV x1, C4 at 222 V, I1: C5, C5-NV and C4E at each level (6 runs).
+
 ## 4. Open design points
 - D-1. Tier B counts EV, load and PV energy lost but not storage losses. With a full battery under PV
   overvoltage the optimum cycles the battery to turn curtailed PV into losses (test T7: 71.3 kWh against
