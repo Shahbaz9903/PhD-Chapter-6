@@ -804,6 +804,54 @@ import limit below dev9's (C4E 124 minutes and 3.1 kWh, C5 112 and 2.0); no hook
 5-minute interval over by 0.25 kW examined in the hook log. If the excess does not fall, the gains are not the
 main source of the hook's error and the 7b inverter step is examined next.
 
+## 3x. The dev10 reruns on D at the flexible level (27 Nov 2026; development)
+DEV_C5_D7_EnvF_C5_dev10 and DEV_C5_D7_EnvF_C4E_dev10 (interface I1, measured gains, 2 kW margin), run on the PC
+and read from their results files, summaries, plan files and hook logs. Development runs on D, not campaign results.
+Both completed. C5: 1,440 replans, 97 without a forecast on the first day and 2 with relaxed hard rows (as in
+dev9); no failed or stopped solve, so no failure dump (dev9's tier C failure at minute 5265 did not recur).
+
+Compliance over the logged window (2 to 15 Jan, 20,160 minutes; dev9 in brackets):
+- C4E: 5 minutes over the import limit (124), 0.14 kWh (3.07), at most 4.1 kW (25.1); 5-minute intervals over by
+  0.25 kW: 0 (16), by 0.01 kW: 0 (18).
+- C5: 4 minutes (112), 0.18 kWh (2.01), at most 8.7 kW (15.0); intervals over by 0.25 kW: 0 (12), by 0.01 kW: 0 (15).
+- Step-downs: day 4, 2 minutes in each run (0.01 and 0.15 kWh); day 9, none.
+The expectations of 3w are met: both below dev9, no hook shortfall, no interval over by 0.25 kW.
+
+The hook's error, measured from its log (final import less the aim, limit - 2 kW, in the acting minutes inside the
+logged window: 299 in C4E, 333 in C5): median -0.02 kW, sd 0.86 and 0.97 kW, 99th percentile 2.25 and 2.12 kW,
+maximum 6.1 and 10.7 kW. It is uncorrelated with the kW the hook moved (|r| <= 0.03) and with the estimated change
+of import (|r| <= 0.08), so the gains removed the lever-size error of dev9. Of the nine minutes with an error above
+2 kW, seven saw the inverters' reactive output rise by 28 to 88 kvar within the minute; the other two (errors of
+2.2 kW) did not. This supports, without proving, the inverters' fixed point (engine step 7b) as the remaining source.
+
+What changed in C5 (the gains changed its plans, 3w):
+
+| run (flexible, D) | S kWh | S in the two step-down windows | stored at 16:30, 5 Jan | cost, equal end state |
+|---|---|---|---|---|
+| C4E dev10 | 9,441 | 1,059 | 345 kWh | $27,423 |
+| C5 dev9 | 4,681 | 712 | 1,629 kWh | $27,879 |
+| C5 dev10 | 5,127 | 1,078 | 369 kWh | $27,839 |
+
+Outside the windows C5's S moved little (3,969 to 4,049 kWh). The 446 kWh rise is mostly in the windows: on
+5 Jan C5 dev10 sold its stored energy between 07:00 and 16:30 and reached the step-down at the floor, as C4E did.
+On 10 Jan both C5 builds held 349 kWh at 16:30. No minute below 216 V or 218 V in any run; lowest voltage
+219.4 V (dev9: 220.0 V). Figure: b1_fig8_dev10_day4.png (report folder).
+
+Reading. The hook works. C5's advantage in dev9's first step-down was not designed: it came from the vertex the
+solver returned in the flat peak (D-13), and the import gains (3 % for the battery) moved it. D-13 is therefore
+material to the envelope: within the flat peak, whether C5 can ride an unannounced step-down depends on an
+arbitrary choice. The windows of the step-down (weekdays, 17:00 to 20:00) are published; the day is not.
+
+Proposed next (dev11, not yet approved by the author): an evening reserve in tier C. On weekdays, from 17:00 to
+20:00, a soft lower bound on stored energy equal to the energy the batteries would need to hold the forecast
+no-action import to the firm level (700 kW, less the margin) for the rest of the window, capped at usable energy,
+priced above the peak price so that tier C prefers to hold it. Because the peak price is flat to 22:00, energy held
+to 20:00 can still displace import at the same price from 20:00 to 22:00, up to that period's import (median 578 kW
+on 5 Jan, 663 to 740 kW on 10 Jan, with the batteries idle; export earns nothing in tier C), so on a day without a step-down the reserve is expected to
+cost little; that expectation is checked, not assumed. Tiers H1 to A are unchanged,
+so the services can still use the energy. To be judged on D at the flexible and tight levels against C4E and C5
+dev10 on: S in the windows, minutes over, cost at equal end state, and the lowest voltage.
+
 ## 4. Open design points
 - D-1. Tier B counts EV, load and PV energy lost but not storage losses. With a full battery under PV
   overvoltage the optimum cycles the battery to turn curtailed PV into losses (test T7: 71.3 kWh against
