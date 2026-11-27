@@ -892,6 +892,36 @@ What is expected, written before the runs (development checks, not gates):
 - no minute below 216 V; the lowest voltage is reported.
 Limitation: D is the fortnight used to find D-13 and to design the reserve; Part 1b judges on held-out fortnights.
 
+## 3z. Check of 28 Nov 2026: the deck against build B1.dev11, and one open point (D-14)
+The author asked (28 Nov 03:21) for a slide on each build, for MPC in the block diagrams, for one diagram of the whole
+loop with C5's MPC and C4's internal dynamics, and for every statement to be checked first. Each statement of the new
+slides of deck v9 was checked against the code of B1.dev11 (ch6_c5.py, ch6_planner.py, ch6_v0fc.py, ch6_vrows.py,
+ch6_envelope.py, run_ch6.py), C4's code in ch5_R18 (vr_c4.py: m_uv 1 V, PV limit 246 - 0.5 V, feed-forward floor
+5 % of rating a minute, release hold 5 min, return 10 % a minute, depletion taper 8 min, dead band 0.05 V;
+vr_c3.py: EV floor 20 %) and sections 3h to 3y. Statements of deck v8 found out of date and corrected in v9:
+- "not yet built" for the interface, forecasts, planner hook and state update (slides 8, 10, 17, 18 of v8): built in
+  drop B1, development builds to dev11, not registered;
+- the tier order A before B (slides 8, 9, 17, 18, 22, 23): as built, B before A since dev8 (deviation 1), marked
+  "as built" where the slide shows the design;
+- the no-action reference with the TOU schedule (slides 18, 20): batteries idle since dev8;
+- the interface I3 as the one in use (slides 9, 11, 17, 18, 26): I1 is the default of the development builds and the
+  campaign's interface is chosen in Part 1b;
+- the fallback "order fixed in Part 1b" (slides 17, 23): as built, no plan means C4 over the TOU schedule and a failed
+  later tier keeps the plan of the tiers above (dev10);
+- the feeder-head balance without any correction (slide 21): it carries the import gains of dev10 (D-2 stays open);
+- the planner test count 346 (slide 23): 393 checks in B1.dev11;
+- C5-NV and C4E as "not built" (slide 11): both have development runs on D (dev9, dev10);
+- the cover's date and release line, and the arms table's date.
+
+- D-14 (open, found in this check, not recorded before the runs). In the development builds the forecasts of PV per
+  bus, uncontrolled load, EV demand and the no-action feeder import are same-day-type persistence (ch6_c5.py,
+  _persist), and the import forecast is not anchored. Proposal v2 (deck slide 25) has a blend of climatology and
+  persistence for PV and anchors the no-action forecasts, including the feeder-head power, on the latest
+  measurements. The no-action voltage forecast is anchored as designed (fourth addendum). Every development run on D
+  (dev4 to dev10) used the persistence forecasts. Part 1b fixes the forecasts before any campaign run; the
+  development results are read with this in view.
+- Section 5 of this record still listed the interface layer as "after gate 1"; it is updated below.
+
 ## 4. Open design points
 - D-1. Tier B counts EV, load and PV energy lost but not storage losses. With a full battery under PV
   overvoltage the optimum cycles the battery to turn curtailed PV into losses (test T7: 71.3 kWh against
@@ -899,11 +929,14 @@ Limitation: D is the fortnight used to find D-13 and to design the reserve; Part
   commonly price battery wear or throughput in the cost objective (Tang et al., 2025, price degradation per
   cycle, from its abstract). A cost term sits in tier C and so would not stop cycling that serves tier B; it is
   not added, because the proposal's tier C has none. Matters at 25 MVA only.
-- D-2. The feeder-head balance has no marginal loss term yet; gate 4 is to fit it from logged runs.
+- D-2. The feeder-head balance has no marginal loss term yet; gate 4 is to fit it from logged runs. Since dev10 the
+  balance carries measured import gains (3w), which absorb part of the losses and the voltage dependence of the loads.
 - D-4. Closed by decision 3A.
 - D-5. Exact-threshold comparisons use ordinary floating point; a difference equal to the smallest effect to
   the last digit may fall either side. Not expected to matter with measured kWh values.
 - D-3. Reported tier values are model values; they can exceed the recomputed physical value by the cap tolerance.
+- D-14. Forecasts of PV, load, EV demand and the no-action import are plain persistence in the development builds
+  (3z); fixed in Part 1b.
 
 - D-7 (note, from the code, before scoring). Gate 4 as registered tests the planner's energy equation on the
   engine's own one-minute commands, and the engine integrates the same equation with the same 0.95. The error
@@ -936,7 +969,8 @@ Limitation: D is the fortnight used to find D-13 and to design the reserve; Part
 | Gate 1a | Built in B1.dev1; scored on the PC after the second addendum to Part 0 is on OSF |
 | Voltage model M1, gate 1c | Built in B1.dev2; scored on the PC after the third addendum to Part 0 is on OSF |
 | Gate 1b, no-action voltage forecast, back-offs | Scored 25 Nov: FAIL (0 to 1 h band); beta = 0 arm in every evaluation fortnight |
-| Interface layer (corridor, power tracking, schedule with floors), C5-NV, gates 5, 6, 7b, 10 | After gate 1 |
+| Interface layer (I1, I2, I3, I3F), C5-NV, envelope, evening reserve | Built in drop B1 (dev4 to dev11), development runs on D; registered in Part 1b |
+| Gates 3, 5, 6, 7b, 10 | Part 1b, then the PC |
 | Registration Part 1b | Before any run with a planner and before any sealed run is opened |
 | Final run names | Done in dev3 (C-19) |
 | Gates 1, 2, 4 | Logged Chapter 5 runs of D (C1 and C4 at 7 MVA) |
