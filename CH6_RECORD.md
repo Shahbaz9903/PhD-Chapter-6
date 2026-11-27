@@ -960,8 +960,8 @@ The reserve cut S by 372 kWh (7 %, flexible) and 256 kWh (5 %, tight), at +$58 a
 
 Why the reserve did not hold (from the plan records and the results, flexible run):
 - The fleet charges to about 3,140 kWh (94.5 %) overnight and is near its floor by 16:00 to 17:00 on most weekdays.
-- On 10 Jan the plans carried tier A (voltage below target) at 179 to 330 V h from 12:00 and an evening shortfall of
-  128 to 321 kWh; the plans asked for 157 and 62 kWh of discharge in 13:00 to 15:00 and the batteries delivered 604
+- On 10 Jan the plans carried tier A (voltage below target) at 179 to 330 V h from 12:00 to 14:00 (34 and 144 V h at
+  15:00 and 16:00) and an evening shortfall of 128 to 321 kWh; the plans asked for 157 and 62 kWh of discharge in 13:00 to 15:00 and the batteries delivered 604
   and 452 kWh; from 15:00 the plans asked to charge and the batteries stayed at the floor. On 5 Jan, 16:00 to 17:00,
   the plan asked for 14 kWh of charging and the batteries delivered 151 kWh of discharge.
 - Over D, from 07:00 to 17:00, the plans' first steps asked for 9,213 kWh of net discharge and the batteries delivered
