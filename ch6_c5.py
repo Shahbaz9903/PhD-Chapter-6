@@ -136,6 +136,21 @@ class C5Runtime:
             self.env = ev_ if isinstance(ev_, EN.Envelope) else EN.load(str(ev_.get("level", "flexible")), ev_.get("file"))
         ig = cfg.get("import_gain") or {}
         self.g_imp = tuple(float(ig.get(k, 1.0)) for k in ("bess", "ev", "dr"))
+        # evening reserve (dev11): with an envelope, hold through the published step-down window (weekdays) the
+        # energy the batteries would need to keep the forecast no-action import at the firm level less the margin
+        self.eve = cfg.get("evening_reserve")
+        if self.eve is not None:
+            if self.env is None:
+                raise ValueError("the evening reserve needs an envelope")
+            sd = self.env.params["stepdown"]
+            if sd.get("weekdays") != "Mon-Fri":
+                raise ValueError("the evening reserve is written for a Mon-Fri step-down window")
+            self.eve = {"omega_factor": float(self.eve.get("omega_factor", 1.5)),
+                        "margin_kw": float(self.eve.get("margin_kw", 0.0)),
+                        "start_min": int(round(60 * float(sd["start_h"]))), "end_min": int(round(60 * float(sd["end_h"])))}
+            if not (self.eve["omega_factor"] > 0 and 0 <= self.eve["margin_kw"] < self.env.firm
+                    and 0 <= self.eve["start_min"] < self.eve["end_min"] <= F.DAY):
+                raise ValueError("evening reserve: omega_factor > 0, 0 <= margin < firm level, a window within the day")
         self.reference = str(cfg.get("reference", "idle"))
         if self.reference not in ("idle", "tou"):
             raise ValueError("reference must be 'idle' or 'tou'")
@@ -481,6 +496,10 @@ class C5Runtime:
             dyn["imp_env"] = self._agg(ki, st, "min")
             dyn["exp_env"] = self._agg(ke, st, "min")
             rec["imp_env_now_kw"] = float(dyn["imp_env"][0])
+        if self.eve is not None:
+            req, cost, info = self._evening(t, k, st, dt, imp)
+            dyn["eve_req"], dyn["eve_cost"] = req, cost
+            rec.update(info)
         if dyn["beta_lo"].shape != (len(self.buses), Ksteps):
             dyn["beta_lo"] = np.broadcast_to(np.asarray(blo).reshape(1, -1), (len(self.buses), Ksteps))
             dyn["beta_hi"] = np.broadcast_to(np.asarray(bhi).reshape(1, -1), (len(self.buses), Ksteps))
@@ -517,11 +536,50 @@ class C5Runtime:
         ev_frac = min(P.EV_MAX_FRAC, max(0.0, cev0 / ev0)) if ev0 > 1e-9 else 0.0
         dr_now = min(1.0, max(0.0, r0 / (self.dr_frac * ld0))) if ld0 > 1e-9 else 0.0
         rec.update({"ev_cut_now_kw": cev0, "shed_now_kw": r0, "ev_frac_now": ev_frac, "dr_now": dr_now})
+        if self.eve is not None and out.get("sev") is not None:
+            rec["eve_short_max_kwh"] = float(np.max(out["sev"]))
         self.plans.append(rec)
         self.plan = {"t": int(t), "p_now": out["p"][:, 0].copy(), "ev_frac_now": ev_frac, "dr_now": dr_now,
                      "blo_now": float(np.asarray(dyn["beta_lo"])[:, 0].max()),
                      "bhi_now": float(np.asarray(dyn["beta_hi"])[:, 0].max())}
 
+
+    def _evening(self, t, k, st, dt, imp_step):
+        """Evening reserve rows for one re-plan (dev11). Window: weekdays (day 0 = Sun 1 Jan 2023), start_min to
+        end_min, as published with the envelope; the step-down day is not known. In each window minute m the
+        batteries would have to cover d_m = min(max(0, f_m - (firm - margin)), g_b sum pmax) kW of import, f being
+        the forecast no-action import. For a step of the 15-minute part of the horizon that ends at minute x inside a
+        window, the planner keeps sum_j e[j,k] >= sum emin + min(sum (emax - emin), sum_{m in [x, window end)} d_m /
+        60 / (g_b eta)); the shortfall costs omega_factor * peak price per kWh, weighted by dt / window length so that
+        a shortfall held through the whole window costs that price once. Steps in the 2-hour tail carry no row."""
+        e_ = self.eve
+        pl = self.planner
+        gb = self.g_imp[0]
+        f = self._persist(self.h["noact_imp"], t, k)
+        f = np.where(np.isfinite(f), f, imp_step[st])               # a missing minute takes its step's mean
+        day, tod = k // F.DAY, k % F.DAY
+        dow = day % 7
+        inwin = (dow >= 1) & (dow <= 5) & (tod >= e_["start_min"]) & (tod < e_["end_min"])
+        dcap = gb * float(pl.pmax.sum())
+        d = np.where(inwin, np.clip(f - (self.env.firm - e_["margin_kw"]), 0.0, dcap), 0.0)
+        e_need = d / 60.0 / (gb * pl.eta)                           # kWh drawn from storage per minute
+        K_ = len(dt)
+        req, cost = np.zeros(K_), np.zeros(K_)
+        span_h = (e_["end_min"] - e_["start_min"]) / 60.0
+        room = float((pl.emax - pl.emin).sum())
+        omega = e_["omega_factor"] * self.cosim.TOU_PEAK_C / 100.0
+        for i in range(min(K_, F.N15)):
+            x = int(k[st == i].max()) + 1                          # the minute at the end of step i
+            dx, tx = x // F.DAY, x % F.DAY
+            if not (1 <= dx % 7 <= 5 and e_["start_min"] <= tx < e_["end_min"]):
+                continue
+            we = dx * F.DAY + e_["end_min"]
+            sel = (k >= x) & (k < we)
+            req[i] = float(pl.emin.sum()) + min(room, float(e_need[sel].sum()))
+            cost[i] = omega * dt[i] / span_h
+        info = {"eve_rows": int((cost > 0).sum()),
+                "eve_req_max_kwh": float(req.max() - pl.emin.sum()) if (cost > 0).any() else 0.0}
+        return req, cost, info
 
     def _tou_reserve(self, e0, p_tou, dt):
         """Terminal reserve: the energy each battery would hold at the end of the horizon under the forecast TOU
@@ -581,7 +639,7 @@ class C5Runtime:
               "voltage_rows": bool(self.cfg.get("voltage_rows", True)),
               "simultaneous": str(self.cfg.get("simultaneous", "allow")),
               "tier_order": str(self.cfg.get("tier_order", "services_first")),
-              "envelope": self.env is not None,
+              "envelope": self.env is not None, "evening_reserve": self.eve is not None,
               "import_gain": dict(zip(("bess", "ev", "dr"), self.g_imp))}
         if st["voltage_rows"]:
             st["reactive"] = {"s": self.s, "unit_bus": [u["bus_index"] for u in self.units], "bat_unit": self.jb,

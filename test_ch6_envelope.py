@@ -329,6 +329,78 @@ def test_c5_with_envelope():
        "every plan keeps its first step's import within the envelope, or records that it could not")
 
 
+def test_evening_reserve():
+    """dev11: the requirement of each step that ends inside a weekday window is the storage energy needed to hold the
+    forecast no-action import at the firm level less the margin for the rest of the window; none at weekends."""
+    import test_ch6_c5 as T
+    import ch6_planner as PL
+    import ch6_v0fc as F
+    cos = T.make_cosim()
+    env = EN.load("flexible")
+    try:
+        T.runtime(cos, switch_on=0, stop=1440, evening_reserve={"omega_factor": 1.5})
+        ok(False, "the evening reserve without an envelope is refused")
+    except ValueError:
+        ok(True, "")
+    rt, tmp = T.runtime(cos, switch_on=0, stop=8 * 1440, envelope=env,
+                        evening_reserve={"omega_factor": 1.5, "margin_kw": 2.0})
+    shutil.rmtree(tmp)
+    t = 2 * 1440 + 16 * 60                                       # Tue 3 Jan, 16:00
+    k, st, tail = rt._steps(t)
+    K_ = int(st.max()) + 1
+    dt = np.where(np.arange(K_) < F.N15, 0.25, 2.0)
+    rt.planner = PL.Planner(rt._static(dt))
+    rt.h["noact_imp"][:t] = 900.0
+    req, cost, info = rt._evening(t, k, st, dt, np.full(K_, 900.0))
+    pl = rt.planner
+    room = float((pl.emax - pl.emin).sum())
+    rows = np.flatnonzero(cost > 0)
+    ok(list(rows) == list(range(3, 15)), "rows at the steps ending 17:00 to 19:45: %s" % list(rows))
+    want0 = min(room, (900.0 - 698.0) * 3.0 / 0.95)
+    want_last = min(room, (900.0 - 698.0) * 0.25 / 0.95)
+    ok(abs(req[3] - pl.emin.sum() - want0) < 1e-6 and abs(req[14] - pl.emin.sum() - want_last) < 1e-6,
+       "requirement at 17:00 %.1f kWh (want %.1f) and at 19:45 %.1f kWh (want %.1f)"
+       % (req[3] - pl.emin.sum(), want0, req[14] - pl.emin.sum(), want_last))
+    ok(abs(cost.sum() - 1.5 * 0.12503) < 1e-12 and (req[cost == 0] == 0).all(),
+       "a shortfall held through the window costs 1.5 peak prices per kWh; no requirement elsewhere")
+    ok(info["eve_rows"] == 12 and abs(info["eve_req_max_kwh"] - want0) < 1e-6, "the plan record carries the rows")
+    rt.h["noact_imp"][:] = np.nan
+    req_n, cost_n, _ = rt._evening(t, k, st, dt, np.full(K_, 750.0))
+    ok(abs(req_n[3] - pl.emin.sum() - min(room, 52.0 * 3.0 / 0.95)) < 1e-6, "a missing forecast minute takes its step's mean")
+    rt.h["noact_imp"][:] = 900.0
+    t_sat = 6 * 1440 + 16 * 60                                   # Sat 7 Jan, 16:00: the next window is Monday's
+    k, st, tail = rt._steps(t_sat)
+    req_s, cost_s, info_s = rt._evening(t_sat, k, st, dt, np.full(K_, 900.0))
+    ok(info_s["eve_rows"] == 0 and not req_s.any(), "no rows over a weekend inside the 24-hour part")
+    rt.h["noact_imp"][:] = 650.0
+    k, st, tail = rt._steps(t)
+    req_l, cost_l, _ = rt._evening(t, k, st, dt, np.full(K_, 650.0))
+    ok(np.allclose(req_l[cost_l > 0], pl.emin.sum()) and (cost_l > 0).sum() == 12,
+       "a forecast below the firm level needs no stored energy")
+
+
+def test_c5_evening_reserve_run():
+    """dev11, two simulated days: the plans of the weekday window carry the rows, solve, and report any shortfall."""
+    import test_ch6_c5 as T
+    env = EN.load("flexible")
+    cos, adm = T.make_cosim(), T.make_adapter_module(c4=True)
+    rt, tmp = T.runtime(cos, switch_on=0, stop=2 * 1440, envelope=env,
+                        evening_reserve={"omega_factor": 1.5, "margin_kw": 2.0})
+    rt.install(adm)
+    with contextlib.redirect_stdout(io.StringIO()):
+        T.simulate(cos, adm, 2, rt)
+    shutil.rmtree(tmp)
+    oks = [p for p in rt.plans if p["ok"]]
+    win = [p for p in oks if 1440 + 16 * 60 <= p["t"] < 1440 + 20 * 60]      # Mon 2 Jan, 16:00 to 20:00
+    ok(rt.planner.evening and len(win) == 16, "the planner has the evening rows; %d plans in 16:00 to 20:00" % len(win))
+    ok(all(p["eve_rows"] > 0 and "eve_short_max_kwh" in p and p["eve_short_max_kwh"] >= 0 for p in win),
+       "each of them carries rows and reports its shortfall (max %.1f kWh)" % max(p["eve_short_max_kwh"] for p in win))
+    ok(all(p["eve_rows"] == 0 for p in oks if p["t"] >= 1440 + 20 * 60 and p["t"] < 2 * 1440 - 4 * 60),
+       "after the window and before the next day's window enters the horizon, no rows")
+    ok(len(oks) == len([p for p in rt.plans if p.get("reason") != "no forecast of the no-action voltage"]),
+       "every plan with a forecast solved")
+
+
 def test_noact_import():
     """The no-action import of minute t removes the commands the pre-solve of t holds: those of minute t - 1."""
     import test_ch6_c5 as T
@@ -355,6 +427,8 @@ if __name__ == "__main__":
     test_hook()
     test_hook_gains_margin()
     test_gains_fit()
+    test_evening_reserve()
+    test_c5_evening_reserve_run()
     test_compliance()
     test_noact_import()
     test_c5_with_envelope()

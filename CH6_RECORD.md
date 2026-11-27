@@ -852,6 +852,46 @@ cost little; that expectation is checked, not assumed. Tiers H1 to A are unchang
 so the services can still use the energy. To be judged on D at the flexible and tight levels against C4E and C5
 dev10 on: S in the windows, minutes over, cost at equal end state, and the lowest voltage.
 
+## 3y. Build CH6-R1.B1.dev11: the evening reserve (28 Nov 2026; development)
+Approved by the author on 28 Nov 2026 ("Continue the development", in reply to the proposal at the end of 3x). Made
+before any run with it.
+
+- ch6_planner.py: optional static "evening_reserve". Rows sum_j e[j,k] + sev_k >= eve_req_k with a shortfall sev_k >= 0
+  priced in tier C at eve_cost_k per kWh. Tiers H1 to A are unchanged, so voltage and services can still draw on
+  the energy. Without the static key the model is the dev10 model.
+- ch6_c5.py, _evening: only with an envelope. The window is the published one (weekdays, 17:00 to 20:00, from the
+  registered envelope parameters); the step-down day is not used. For minute m of a window, d_m = min(max(0, f_m -
+  (firm - margin)), g_b sum pmax), f the forecast no-action import (same day-type persistence, as the planner's
+  balance uses), firm 700 kW, margin the hook's (2 kW). For a step of the 15-minute part of the horizon ending at
+  minute x inside a window: eve_req = sum emin + min(sum (emax - emin), sum_{m in [x, window end)} d_m / 60 /
+  (g_b eta)), with g_b = 0.966 and eta = 0.95. eve_cost = 1.5 x the peak price x dt / 3 h, so a shortfall held
+  through the whole window costs 1.5 peak prices per kWh. Steps of the 2-hour tail carry no row: each window
+  enters the 15-minute part 24 hours ahead.
+- The factor 1.5 is set from the tariff, not from outcomes: a kWh drawn from storage and sold earlier in the peak
+  is worth at most 0.966 x 0.95 x 12.503 c; the terminal reserve is priced at 1.0 peak price; 1.5 keeps the
+  evening reserve above both.
+- run_ch6.py --evening-reserve on|off (default off, the dev10 behaviour) and --eve-omega-factor (default 1.5); the
+  setting is printed at install and written to the summary; plan records carry eve_rows, eve_req_max_kwh and
+  eve_short_max_kwh.
+- Tests (stand-ins only): planner rows hold the energy when priced above its value, take and report the shortfall
+  when priced below, change nothing with no requirement, and refuse a requirement above the energy limit
+  (test_ch6_planner.py); the requirement, the rows' timing, the weekend, a missing forecast minute and a forecast
+  below the firm level (test_ch6_envelope.py, test_evening_reserve); two simulated days with the reserve, every
+  plan with a forecast solving (test_c5_evening_reserve_run).
+
+Development runs proposed on D, in this order: (1) C5, flexible, reserve on; (2) C5, tight, reserve on; (3) C5,
+tight, reserve off (the dev10 behaviour at the tight level, which has not been run with the gains); (4) C4E, tight.
+Comparators already run: C5 dev10 and C4E dev10 at the flexible level (3x).
+What is expected, written before the runs (development checks, not gates):
+- in the two step-down windows C5 cuts less than C5 dev10 at the same level (flexible: 1,078 kWh) and less than C4E;
+- the stored energy at 17:00 on the step-down days is above the floor unless tiers H1 to A used it (the plan
+  records say which);
+- minutes over the import limit no worse than dev10 at the same level;
+- cost at equal end state reported against C5 dev10; a rise above 1 % (about $280 at the flexible level) would
+  mean the reserve is dearer than 3x argued, and its size or price is reconsidered before Part 1b;
+- no minute below 216 V; the lowest voltage is reported.
+Limitation: D is the fortnight used to find D-13 and to design the reserve; Part 1b judges on held-out fortnights.
+
 ## 4. Open design points
 - D-1. Tier B counts EV, load and PV energy lost but not storage losses. With a full battery under PV
   overvoltage the optimum cycles the battery to turn curtailed PV into losses (test T7: 71.3 kWh against

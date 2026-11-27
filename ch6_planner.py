@@ -21,6 +21,9 @@ Rows:
                                                             (kW of import per kW of lever; 1.0 by default)
     -exp_env <= imp - exp <= imp_env                        envelope (optional); slack in tier H2
     sig_j >= R_j - e[j,K-1]                                 terminal reserve shortfall
+    sum_j e[j,k] + sev_k >= Rev_k                           evening reserve (optional, static "evening_reserve";
+                                                            dev11): stored energy the planner keeps through a
+                                                            published risk window; shortfall sev priced in tier C
     w[j,k] >= |p[j,k] - p[j,k-1]|                           power-change term (p[j,-1] = p_prev)
 
 Tiers, minimised in this order (static "tier_order" "target_first", the default; with "services_first" B comes
@@ -29,7 +32,7 @@ before A), each capped at its optimum plus a tolerance before the next:
     H2  kWh outside the envelope              (solved only if the envelope cannot be met)
     A   volt-hours below the target and above the PV-bus target
     B   kWh of EV curtailed + load shed + PV curtailed
-    C   energy cost + omega * reserve shortfall + rho * power changes
+    C   energy cost + omega * reserve shortfall + rho * power changes (+ eve_cost * evening shortfall)
 
 Reactive response of Layer 1 (optional, static key "reactive"; form L2 of ch6_vrows.py). With it, every voltage
 row is written for the voltage A + s q of model M1 (A = V0 + levers - s Q0) with one variable q per step and
@@ -88,7 +91,8 @@ class Planner:
       Kb (B,J), Kev (B,), Kdr (B,G), Kpv (B,P) volts per kW of net injection increase;
       pv_buses: indices (into the B monitored buses) that carry the 245.5 V row;
       voltage_rows: False drops every voltage row and tier A (the C5-NV arm);
-      envelope: True adds the envelope rows (imp_env, exp_env are then needed in solve()).
+      envelope: True adds the envelope rows (imp_env, exp_env are then needed in solve());
+      evening_reserve: True adds the evening reserve rows (eve_req, eve_cost in solve(); dev11).
     """
 
     def __init__(self, static):
@@ -110,6 +114,7 @@ class Planner:
         self.Q = len(self.pv_buses)
         self.voltage_rows = bool(s.get("voltage_rows", True))
         self.envelope = bool(s.get("envelope", False))
+        self.evening = bool(s.get("evening_reserve", False))
         self.simultaneous = str(s.get("simultaneous", "binaries"))
         # tier order: "target_first" (H1, H2, A, B, C; rev 123 and proposal v2) or "services_first" (H1, H2, B, A, C:
         # services are cut only as far as the hard rows need; the margin up to the target is sought without them)
@@ -161,6 +166,8 @@ class Planner:
                             ("cpv", (P, K)), ("sT", (B, K)), ("sP", (Q, K)), ("hlo", (B, K)), ("hhi", (B, K)),
                             ("imp", (K,)), ("exp", (K,)), ("gi", (K,)), ("ge", (K,)), ("sig", (J,)), ("w", (J, K))):
             ix.add(name, *shape)
+        if self.evening:
+            ix.add("sev", K)
         if binaries:
             ix.add("z", J, K)
         rx = self.rx if self.voltage_rows else None
@@ -255,6 +262,9 @@ class Planner:
             ee = block("ENVE", K); put(ee, ix("exp"), 1.0); put(ee, ix("imp"), -1.0); put(ee, ix("ge"), -1.0)
         # terminal reserve
         rs = block("RES", J); put(rs, ix("sig"), 1.0); put(rs, e[:, -1], 1.0)
+        if self.evening:                                           # sum_j e[j,k] + sev_k >= eve_req_k
+            ev_r = block("EVR", K)
+            put(ev_r[None, :], e, 1.0); put(ev_r, ix("sev"), 1.0)
         # power changes: w - (p_k - p_{k-1}) >= 0 and w + (p_k - p_{k-1}) >= 0
         for name, sgn in (("RUP", 1.0), ("RDN", -1.0)):
             rm = block(name, J * K).reshape(J, K)
@@ -359,6 +369,8 @@ class Planner:
         if self.envelope:
             hi[rows("ENVI")] = d["imp_env"]; hi[rows("ENVE")] = d["exp_env"]
         lo[rows("RES")] = d["reserve"]
+        if self.evening:
+            lo[rows("EVR")] = d["eve_req"]
         for name, sgn in (("RUP", 1.0), ("RDN", -1.0)):
             r0 = np.zeros((J, K)); r0[:, 0] = -sgn * d["p_prev"]
             lo[rows(name)] = r0.ravel()
@@ -406,6 +418,8 @@ class Planner:
         T[4, ix("exp")] = -self.dt * d["price_exp"]
         T[4, ix("sig")] = d["omega"]
         T[4, ix("w")] = d["rho"]
+        if self.evening:
+            T[4, ix("sev")] = d["eve_cost"]
         # a throughput term too small to change any tier: it removes charging and discharging in the same step
         # where nothing requires it (a degenerate optimum), so the re-solve with binaries is kept for real need
         T_report = T.copy()                                            # tiers as defined, without the term below
@@ -493,6 +507,7 @@ class Planner:
             "V": d["V0"] + lever if self.voltage_rows else None, "tier_order": self.order,
             "V_hi": d["V0_hi"] + lever if self.voltage_rows else None, "imp": x[ix("imp")], "exp": x[ix("exp")],
             "sT": x[ix("sT")], "sP": x[ix("sP")], "sig": x[ix("sig")],
+            "sev": x[ix("sev")] if self.evening else None,
             "q_lo": x[ix("qlo")] if (self.voltage_rows and self.rx is not None) else None,
             "q_hi": x[ix("qhi")] if (self.voltage_rows and self.rx is not None) else None,
             "tiers": {t: float(T_report[i] @ x) for i, t in enumerate(TIERS)},
@@ -538,6 +553,10 @@ class Planner:
             d["V0"] = d["V0_hi"] = np.zeros((B, K)); d["m"] = 0.0
         if self.envelope:
             arr("imp_env", (K,), nonneg=True); arr("exp_env", (K,), nonneg=True)
+        if self.evening:
+            arr("eve_req", (K,), 0.0, nonneg=True); arr("eve_cost", (K,), 0.0, nonneg=True)
+            if (d["eve_req"] > self.emax.sum() + 1e-6).any():
+                raise ValueError("eve_req above the planner's total upper energy limit")
         for key in ("price_exp", "omega", "rho"):
             d[key] = float(dyn.get(key, 0.0))
             if d[key] < 0 or not np.isfinite(d[key]):

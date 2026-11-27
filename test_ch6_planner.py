@@ -373,4 +373,25 @@ try:
 finally:
     PL.milp = real_milp
 ok(not r["ok"] and r["stopped_at"] is None, "a failure of the first tier still fails the solve")
+# evening reserve (dev11): stored energy kept through a window unless its shortfall is cheaper than the energy's use
+st = one_bus(K=8, evening_reserve=True); pl = PL.Planner(st)
+base = dict(e0=500.0, ev=0.0, price=np.full(8, 0.10), rho=0.0)
+r0 = PL.Planner(one_bus(K=8)).solve(dyn1(8, 230.0, **base))
+ok(r0["ok"] and r0["e"][0, -1] < 300.0, "without the reserve the flat price sells the energy (%.1f kWh left)" % r0["e"][0, -1])
+req = np.r_[np.zeros(4), np.full(4, 480.0)]
+cost = np.r_[np.zeros(4), np.full(4, 1.0 * 0.25 / 1.0)]
+r = pl.solve(dyn1(8, 230.0, eve_req=req, eve_cost=cost, **base))
+ok(r["ok"] and (r["e"][0, 4:] >= 480.0 - 1e-6).all() and r["sev"].max() < 1e-6,
+   "priced above the energy's value, the reserve holds 480 kWh through steps 4 to 7 (min %.2f)" % r["e"][0, 4:].min())
+ok(abs(r["e"][0, 3] - 480.0) < 1e-6 or r["e"][0, 3] >= 480.0, "the energy above the reserve may still be sold before")
+invariants(pl, st, dyn1(8, 230.0, eve_req=req, eve_cost=cost, **base), r, "evening")
+r2 = pl.solve(dyn1(8, 230.0, eve_req=req, eve_cost=np.r_[np.zeros(4), np.full(4, 1e-3)], **base))
+ok(r2["ok"] and r2["sev"].max() > 1.0 and np.allclose(r2["sev"][4:], np.maximum(0.0, 480.0 - r2["e"][0, 4:]), atol=1e-6),
+   "priced below the energy's value, the shortfall is taken and reported (%.1f kWh)" % r2["sev"].max())
+r3 = pl.solve(dyn1(8, 230.0, **base))
+ok(r3["ok"] and abs(r3["tiers"]["C"] - r0["tiers"]["C"]) < 1e-6, "with no requirement the rows change nothing")
+try:
+    pl.solve(dyn1(8, 230.0, eve_req=np.full(8, 2000.0), eve_cost=cost, **base)); ok(False, "a requirement above emax is refused")
+except ValueError:
+    ok(True, "")
 print("test_ch6_planner: %d checks passed" % n_ok)

@@ -180,6 +180,16 @@ Nothing is edited in place after a tag.
 - run_ch6.py --dev-c5 ... --reference idle|tou --tier-order services_first|target_first.
 - CH6_RECORD.md 3r: the I3F development run, its diagnosis (D-10 to D-12, M1 at deep undervoltage).
 
+## CH6-R1.B1.dev11 (28 Nov 2026, development): the evening reserve
+- ch6_planner.py: optional static "evening_reserve": rows sum_j e[j,k] + sev_k >= eve_req_k, shortfall priced in
+  tier C (eve_cost); output "sev".
+- ch6_c5.py: cfg "evening_reserve" {omega_factor, margin_kw} (needs an envelope); _evening builds eve_req and
+  eve_cost for the published weekday window from the forecast no-action import and the firm level; plan records
+  eve_rows, eve_req_max_kwh, eve_short_max_kwh.
+- run_ch6.py --evening-reserve on|off (default off), --eve-omega-factor (default 1.5).
+- Tests: planner rows, the requirement and its timing, two simulated days with the reserve.
+- Record 3y.
+
 ## CH6-R1.B1.dev10 (27 Nov 2026, development): import gains, hook margin, planner fallback
 - ch6_import_gains.py (new) and ch6_import_gains_R1.json: kW of feeder import per kW of battery, EV and
   demand-response shed, fitted on CH5R17_C4_pv1_src7_w2 (0.966, 0.851, 0.780).
