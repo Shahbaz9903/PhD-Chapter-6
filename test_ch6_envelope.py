@@ -163,19 +163,21 @@ def adapter(grid_pre, c4_cmd):
 
 
 def one_minute(grid, c4_cmd, socs=(60.0, 60.0), ev_unc=100.0, base=600.0, minute=None, level="flexible",
-               prev=(0.0, 0.0)):
+               prev=(0.0, 0.0), gains=None, margin=0.0):
     env = EN.load(level)
     m = 1440 + 600 if minute is None else minute              # Monday 2 Jan 10:00: the level in force
     g = [grid]
     adm = adapter(g, list(c4_cmd))
-    hk = EN.EnvelopeHook(types.SimpleNamespace(RESP_DR_FRACTION=0.3), env)
+    hk = EN.EnvelopeHook(types.SimpleNamespace(RESP_DR_FRACTION=0.3), env, gains=gains, margin_kw=margin)
     hk.install(adm)
     bats = [Bat("BESS_A", 200.0, 400.0, socs[0]), Bat("BESS_B", 100.0, 400.0, socs[1])]
     hk.p_written = {"BESS_A": prev[0], "BESS_B": prev[1]}
     ev, rs = EVs(ev_unc), Resp(base)
     ad = adm.Ch5Controller()
     ad(None, 0.0, m, bats, ev, rs)
-    P = grid - sum(b.cmd_kw - p for b, p in zip(bats, prev)) + (ev.unc * ev.power_limit_pct / 100 - ev_unc) - rs.dr * 0.3 * base
+    g = gains or {"bess": 1.0, "ev": 1.0, "dr": 1.0}
+    P = (grid - g["bess"] * sum(b.cmd_kw - p for b, p in zip(bats, prev)) + g["ev"] * (ev.unc * ev.power_limit_pct / 100 - ev_unc)
+         - g["dr"] * rs.dr * 0.3 * base)
     return bats, ev, rs, hk, P
 
 
@@ -206,6 +208,79 @@ def test_hook():
     s, _ = env.events[0]
     bats, ev, rs, hk, P = one_minute(1000.0, (0.0, 0.0), minute=s + 20)
     ok(abs(P - 700.0) < 1e-9, "in the step-down the firm level holds")
+
+
+def test_hook_gains_margin():
+    """dev10: each lever's kW is its import kW divided by its gain, and the hook aims a margin below the limit."""
+    G = {"bess": 0.966, "ev": 0.851, "dr": 0.78}
+    bats, ev, rs, hk, P = one_minute(1350.0, (0.0, 0.0), gains=G, margin=2.0)
+    ok(abs(sum(b.cmd_kw for b in bats) - 152.0 / 0.966) < 1e-9 and abs(P - 1198.0) < 1e-9 and ev.power_limit_pct == 100.0,
+       "152 kW of import over the aim: %.3f kW of battery (estimate %.3f kW)" % (sum(b.cmd_kw for b in bats), P))
+    bats, ev, rs, hk, P = one_minute(1600.0, (0.0, 0.0), gains=G, margin=2.0)
+    left = 1600.0 - 1198.0 - 300.0 * 0.966 - 80.0 * 0.851
+    ok(abs(sum(b.cmd_kw for b in bats) - 300.0) < 1e-9 and abs(ev.power_limit_pct - 20.0) < 1e-9
+       and abs(rs.dr * 180.0 - left / 0.78) < 1e-9 and abs(P - 1198.0) < 1e-6,
+       "batteries at rated, EV to its floor, then %.3f kW of load shed (estimate %.3f kW)" % (rs.dr * 180.0, P))
+    r = hk.log[-1]
+    ok(abs(r["bess_kw"] - 300.0) < 1e-9 and abs(r["ev_kw"] - 80.0) < 1e-9 and abs(r["dr_kw"] - left / 0.78) < 1e-9
+       and abs(r["short"]) < 1e-9 and r["P_pre"] == 1600.0 and r["lim"] == 1200.0, "the minute's log line: %s" % r)
+    tmp = tempfile.mkdtemp()
+    try:
+        path = os.path.join(tmp, "hook.jsonl")
+        hk.write_log(path)
+        lines = [json.loads(x) for x in open(path)]
+        ok(len(lines) == 1 and lines[0]["t"] == r["t"] and abs(lines[0]["dr_kw"] - r["dr_kw"]) < 1e-12,
+           "the log is written one line per acting minute")
+    finally:
+        shutil.rmtree(tmp)
+    bats, ev, rs, hk, P = one_minute(1199.0, (0.0, 0.0), gains=G, margin=2.0)
+    ok(abs(sum(b.cmd_kw for b in bats) - 1.0 / 0.966) < 1e-9 and hk.n["minutes_acting"] == 1,
+       "inside the margin the hook acts (1 kW above the aim)")
+    bats, ev, rs, hk, P = one_minute(1350.0, (0.0, 0.0))
+    ok(abs(sum(b.cmd_kw for b in bats) - 150.0) < 1e-9 and hk.margin == 0.0 and (hk.gb, hk.ge, hk.gd) == (1.0, 1.0, 1.0),
+       "without gains and margin the hook is the dev9 hook")
+    env = EN.load("flexible")
+    for bad in ({"gains": {"bess": 0.0}}, {"gains": {"ev": 2.0}}, {"margin_kw": -1.0}):
+        try:
+            EN.EnvelopeHook(types.SimpleNamespace(), env, **bad)
+            ok(False, "refused: %s" % bad)
+        except ValueError:
+            ok(True, "")
+
+
+def test_gains_fit():
+    """ch6_import_gains.fit recovers known gains from synthetic minute data; load refuses implausible values."""
+    import pandas as pd
+    import ch6_import_gains as IG
+    rng = np.random.default_rng(7)
+    n = 5000
+    df = pd.DataFrame({c: np.cumsum(rng.normal(0, 20, n)) for c in IG.LEVERS + IG.EXOGENOUS})
+    df["grid_kw"] = (900.0 - 0.95 * df["bess_total_kw"] + 0.85 * df["ev_actual_kw"] - 0.78 * df["resp_dr_kw"]
+                     - 0.97 * df["pv_total_kw"] + 1.02 * df["resp_base_kw"] + 0.99 * df["sbrc_bldg_kw"]
+                     + 0.99 * df["ent1_bldg_kw"] + 0.0 * df["ev_uncontrolled_kw"] + np.cumsum(rng.normal(0, 0.3, n)))
+    g, st = IG.fit(df)
+    ok(abs(g["bess"] - 0.95) < 0.005 and abs(g["ev"] - 0.85) < 0.005 and abs(g["dr"] - 0.78) < 0.005,
+       "gains recovered: %s" % g)
+    ok(abs(st["resid_sd_kw"] - 0.3) < 0.03 and st["n"] == n - 1, "residual sd %.3f kW of 0.3" % st["resid_sd_kw"])
+    try:
+        IG.fit(df.drop(columns=["resp_dr_kw"]))
+        ok(False, "a missing lever column is refused")
+    except ValueError:
+        ok(True, "")
+    tmp = tempfile.mkdtemp()
+    try:
+        bad = os.path.join(tmp, "g.json")
+        json.dump({"gains": {"bess": 0.97, "ev": 0.1, "dr": 0.8}}, open(bad, "w"))
+        try:
+            IG.load(bad)
+            ok(False, "an implausible gain is refused")
+        except ValueError:
+            ok(True, "")
+    finally:
+        shutil.rmtree(tmp)
+    g_, reg = IG.load()
+    ok(set(g_) == {"bess", "ev", "dr"} and all(0.3 <= v <= 1.2 for v in g_.values()) and len(reg["sha256"]) == 64,
+       "the registered gains load: %s" % g_)
 
 
 def test_compliance():
@@ -278,6 +353,8 @@ if __name__ == "__main__":
     test_generator()
     test_known()
     test_hook()
+    test_hook_gains_margin()
+    test_gains_fit()
     test_compliance()
     test_noact_import()
     test_c5_with_envelope()

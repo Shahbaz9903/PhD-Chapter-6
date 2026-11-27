@@ -37,7 +37,8 @@ def invariants(pl, st, d, r, tag):
     pv = np.broadcast_to(np.asarray(d.get("pv_fc", 0.0), float), r["cpv"].shape)
     ok((r["cev"] <= 0.8 * np.asarray(d["ev_fc"]) + 1e-7).all() and (r["cev"] > -1e-9).all(), tag + ": EV limit 80 %")
     ok((r["r"] <= 0.3 * load + 1e-7).all() and (r["r"] > -1e-9).all() and (r["cpv"] <= pv + 1e-7).all() and (r["cpv"] > -1e-9).all(), tag + ": load 30 % and PV limits")
-    u = (r["p"] - ptou).sum(axis=0) + r["cev"] + r["r"].sum(axis=0) - r["cpv"].sum(axis=0)
+    u = (pl.g_bess * (r["p"] - ptou).sum(axis=0) + pl.g_ev * r["cev"] + pl.g_dr * r["r"].sum(axis=0)
+         - r["cpv"].sum(axis=0))                                        # import gains (dev10); 1.0 by default
     ok(np.abs(r["imp"] - r["exp"] - (np.asarray(d["pnet"]) - u)).max() < 1e-6 and (r["imp"] > -1e-9).all() and (r["exp"] > -1e-9).all(), tag + ": feeder-head balance")
     if "imp_env" in d:
         if not r["relaxed_hard_rows"]:
@@ -326,4 +327,50 @@ try:
     PL.Planner(one_bus(tier_order="other")); ok(False, "an unknown order is refused")
 except ValueError:
     ok(True, "")
+# import gains (dev10): a kW of battery discharge removes g_b kW of import, so the envelope takes 50 / g_b kW
+st = one_bus(K=4, envelope=True, import_gain={"bess": 0.8, "ev": 1.0, "dr": 1.0}); pl = PL.Planner(st)
+d = dyn1(4, 230.0, e0=500.0, ev=0.0, imp_env=np.full(4, 950.0), exp_env=np.full(4, 0.0))
+r = pl.solve(d)
+ok(r["ok"] and not r["relaxed_hard_rows"] and (r["p"] >= 62.5 - 1e-5).all() and (r["imp"] <= 950.0 + 1e-6).all(),
+   "gain 0.8: the battery discharges 62.5 kW to remove 50 kW of import (min %.3f kW)" % r["p"].min())
+invariants(pl, st, d, r, "gains")
+for bad in ({"bess": 0.0}, {"ev": 1.6}):
+    try:
+        PL.Planner(one_bus(import_gain=bad)); ok(False, "gains outside (0, 1.5] are refused")
+    except ValueError:
+        ok(True, "")
+# fallback (dev10): tier C fails; the plan of the tiers already solved is returned and the stop is reported
+st = one_bus(); pl = PL.Planner(st); d = dyn1(8, 221.0, e0=0.0, ev=200.0)
+r0 = pl.solve(d)
+real_milp, calls = PL.milp, []
+def failing_milp(c, *a_, **k_):
+    calls.append(1)
+    res = real_milp(c, *a_, **k_)
+    if len(calls) == len(r0["stages"]):                                  # the last tier, C
+        res.success, res.status = False, 1
+    return res
+PL.milp = failing_milp
+try:
+    r = pl.solve(d)
+finally:
+    PL.milp = real_milp
+ok(r["ok"] and r["stopped_at"] == "C" and r["stages"][-1]["tier"] == "C" and not r["stages"][-1]["ok"],
+   "a failed tier C leaves the plan of tiers A and B: %s" % [(s_["tier"], s_["status"]) for s_ in r["stages"]])
+ok(close(r["tiers"]["A"], r0["tiers"]["A"], 1e-5) and close(r["tiers"]["B"], r0["tiers"]["B"], 1e-3),
+   "the fallback plan keeps tiers A and B at their optimum (%s; the full cascade's B carries its lock tolerance)"
+   % r["tiers"])
+ok(r0["stopped_at"] is None, "a full cascade reports no stop")
+calls.clear()
+def failing_first(c, *a_, **k_):
+    calls.append(1)
+    res = real_milp(c, *a_, **k_)
+    if len(calls) == 1:
+        res.success, res.status = False, 1
+    return res
+PL.milp = failing_first
+try:
+    r = pl.solve(d)
+finally:
+    PL.milp = real_milp
+ok(not r["ok"] and r["stopped_at"] is None, "a failure of the first tier still fails the solve")
 print("test_ch6_planner: %d checks passed" % n_ok)

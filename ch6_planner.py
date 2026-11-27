@@ -16,7 +16,9 @@ Rows:
     e[j,k] = e[j,k-1] + dt_k (eta pc - pd/eta)             battery energy (e[j,-1] = e0)
     216 + beta_lo <= V <= 253 - beta_hi                     hard; slack only in tier H1
     V >= 216 + m - sT ;  V <= 245.5 + sP at the PV buses    target rows, slack in tier A
-    imp - exp = Pnet + sum p_tou - sum u                    feeder-head balance
+    imp - exp = Pnet + g_b (sum p_tou - sum p) - g_ev cev - g_dr sum r (+ sum cpv)
+                                                            feeder-head balance; g = static "import_gain"
+                                                            (kW of import per kW of lever; 1.0 by default)
     -exp_env <= imp - exp <= imp_env                        envelope (optional); slack in tier H2
     sig_j >= R_j - e[j,K-1]                                 terminal reserve shortfall
     w[j,k] >= |p[j,k] - p[j,k-1]|                           power-change term (p[j,-1] = p_prev)
@@ -111,6 +113,11 @@ class Planner:
         self.simultaneous = str(s.get("simultaneous", "binaries"))
         # tier order: "target_first" (H1, H2, A, B, C; rev 123 and proposal v2) or "services_first" (H1, H2, B, A, C:
         # services are cut only as far as the hard rows need; the margin up to the target is sought without them)
+        # kW of feeder import per kW of each lever (ch6_import_gains.py); 1.0 each = the dev9 and earlier balance
+        ig = s.get("import_gain") or {}
+        self.g_bess, self.g_ev, self.g_dr = (float(ig.get(k, 1.0)) for k in ("bess", "ev", "dr"))
+        if not all(0.0 < g <= 1.5 for g in (self.g_bess, self.g_ev, self.g_dr)):
+            raise ValueError("import gains must lie in (0, 1.5]")
         self.order = str(s.get("tier_order", "target_first"))
         if self.order not in ("target_first", "services_first"):
             raise ValueError("tier_order must be 'target_first' or 'services_first'")
@@ -237,10 +244,10 @@ class Planner:
         # feeder head
         hd = block("HEAD", K)
         put(hd, ix("imp"), 1.0); put(hd, ix("exp"), -1.0)
-        put(hd[None, :], pd, 1.0); put(hd[None, :], pc, -1.0)
-        put(hd, ix("cev"), 1.0)
+        put(hd[None, :], pd, self.g_bess); put(hd[None, :], pc, -self.g_bess)
+        put(hd, ix("cev"), self.g_ev)
         if G:
-            put(hd[None, :], ix("r"), 1.0)
+            put(hd[None, :], ix("r"), self.g_dr)
         if P:
             put(hd[None, :], ix("cpv"), -1.0)
         if self.envelope:
@@ -348,7 +355,7 @@ class Planner:
                     rr_, cc_ = M["dyn_pos"][key]
                     A_now[rr_.ravel(), cc_.ravel()] = src.ravel()
                 A_now = A_now.tocsr()
-        lo[rows("HEAD")] = hi[rows("HEAD")] = d["pnet"] + d["p_tou"].sum(axis=0)
+        lo[rows("HEAD")] = hi[rows("HEAD")] = d["pnet"] + self.g_bess * d["p_tou"].sum(axis=0)
         if self.envelope:
             hi[rows("ENVI")] = d["imp_env"]; hi[rows("ENVE")] = d["exp_env"]
         lo[rows("RES")] = d["reserve"]
@@ -424,11 +431,18 @@ class Planner:
             stages.append(st)
             return res
 
+        stopped = {}
+
         def cascade(order, ub_now):
             xx = None
             for tier in order:
                 res = run(tier, ub_now)
                 if res is None or not stages[-1]["ok"]:
+                    if xx is not None and tier in ("A", "C") and tier != order[0]:
+                        # dev10: a later tier that fails (time limit, numerical trouble) leaves the plan of the tiers
+                        # already solved, which meets every row and every tier above it
+                        stopped["at"] = tier
+                        return xx
                     return None
                 xx = res.x
                 if tier != "C":
@@ -454,6 +468,7 @@ class Planner:
             pre = (("H1",) if self.voltage_rows else ()) + (("H2",) if self.envelope else ())
             x = cascade(pre + main, ub)
         out = {"ok": x is not None, "stages": stages, "relaxed_hard_rows": relaxed, "binaries_used": bool(use_binaries),
+               "stopped_at": stopped.get("at"),
                "seconds": None, "n_vars": n, "n_rows": M["m"]}
         if x is None:
             out["seconds"] = time.perf_counter() - t_start

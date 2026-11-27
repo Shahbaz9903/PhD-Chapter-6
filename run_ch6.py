@@ -160,13 +160,25 @@ DEV_C5 = {"smoke7": ("7", "1", ["--smoke", "--period", "jan"]),
 
 
 def dev_c5(which, attempt_label, interface="I1", width_mult=1.0, reference="idle", tier_order="services_first",
-           envelope=None, c4_only=False, voltage_rows=True):
+           envelope=None, c4_only=False, voltage_rows=True, gains="measured", env_margin_kw=2.0):
     """A development run of C5 (not a campaign run): C4 at 222 V with the planner above it from minute 0.
     Its files are named DEV_C5_<which>_<label>, never a campaign name, and nothing is overwritten.
     envelope: None, "flexible" or "tight" (ch6_envelope.py): the planner's envelope rows and the minute hook.
-    c4_only: the planner is never switched on (with an envelope: the C4E arm). voltage_rows=False: C5-NV."""
+    c4_only: the planner is never switched on (with an envelope: the C4E arm). voltage_rows=False: C5-NV.
+    gains (dev10): "measured" uses the registered import gains (ch6_import_gains_R1.json) in the planner's feeder-head
+    balance, its no-action import and the minute hook; "unit" uses 1.0 each (dev9 and earlier).
+    env_margin_kw (dev10): the minute hook holds the import this far below the limit (0 in dev9)."""
     import ch6_c5
     import ch6_kmap
+    import ch6_import_gains
+    if gains not in ("measured", "unit") or not 0.0 <= float(env_margin_kw) <= 20.0:
+        print("[ch6] ABORT: gains must be measured or unit, and the envelope margin between 0 and 20 kW")
+        return 2
+    if gains == "measured":
+        g_imp, g_reg = ch6_import_gains.load()
+        g_rec = {"gains": g_imp, "fitted_on": g_reg.get("fitted_on"), "sha256": g_reg.get("sha256")}
+    else:
+        g_imp, g_rec = {"bess": 1.0, "ev": 1.0, "dr": 1.0}, {"gains": "unit"}
     src, pv, extra = DEV_C5[which]
     ch5_guard, run_ch5 = load_ch5()
     man5 = ch5_guard.load_manifest()
@@ -191,7 +203,8 @@ def dev_c5(which, attempt_label, interface="I1", width_mult=1.0, reference="idle
            "voltage_rows": bool(voltage_rows), "time_budget_s": 60.0, "stop_min": (2 if "--smoke" in extra else 15) * 1440, "scale_s": scale,
            "simultaneous": "allow", "interface": interface, "width_mult": float(width_mult),
            "reference": reference, "tier_order": tier_order,
-           "envelope": {"level": envelope} if envelope else None}
+           "envelope": {"level": envelope} if envelope else None,
+           "import_gain": dict(g_imp), "fail_dir": out_dir, "fail_prefix": tag}
     import ch5_adapter
     base_load = run_ch5.load_module
     holder = {}
@@ -204,13 +217,14 @@ def dev_c5(which, attempt_label, interface="I1", width_mult=1.0, reference="idle
             holder["rec"] = rt.install(ch5_adapter)
             if envelope:
                 import ch6_envelope
-                hk = ch6_envelope.EnvelopeHook(mod, rt.env)
+                hk = ch6_envelope.EnvelopeHook(mod, rt.env, gains=g_imp, margin_kw=float(env_margin_kw))
                 holder["hook"] = hk
                 holder["rec"]["envelope_hook"] = hk.install(ch5_adapter)
                 print("[ch6] DEV envelope installed: %s" % json.dumps(holder["rec"]["envelope_hook"]))
             print("[ch6] DEV C5 installed: interface %s, width x%g, reference %s, tiers %s, switch-on minute %s, "
-                  "m = %.1f V, s scaled by %.3f" % (interface, float(width_mult), reference, tier_order,
-                                                   cfg["switch_on_min"], rt.m, scale))
+                  "m = %.1f V, s scaled by %.3f, import gains %s" % (interface, float(width_mult), reference, tier_order,
+                                                                    cfg["switch_on_min"], rt.m, scale,
+                                                                    json.dumps(g_imp)))
         return mod
     run_ch5.load_module = load_module
     run_ch5.run_tag = lambda *x, **k: tag
@@ -224,8 +238,10 @@ def dev_c5(which, attempt_label, interface="I1", width_mult=1.0, reference="idle
         summ.update(holder.get("rec", {}))
         summ["wall_seconds"] = time.time() - t0
         summ["c4_only"] = bool(c4_only)
+        summ["import_gains"] = g_rec
         if holder.get("hook") is not None:
             summ["envelope_hook_counts"] = holder["hook"].summary()
+            holder["hook"].write_log(os.path.join(out_dir, tag + "_envelope_hook.jsonl"))
         with open(os.path.join(out_dir, tag + "_c5_summary.json"), "w", encoding="utf-8") as f:
             json.dump(summ, f, indent=1, default=str)
         print("[ch6] DEV C5 summary: %s" % json.dumps(summ, default=str))
@@ -254,13 +270,18 @@ def main():
                     help="with --dev-c5: the planner is never switched on (with --envelope: the C4E arm)")
     ap.add_argument("--no-voltage-rows", action="store_true",
                     help="with --dev-c5: the planner without its voltage rows and voltage tier (C5-NV)")
+    ap.add_argument("--gains", default="measured", choices=("measured", "unit"),
+                    help="with --dev-c5: import gains of the levers (default measured, ch6_import_gains_R1.json; "
+                         "unit = dev9)")
+    ap.add_argument("--env-margin", type=float, default=2.0,
+                    help="with --dev-c5 and --envelope: kW below the limit the minute hook aims for (default 2; dev9: 0)")
     a = ap.parse_args()
     if a.dev_c5:
         if a.run or a.check:
             ap.error("--dev-c5 is given alone")
         ch6_guard.verify()
         return dev_c5(a.dev_c5, a.label, a.interface, a.width, a.reference, a.tier_order, a.envelope, a.c4_only,
-                      not a.no_voltage_rows)
+                      not a.no_voltage_rows, a.gains, a.env_margin)
     if bool(a.run) == bool(a.check):
         ap.error("give exactly one of --run or --check")
     man = ch6_guard.verify()

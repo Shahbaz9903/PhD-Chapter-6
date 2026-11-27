@@ -1,0 +1,27 @@
+{
+ "gains": {
+  "bess": 0.966,
+  "ev": 0.851,
+  "dr": 0.78
+ },
+ "fitted_on": "CH5R17_C4_pv1_src7_w2_results.csv",
+ "sha256": "a214c530490309239a381f18f473c11cefbcc78f6a51cad7f860f282bacca096",
+ "stats": {
+  "n": 20159,
+  "resid_sd_kw": 0.5126797533315944,
+  "r2": 0.9995860051576562,
+  "coefficients": {
+   "bess_total_kw": -0.9655814563442906,
+   "ev_actual_kw": 0.8514659146739477,
+   "resp_dr_kw": -0.7802442862231369,
+   "pv_total_kw": -0.9663931902614172,
+   "resp_base_kw": 0.7856713148848009,
+   "sbrc_bldg_kw": 0.7694499129750778,
+   "ent1_bldg_kw": 0.7380076983562152,
+   "ev_uncontrolled_kw": 0.01053331573335292,
+   "const": 0.00023288956854838604
+  }
+ },
+ "cell": "7 MVA, PV x1",
+ "note": "Least squares on minute differences; see the module text."
+}

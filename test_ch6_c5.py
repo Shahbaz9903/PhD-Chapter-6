@@ -4,6 +4,7 @@ imported. The stand-in plant: voltages = a daily profile + the registered matrix
     python test_ch6_c5.py
 """
 import contextlib
+import json
 import io
 import os
 import shutil
@@ -444,6 +445,38 @@ def test_bad_interface():
         ok(False, "an unknown interface is refused")
 
 
+def test_failure_dump():
+    """dev10: a failed or stopped solve writes its inputs to fail_dir; without fail_dir nothing is written."""
+    cos = make_cosim()
+    out_dir = tempfile.mkdtemp()
+    rt, tmp = runtime(cos, 0, 1440, fail_dir=out_dir, fail_prefix="TEST")
+    try:
+        dyn = {"V0": np.full((3, 4), 221.0), "pnet": np.arange(4.0), "m": 7.0, "label": "x", "flag": True}
+        out = {"ok": True, "stopped_at": "C", "stages": [("H1", 0), ("C", 1)]}
+        rt._dump_failure(1234, dyn, out)
+        z = np.load(os.path.join(out_dir, "TEST_fail_t1234.npz"))
+        js = json.load(open(os.path.join(out_dir, "TEST_fail_t1234.json")))
+        ok(np.allclose(z["V0"], 221.0) and np.allclose(z["pnet"], np.arange(4.0)) and "label" not in z.files,
+           "the numeric inputs are written: %s" % z.files)
+        ok(js["t"] == 1234 and js["stopped_at"] == "C" and js["scalars"]["m"] == 7.0 and "label" in js["other_keys"],
+           "the stop and the scalars are written")
+        ok(rt.n["failure_dumps"] == 1, "the dump is counted")
+        rt2, tmp2 = runtime(cos, 0, 1440)
+        rt2._dump_failure(5, dyn, out)
+        ok(rt2.n.get("failure_dumps", 0) == 0 and sorted(os.listdir(out_dir)) == ["TEST_fail_t1234.json",
+                                                                                 "TEST_fail_t1234.npz"],
+           "without fail_dir nothing is written")
+        shutil.rmtree(tmp2)
+        rt3, tmp3 = runtime(cos, 0, 1440, fail_dir=os.path.join(out_dir, "missing", "deeper"))
+        with contextlib.redirect_stdout(io.StringIO()):
+            rt3._dump_failure(6, dyn, out)
+        ok(rt3.n.get("failure_dump_errors") == 1, "a dump that cannot be written is counted and does not stop the run")
+        shutil.rmtree(tmp3)
+    finally:
+        shutil.rmtree(tmp)
+        shutil.rmtree(out_dir)
+
+
 if __name__ == "__main__":
     test_identity_before_switch_on()
     test_planning()
@@ -455,4 +488,5 @@ if __name__ == "__main__":
     test_floors()
     test_reference()
     test_bad_interface()
+    test_failure_dump()
     print("test_ch6_c5: %d checks passed" % N[0])

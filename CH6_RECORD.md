@@ -754,6 +754,56 @@ No run had a minute below 216 V (L 219.63 to 220.78 V). Without the envelope, ag
   reason in the plan has not been examined.
 - Figures (b1_plots.py), the progress document of 27 Nov and deck v7 were made from these files.
 
+## 3w. Build CH6-R1.B1.dev10: import gains, a margin in the minute hook, the planner's fallback (27 Nov 2026; development)
+Made after the dev9 runs of 3v, before any run with it.
+
+- D-13, C5's discharge before the step-down (examined in the plans of DEV_C5_D7_EnvF_C5). The plan of minute 6765
+  (16:45 on 5 Jan) had tiers H1, H2, A and B at zero and planned 12 kW of import against a no-action import of
+  937 kW: about 925 kW of discharge chosen by tier C alone. The weekday peak price is flat from 07:00 to 22:00
+  (12.503 against 10.403 c/kWh), so tier C is indifferent to when in the peak the stored energy is sold, and C5 is
+  configured with rho = 0 (no cost on power changes): the solver returns one vertex of a set of equal-cost plans.
+  This is the probable cause, inferred from the plan record and the tariff; it has not been tested by a run. It is
+  left to Part 1b, where rho (candidates rho0 and 10 rho0) and the terminal reserve are chosen; dev10 does not
+  change the cost tier. The consequence for the envelope: energy can be spent just before an unannounced
+  step-down. On D, C5 still held 1,629 kWh at 16:30 on 5 Jan.
+- Import gains (ch6_import_gains.py, new; ch6_import_gains_R1.json). The dev9 planner and hook took -1 kW of import
+  per kW of each lever. Least squares on minute-to-minute differences of CH5R17_C4_pv1_src7_w2 (Chapter 5, C4 at
+  222 V, D, 7 MVA, PV x1; no envelope; 20,159 minutes; residual sd 0.513 kW) gives, in kW of import per kW of
+  lever: battery 0.966, EV 0.851, demand-response shed 0.780 (the feeder's loads depend on voltage, so a kW of
+  nominal load shed lowers the import by less than a kW). Checked on the six dev9 runs, which were not used in the
+  fit: refitted gains 0.967 to 0.974 (battery), 0.856 to 0.865 (EV), 0.781 to 0.789 (shed); residual sd with the
+  registered gains 0.43 to 0.60 kW, within 0.05 kW of each run's own fit. They hold for this cell; other cells
+  need their own fit.
+- The gains enter the planner's feeder-head balance (imp - exp = Pnet + g_b (sum p_tou - sum p) - g_ev cev -
+  g_dr sum r + sum cpv), C5's no-action import, and the minute hook, where each lever's kW is the import to remove
+  divided by its gain. This changes C5's plans in every run, with or without an envelope. --gains unit restores
+  the dev9 balance.
+- Margin: the hook aims 2 kW below the limit (--env-margin, 0 in dev9). Basis, computed before the reruns: in the
+  dev9 runs, the minutes within -0.5 to +60 kW of the limit had an excess (final import less the limit) with 99th
+  percentile 3.6 to 12.7 kW at the flexible level; with the excess corrected by the gains (an approximation from
+  the logged lever changes, not a rerun) the 99th percentile is 1.3 to 2.0 kW and the maximum 1.9 to 2.4 kW
+  (tight level: 2.5 to 3.2 kW). At the tight level 6 to 14 minutes per run keep more than 5 kW after the
+  correction (up to 20 kW) although the hook had no shortfall; the six examined in EnvT_C5 each coincide with a
+  step in a building twin's load (22 to 125 kW in the minute) and a rise of 11 to 57 kvar in the inverters'
+  reactive output.
+  Their cause is not established (candidates: the inverters' fixed point, step 7b, after the hook's estimate, and
+  the voltage dependence of the loads); a 2 kW margin does not cover them, and the hook log of dev10 measures them.
+  The margin costs at most 2 kW for the minutes the hook acts.
+- The hook writes one line per acting minute (<label>_envelope_hook.jsonl: pre-solve import, estimate, limit,
+  battery, EV and shed kW, shortfall), so its error can be measured against the results file.
+- Planner fallback: when tier A or C fails after the tiers above it solved (time limit, solver status 4 as in
+  EnvF_C5 at minute 5265), the plan of the tiers already solved is kept; it meets every row and every tier above
+  it. The plan records stopped_at. A failure of the first tier still fails the solve. Every failed or stopped
+  solve writes its inputs to <label>_fail_t<minute>.npz and .json in the results folder.
+- Tests (stand-ins only): planner gains and fallback (test_ch6_planner.py), hook gains, margin and log, the gains
+  fit on synthetic data (test_ch6_envelope.py), the failure dump (test_ch6_c5.py).
+
+Development reruns proposed on D at the flexible level, I1: C5 and C4E with the measured gains and a 2 kW
+margin. What is expected, written before they run (development checks, not gates): minutes and kWh over the
+import limit below dev9's (C4E 124 minutes and 3.1 kWh, C5 112 and 2.0); no hook shortfall at this level; any
+5-minute interval over by 0.25 kW examined in the hook log. If the excess does not fall, the gains are not the
+main source of the hook's error and the 7b inverter step is examined next.
+
 ## 4. Open design points
 - D-1. Tier B counts EV, load and PV energy lost but not storage losses. With a full battery under PV
   overvoltage the optimum cycles the battery to turn curtailed PV into losses (test T7: 71.3 kWh against

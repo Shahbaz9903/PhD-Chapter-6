@@ -133,12 +133,14 @@ def load(level, path=None):
 class EnvelopeHook:
     """Keeps the campus import within the envelope every minute, after C4's decision (and after C5's floors).
 
-    Estimate of this minute's import, with -1 kW of import per kW of net injection (losses and reactive
-    changes neglected):  P = P_pre - sum_j (p_j - p_j,prev) + (EV - EV_prev) - (shed - shed_pre),
+    Estimate of this minute's import, with the import gains g (kW of import per kW of each lever,
+    ch6_import_gains.py; 1.0 each in dev9):
+        P = P_pre - g_b sum_j (p_j - p_j,prev) + g_ev (EV - EV_prev) - g_dr (shed - shed_pre),
     where P_pre is the engine's pre-solve feeder-head power of this minute (this minute's loads and PV with the
     previous minute's battery, EV and demand-response commands), p_j,prev the battery commands written to the
     network last minute, EV = uncontrolled EV x limit / 100 and shed = DR state x DR fraction x base load.
-    If P exceeds the import limit of the current 5-minute interval, the excess is covered in this order:
+    If P exceeds the import limit of the current 5-minute interval less a margin (dev10; 0 in dev9), the excess is
+    covered in this order, each lever's kW divided by its gain:
     (1) battery discharge raised (or charging cut) up to each battery's capability from the adapter's
     soc_capability (which includes the corridor under I3), shared in proportion to the room each has; (2) the
     EV limit lowered, not below 20 %; (3) the demand-response state raised, not above 1. If P is below minus the
@@ -146,8 +148,13 @@ class EnvelopeHook:
     counted. The battery commands it sets lie within soc_capability, so the adapter's SoC clip leaves them.
     """
 
-    def __init__(self, cosim, env):
+    def __init__(self, cosim, env, gains=None, margin_kw=0.0):
         self.cosim, self.env = cosim, env
+        g = gains or {}
+        self.gb, self.ge, self.gd = (float(g.get(k, 1.0)) for k in ("bess", "ev", "dr"))
+        self.margin = float(margin_kw)
+        if self.margin < 0 or not all(0 < x <= 1.5 for x in (self.gb, self.ge, self.gd)):
+            raise ValueError("margin must be >= 0 and gains in (0, 1.5]")
         self.dr_frac = float(getattr(cosim, "RESP_DR_FRACTION", 0.30))
         self.p_written = None
         self.pre = None
@@ -175,6 +182,7 @@ class EnvelopeHook:
         ctl.__call__ = call
         ctl._apply = apply
         return {"installed": True, "level": self.env.level_name, "level_kw": self.env.level, "firm_kw": self.env.firm,
+                "gains": {"bess": self.gb, "ev": self.ge, "dr": self.gd}, "margin_kw": self.margin,
                 "stepdown_days": [d for d in self.env.days if d < 60]}
 
     def _dr_state(self, resp_mgr):
@@ -196,53 +204,58 @@ class EnvelopeHook:
         ev_now = unc * float(ev.power_limit_pct) / 100.0
         dr_now = self._dr_state(resp_mgr)
         shed_now = dr_now * self.dr_frac * base
-        P = pre["grid"] - sum(cmd[n] - prev.get(n, 0.0) for n in cmd) + (ev_now - pre["ev"]) - (shed_now - pre["shed"])
-        rec = {"t": int(minute), "P_est": P, "lim": lim_i}
-        if P > lim_i:
-            need = P - lim_i
+        P = (pre["grid"] - self.gb * sum(cmd[n] - prev.get(n, 0.0) for n in cmd) + self.ge * (ev_now - pre["ev"])
+             - self.gd * (shed_now - pre["shed"]))
+        rec = {"t": int(minute), "P_pre": pre["grid"], "P_est": P, "lim": lim_i}
+        aim = lim_i - self.margin
+        if P > aim:
+            need = P - aim                                     # kW of import to remove
             self.n["minutes_acting"] += 1
             room = {b.name: max(0.0, min(b.kw_rated, caps[b.name][0]) - cmd[b.name]) for b in bess_list}
             tot = sum(room.values())
-            use = min(need, tot)
+            use = min(need / self.gb, tot)                     # kW of battery power
             if use > 0:
                 for b in bess_list:
                     add = use * room[b.name] / tot
                     if add > 1e-9:
                         self._set(b, cmd[b.name] + add)
                 self.n["battery_kwh"] += use / 60.0
-                need -= use
+                need -= use * self.gb
+            rec["bess_kw"] = use
             if need > 1e-9 and unc > 0:
                 floor_pct = 20.0
                 pct = float(ev.power_limit_pct)
                 avail = max(0.0, unc * (pct - floor_pct) / 100.0)
-                cut = min(need, avail)
+                cut = min(need / self.ge, avail)                # kW of EV power
                 if cut > 0:
                     ev.set_limit(pct - 100.0 * cut / unc)
                     self.n["ev_kwh"] += cut / 60.0
-                    need -= cut
+                    need -= cut * self.ge
+                rec["ev_kw"] = cut
             if need > 1e-9 and base > 0:
                 avail = (1.0 - dr_now) * self.dr_frac * base
-                cut = min(need, avail)
+                cut = min(need / self.gd, avail)                # kW of nominal load shed
                 if cut > 0:
                     resp_mgr.set_dr(dr_now + cut / (self.dr_frac * base))
                     self.n["dr_kwh"] += cut / 60.0
-                    need -= cut
+                    need -= cut * self.gd
+                rec["dr_kw"] = cut
             if need > 1e-6:
                 self.n["minutes_short"] += 1
                 self.n["short_kwh"] += need / 60.0
             rec["short"] = need
             self.log.append(rec)
-        elif P < -lim_e:
-            need = -lim_e - P
+        elif P < -(lim_e - self.margin):
+            need = -(lim_e - self.margin) - P
             self.n["export_minutes_acting"] += 1
             room = {b.name: max(0.0, cmd[b.name] + min(b.kw_rated, caps[b.name][1])) for b in bess_list}
             tot = sum(room.values())
-            use = min(need, tot)
+            use = min(need / self.gb, tot)
             for b in bess_list:
                 sub = use * room[b.name] / tot if tot > 0 else 0.0
                 if sub > 1e-9:
                     self._set(b, cmd[b.name] - sub)
-            rec["short"] = need - use
+            rec["short"] = need - use * self.gb
             self.log.append(rec)
 
     @staticmethod
@@ -253,6 +266,12 @@ class EnvelopeHook:
             b.set_voltage_charge(-kw)
         else:
             b.set_idle()
+
+    def write_log(self, path):
+        """One line per minute in which the hook acted: the estimate, the limit, what each lever gave, the shortfall."""
+        with open(path, "w") as f:
+            for r in self.log:
+                f.write(json.dumps({k: (float(v) if isinstance(v, (float, np.floating)) else v) for k, v in r.items()}) + "\n")
 
     def summary(self):
         return {"level": self.env.level_name, **{k: (float(v) if isinstance(v, float) else v) for k, v in self.n.items()}}

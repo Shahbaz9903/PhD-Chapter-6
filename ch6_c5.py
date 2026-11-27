@@ -61,6 +61,7 @@ With no plan (before switch-on, or a failed solve) every interface leaves C4's d
 engine and adapter give them, so a C5 run equals a C4 run up to switch-on (gate 7b).
 """
 import json
+import os
 import time
 
 import numpy as np
@@ -133,6 +134,8 @@ class C5Runtime:
             import ch6_envelope as EN
             ev_ = cfg["envelope"]
             self.env = ev_ if isinstance(ev_, EN.Envelope) else EN.load(str(ev_.get("level", "flexible")), ev_.get("file"))
+        ig = cfg.get("import_gain") or {}
+        self.g_imp = tuple(float(ig.get(k, 1.0)) for k in ("bess", "ev", "dr"))
         self.reference = str(cfg.get("reference", "idle"))
         if self.reference not in ("idle", "tou"):
             raise ValueError("reference must be 'idle' or 'tou'")
@@ -387,8 +390,9 @@ class C5Runtime:
         # import of minute t removes those commands (dev7 and earlier used minute t's own commands: a one-minute lag).
         if t >= 1 and np.isfinite(h["grid"][t]) and np.isfinite(h["p"][t - 1]).all() and np.isfinite(h["ev_act"][t - 1]) \
                 and np.isfinite(h["shed"][t - 1]):
-            h["noact_imp"][t] = (h["grid"][t] + float(h["p"][t - 1].sum() - pt.sum()) + h["ev_unc"][t] - h["ev_act"][t - 1]
-                                 + h["shed"][t - 1])
+            gb, ge, gd = self.g_imp
+            h["noact_imp"][t] = (h["grid"][t] + gb * float(h["p"][t - 1].sum() - pt.sum())
+                                 + ge * (h["ev_unc"][t] - h["ev_act"][t - 1]) + gd * h["shed"][t - 1])
 
     def _persist(self, x, t, k):
         """Same-day-type persistence of history x (minutes from 0) for target minutes k, issued at t."""
@@ -489,8 +493,10 @@ class C5Runtime:
             self.plan = None
             return
         rec.update({"ok": bool(out["ok"]), "seconds": time.perf_counter() - t0, "relaxed": out.get("relaxed_hard_rows"),
-                    "stages": [(s_["tier"], s_["status"]) for s_ in out["stages"]],
+                    "stages": [(s_["tier"], s_["status"]) for s_ in out["stages"]], "stopped_at": out.get("stopped_at"),
                     "simultaneous_steps": out.get("simultaneous_steps")})
+        if not out["ok"] or out.get("stopped_at"):
+            self._dump_failure(t, dyn, out)
         if not out["ok"]:
             rec["reason"] = "the solve failed"
             self.plans.append(rec)
@@ -538,6 +544,24 @@ class C5Runtime:
         c = self.cosim
         return (c.TOU_PEAK_C if c.is_tou_peak(minute) else c.TOU_OFFPEAK_C) / 100.0
 
+    def _dump_failure(self, t, dyn, out):
+        """dev10: the inputs of a failed or stopped solve, for diagnosis after the run (cfg "fail_dir")."""
+        d_ = self.cfg.get("fail_dir")
+        if not d_:
+            return
+        try:
+            arrs = {k: np.asarray(v) for k, v in dyn.items() if np.asarray(v).dtype.kind in "fiub"}
+            base = os.path.join(d_, "%s_fail_t%d" % (self.cfg.get("fail_prefix", "C5"), int(t)))
+            np.savez_compressed(base + ".npz", **arrs)
+            with open(base + ".json", "w") as f:
+                json.dump({"t": int(t), "stages": out.get("stages"), "stopped_at": out.get("stopped_at"),
+                           "scalars": {k: v for k, v in dyn.items() if not hasattr(v, "__len__")},
+                           "other_keys": sorted(k for k in dyn if k not in arrs)}, f, default=str, indent=1)
+            self.n["failure_dumps"] = self.n.get("failure_dumps", 0) + 1
+        except Exception as e:                                   # diagnosis must never stop the run
+            self.n["failure_dump_errors"] = self.n.get("failure_dump_errors", 0) + 1
+            print("[C5] could not write the failed solve's inputs: %s" % e)
+
     def _static(self, dt):
         Km = self.K["K"]
         cfgs = {c["name"]: c for c in self.cosim.BESS_CONFIGS}
@@ -557,7 +581,8 @@ class C5Runtime:
               "voltage_rows": bool(self.cfg.get("voltage_rows", True)),
               "simultaneous": str(self.cfg.get("simultaneous", "allow")),
               "tier_order": str(self.cfg.get("tier_order", "services_first")),
-              "envelope": self.env is not None}
+              "envelope": self.env is not None,
+              "import_gain": dict(zip(("bess", "ev", "dr"), self.g_imp))}
         if st["voltage_rows"]:
             st["reactive"] = {"s": self.s, "unit_bus": [u["bus_index"] for u in self.units], "bat_unit": self.jb,
                               "curve": self.curve, "Hz": Hz, "Hmin": Hmin, "kappa": kap}

@@ -180,6 +180,20 @@ Nothing is edited in place after a tag.
 - run_ch6.py --dev-c5 ... --reference idle|tou --tier-order services_first|target_first.
 - CH6_RECORD.md 3r: the I3F development run, its diagnosis (D-10 to D-12, M1 at deep undervoltage).
 
+## CH6-R1.B1.dev10 (27 Nov 2026, development): import gains, hook margin, planner fallback
+- ch6_import_gains.py (new) and ch6_import_gains_R1.json: kW of feeder import per kW of battery, EV and
+  demand-response shed, fitted on CH5R17_C4_pv1_src7_w2 (0.966, 0.851, 0.780).
+- ch6_planner.py: static "import_gain" in the feeder-head balance (1.0 each by default); a failed tier A or C after
+  the tiers above it keeps their plan and reports stopped_at.
+- ch6_c5.py: the gains in the no-action import and passed to the planner; the inputs of every failed or stopped
+  solve written to cfg "fail_dir".
+- ch6_envelope.py: EnvelopeHook(gains, margin_kw); each lever's kW is the import to remove over its gain; the hook
+  aims margin_kw below the limit; write_log (one line per acting minute).
+- run_ch6.py --dev-c5 ... --gains measured|unit (default measured), --env-margin (default 2 kW); the hook log and
+  failure dumps go to the results folder.
+- Tests: planner gains and fallback, hook gains, margin and log, gains fit, failure dump.
+- Record 3w (D-13 and the basis of the margin).
+
 ## CH6-R1.B1.dev9 (27 Nov 2026, development): the DNSP envelope (item 2)
 - ch6_envelope.py (new): generator, knowledge at each minute, EnvelopeHook (minute layer and the C4E arm),
   compliance; ch6_envelope_R1.json (registered parameters and digests).
