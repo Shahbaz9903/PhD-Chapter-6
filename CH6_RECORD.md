@@ -922,6 +922,63 @@ vr_c3.py: EV floor 20 %) and sections 3h to 3y. Statements of deck v8 found out 
   development results are read with this in view.
 - Section 5 of this record still listed the interface layer as "after gate 1"; it is updated below.
 
+## 3aa. The dev11 runs on D (28 Nov 2026; development)
+Four runs on the PC with B1.dev11, interface I1, measured gains, 2 kW hook margin: DEV_C5_D7_EnvF_C5_dev11 (flexible,
+reserve on), EnvT_C5_dev11 (tight, reserve on), EnvT_C5_dev11_noeve (tight, reserve off: the dev10 behaviour) and
+EnvT_C4E_dev11 (tight). All completed; 1,343 of 1,440 re-plans solved in each C5 run (97 without a forecast on the
+first day), no failed or stopped solve; median solve 0.65 to 1.02 s, largest 2.7 s. Read from the results files,
+summaries, plan records and hook logs (b1report/env_table_dev11.py). Development runs on D, not campaign results.
+
+| run | S kWh | S in the two windows | S outside | stored at 17:00, 5 / 10 Jan | min over | kWh over | cost, equal end |
+|---|---|---|---|---|---|---|---|
+| flexible C4E dev10 | 9,441 | 1,059 | 8,381 | 345 / 343 | 5 | 0.14 | $27,423 |
+| flexible C5 dev10 | 5,127 | 1,078 | 4,049 | 349 / 348 | 4 | 0.18 | $27,839 |
+| flexible C5 dev11, reserve | 4,755 | 867 | 3,888 | 596 / 350 | 2 | 0.15 | $27,897 |
+| tight C4E dev11 | 9,953 | 1,075 | 8,879 | 345 / 344 | 59 | 3.37 | $27,422 |
+| tight C5 dev11, no reserve | 5,309 | 977 | 4,332 | 488 / 347 | 33 | 2.20 | $27,867 |
+| tight C5 dev11, reserve | 5,053 | 974 | 4,079 | 490 / 347 | 42 | 2.18 | $27,898 |
+
+The floor of stored energy is about 349 kWh. No minute below 216 V or 218 V in any run; lowest 220.0 V (flexible)
+and 220.2 V (tight). The hook's error (final import less the aim): sd 1.0 to 1.2 kW, 99th percentile 1.9 to 2.5 kW,
+largest 10.6 kW (flexible) and 18.8 to 19.9 kW (tight). At the tight level the import gains and the margin took the
+minutes over from 1,478 to 1,797 (dev9) to 33 to 59.
+
+Expectations of 3y:
+- Less cut in the windows than C5 dev10 and C4E: met at the flexible level (867 against 1,078 and 1,059 kWh); at the
+  tight level met only in letter (974 against 977 with the reserve off, 1,075 for C4E): no effect.
+- Stored energy at 17:00 on the step-down days above the floor unless tiers H1 to A used it: 5 Jan, 596 kWh
+  (flexible) and 490 kWh (tight), above the floor but short of the plan's requirement (326 to 330 kWh above the
+  floor); 10 Jan, at the floor at both levels. Not met as framed: see below.
+- Minutes over no worse than dev10: met at the flexible level (2 against 4); not met at the tight level (42 against
+  33 with the reserve off; kWh over 2.18 against 2.20).
+- A cost rise above 1 %: none (+0.2 % flexible, +0.1 % tight).
+- No minute below 216 V: met.
+
+The reserve cut S by 372 kWh (7 %, flexible) and 256 kWh (5 %, tight), at +$58 and +$31. Most of the fall is from
+12:00 to 17:00 (148 and 163 kWh) and on weekday evenings outside the windows (33 and 64 kWh); at the flexible level
+211 kWh in the windows.
+
+Why the reserve did not hold (from the plan records and the results, flexible run):
+- The fleet charges to about 3,140 kWh (94.5 %) overnight and is near its floor by 16:00 to 17:00 on most weekdays.
+- On 10 Jan the plans carried tier A (voltage below target) at 179 to 330 V h from 12:00 and an evening shortfall of
+  128 to 321 kWh; the plans asked for 157 and 62 kWh of discharge in 13:00 to 15:00 and the batteries delivered 604
+  and 452 kWh; from 15:00 the plans asked to charge and the batteries stayed at the floor. On 5 Jan, 16:00 to 17:00,
+  the plan asked for 14 kWh of charging and the batteries delivered 151 kWh of discharge.
+- Over D, from 07:00 to 17:00, the plans' first steps asked for 9,213 kWh of net discharge and the batteries delivered
+  21,943 kWh. The rest is C4's minute correction under I1 (extra discharge, and charging held back), which acts on
+  the measured voltage. 90 % of C5's S fell in minutes with the fleet below 450 kWh stored, while 95 % of the plans
+  foresaw no services cut of their own (tier B median 0).
+- F-3 (finding). The plans under-predict the daytime voltage support that C4 then delivers; the reserve sits below
+  both tier A and C4's correction, so it cannot hold. Candidate causes, not yet tested: (a) the target rows (tier A)
+  use the central forecast with no back-off, while gate 1b found lower-tail forecast errors up to 4.6 V; (b) the
+  persistence forecasts of D-14; (c) M1 reads high in deep, fast undervoltage (3r); (d) with services first the plan
+  never plans a cut, so it does not place energy where C4 would otherwise cut.
+
+Proposed next (not yet approved): (1) an offline diagnosis from these files of the plans' first-step voltage against
+the realised no-action voltage, by time of day; (2) one development run with --tier-order target_first (no new
+build), flexible, reserve on, to test cause (d). Expected, written before that run: if (d) matters, S below 4,755 kWh
+with no minute below 216 V.
+
 ## 4. Open design points
 - D-1. Tier B counts EV, load and PV energy lost but not storage losses. With a full battery under PV
   overvoltage the optimum cycles the battery to turn curtailed PV into losses (test T7: 71.3 kWh against
