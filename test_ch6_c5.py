@@ -477,6 +477,52 @@ def test_failure_dump():
         shutil.rmtree(out_dir)
 
 
+def test_trajectories():
+    """dev12: with plan_trajectories the whole horizon of every solved plan is kept and written; the commands and the
+    plan records are bit for bit those of a run without it."""
+    runs = {}
+    for flag in (False, True):
+        cos, adm = make_cosim(), make_adapter_module()
+        rt, tmp = runtime(cos, switch_on=0, stop=2 * 1440, plan_trajectories=flag)
+        rt.install(adm)
+        with contextlib.redirect_stdout(io.StringIO()):
+            cmds, bats = simulate(cos, adm, 2, rt)
+        shutil.rmtree(tmp)
+        runs[flag] = (cmds, rt)
+    (c0, r0), (c1, r1) = runs[False], runs[True]
+    ok(np.array_equal(c0, c1), "the battery commands are bit for bit the same with and without trajectories")
+    strip = lambda ps: [{k: v for k, v in p.items() if k != "seconds"} for p in ps]
+    ok(json.dumps(strip(r0.plans), default=float) == json.dumps(strip(r1.plans), default=float),
+       "and so are the plan records (solve times aside)")
+    oks = [p for p in r1.plans if p["ok"]]
+    ok(r0.traj is None and len(r1.traj) == len(oks) > 50, "one trajectory per solved plan (%d), none without the option" % len(r1.traj))
+    K_, J_ = 108, len(oks[0]["p_now"])
+    good = True
+    for p, tr in zip(oks, r1.traj):
+        P_, E_ = np.array(tr["p"]), np.array(tr["e"])
+        good &= tr["t"] == p["t"] and P_.shape == (J_, K_) and E_.shape == (J_, K_)
+        good &= np.allclose(P_[:, 0], p["p_now"], atol=0.006) and np.allclose(E_[:, -1], p["e_end"], atol=0.06)
+        good &= all(len(tr[k]) == K_ for k in ("cev", "r", "imp", "V0_min", "Vc_min", "Vc_bus", "sT_max", "A_T", "A_P", "price"))
+        good &= abs(min(tr["V0_min"][0], 1e9) - p["V0_now_min"]) < 0.0006
+        good &= abs(sum(tr["A_T"]) + sum(tr["A_P"]) - p["tiers"]["A"]) <= 1e-3 * max(1.0, abs(p["tiers"]["A"]))
+    ok(good, "each trajectory: first step = p_now, last energy = e_end, K steps per series, V0 and tier A agree")
+    # the plan meets its own target rows: at the bus of the lowest certified voltage the slack makes up the rest
+    tgt = 216.0 + r1.m
+    gap = min(min(v + st - tgt for v, st in zip(tr["Vc_min"], tr["sT_max"])) for tr in r1.traj)
+    ok(gap >= -1e-4, "certified voltage plus the target slack reaches 216 + m in every step of every plan (worst %+.2e V)" % gap)
+    # where every lever of the first step raises the voltage (no charging), the certified voltage is at most the matrix part
+    sel = [(tr, p) for tr, p in zip(r1.traj, oks) if min(p["p_now"]) >= 0]
+    ok(len(sel) > 0 and all(tr["Vc_min"][0] <= p["v_matrix_now_min"] + 1e-3 for tr, p in sel),
+       "with no battery charging in the first step, the certified voltage lies at or below the matrix part, to the "
+       "record's rounding of 0.001 V (%d plans)" % len(sel))
+    tmpf = tempfile.mkdtemp()
+    ok(r1.write_traj(os.path.join(tmpf, "t.jsonl")) and sum(1 for _ in open(os.path.join(tmpf, "t.jsonl"))) == len(r1.traj)
+       and not r0.write_traj(os.path.join(tmpf, "u.jsonl")) and not os.path.exists(os.path.join(tmpf, "u.jsonl")),
+       "write_traj writes one line per plan, and nothing without the option")
+    ok(r1.summary()["plan_trajectories"] is True and r0.summary()["plan_trajectories"] is False, "the summary says which")
+    shutil.rmtree(tmpf)
+
+
 if __name__ == "__main__":
     test_identity_before_switch_on()
     test_planning()
@@ -489,4 +535,5 @@ if __name__ == "__main__":
     test_reference()
     test_bad_interface()
     test_failure_dump()
+    test_trajectories()
     print("test_ch6_c5: %d checks passed" % N[0])

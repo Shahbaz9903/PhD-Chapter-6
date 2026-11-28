@@ -1069,6 +1069,113 @@ Proposed next (not yet approved), with what each would show:
    may not take a battery below its share of the evening-reserve requirement; it cuts services instead. This tests
    whether the reserve can hold the energy for the DNSP window, and at what cost in S outside it.
 
+## 3ac. Plan of the offline energy account of S (written 28 Nov 2026, 20:20 AEDT, before any of it was computed)
+Question: under I1, is S on D set by the energy the batteries hold, or by when it is spent? Method (script
+b1report/f3_bound.py, development data only): for each weekday of D from 06:00 to 24:00, a perfect-foresight linear
+program on the run DEV_C5_D7_EnvF_C5_dev11 (flexible, reserve on, services first) that chooses, minute by minute,
+each battery's charge and discharge, EV curtailment and load shed to minimise S (EV curtailed plus shed, kWh),
+subject to: every bus at or above the lower of 223 V and its realised voltage in that minute; the import at or below
+the higher of the flexible envelope and the realised import; each battery's energy within its limits, from its
+realised energy at 06:00 to at least its realised energy at 24:00 (no borrowing from the next day); EV curtailment
+at most 80 % of EV demand and shed at most 30 % of the base load. Voltages and import are linear about the realised
+minute: the realised value plus gains of each lever at the bus, from M1 (finite differences of 5 kW about the
+realised point, with the reconstructed no-action voltage and the headroom of each case) and the measured import
+gains. The realised decisions satisfy every row, so the optimum S_opt is at most the realised S. Check of the
+linearisation: M1 itself evaluated at the optimum; the largest shortfall below each minute's requirement is
+reported, and the result is used only if the 99th percentile is within 0.3 V. Reading fixed now: S_opt within 10 %
+of the realised S over the weekdays: S under I1 is set by energy, and re-timing alone cannot lower it materially.
+S_opt below 75 % of the realised S: timing matters, and an interface that lets the plan's allocation stand could
+pay. Between: no conclusion. This is a bound under perfect foresight and a linearised M1, not a controller; it says
+what re-timing could at most gain with these batteries on D.
+
+## 3ad. Result of the energy account of 3ac (28 Nov 2026; development)
+First pass (b1report/f3_bound_pass1.py, SHA-256 1e3bf8a5876231ba): one linearisation about the realised minute. Its
+optimum, 563 kWh, failed the check of 3ac: M1 at that optimum fell short of the requirement by 0.34 to 1.37 V at the
+99th percentile on seven of the ten days. Not used. Second pass (b1report/f3_bound.py, fd0f14eed0438513), added
+after the first failed; problem, rows and reading as in 3ac: sequential linear programming on M1 (at each iterate
+the voltages and gains are M1's at that iterate; trust region; a step is kept only if S plus 1,000 kWh per V h of M1
+shortfall falls; at most 25 iterations, reached on eight days, so each day's value is a feasible point and the
+problem's optimum is at or below it). Every day passes the check: M1's shortfall below the requirement is 0.01 V or
+less at the 99th percentile and 0.05 V at most; the energy rows hold; the import never exceeds its row.
+
+| weekday | S realised (kWh) | S bound | discharge realised (kWh) | discharge bound | stored at 17:00, realised / bound |
+|---|---|---|---|---|---|
+| Mon 2 Jan | 1 | 1 | 2,751 | 2,751 | 2,031 / 2,031 |
+| Tue 3 Jan | 396 | 4 | 2,753 | 2,618 | 383 / 394 |
+| Wed 4 Jan | 84 | 0 | 2,925 | 1,365 | 368 / 1,510 |
+| Thu 5 Jan | 179 | 0 | 2,755 | 811 | 596 / 2,338 |
+| Fri 6 Jan | 120 | 0 | 2,681 | 560 | 959 / 2,596 |
+| Mon 9 Jan | 261 | 0 | 2,867 | 1,884 | 349 / 1,154 |
+| Tue 10 Jan | 1,001 | 99 | 2,660 | 3,029 | 350 / 1,002 |
+| Wed 11 Jan | 670 | 230 | 2,955 | 2,780 | 349 / 332 |
+| Thu 12 Jan | 974 | 546 | 2,750 | 2,784 | 384 / 339 |
+| Fri 13 Jan | 1,066 | 405 | 2,687 | 3,021 | 349 / 406 |
+| ten weekdays | 4,753 | 1,285 | 27,784 | 21,605 | |
+
+Discharge here is summed battery by battery from 06:00 to 24:00. The bound is 27 % of the realised S. Reading fixed
+in 3ac: below 75 %, so timing matters, and an interface that lets the plan's allocation stand could pay. Week 1: 780
+to 5 kWh with 42 % less discharge. Week 2: 3,973 to 1,280 kWh with about the same discharge, and from Wednesday 11
+Jan the bound too is at or near the lower energy limit by 17:00 (332 to 406 kWh), so part of week 2's S is set by
+energy. The bound changes three things at once: when the batteries discharge, which battery discharges, and which
+lever is cut. It cuts almost only shed (1,277 kWh, EV 8 kWh) where the run cut 2,922 kWh of shed and 1,831 kWh of
+EV; shed moves the voltage at bus 10 by 0.025 V per kW against 0.017 V per kW for EV (matrix K). The split between
+the three is not measured here. Limits: perfect foresight at one minute, no ramp limit on the batteries, M1 as the
+plant (3r found M1 reads high in deep, fast undervoltage).
+
+Beside the bound, from the results and plan records alone (no model): on weekdays from 06:00 to 24:00 the fleet
+discharged 27,600 kWh (net, fleet total), of which 9,192 kWh in minutes with every bus at or above 224 V, 1 V above
+the requirement. The plans' own first-step discharge in those minutes was 8,288 kWh: 8,286 kWh within the weekday
+peak tariff (07:00 to 22:00), 2 kWh outside it; at weekends, 401 kWh. Under C4 on the TOU schedule
+(CH5R17_C4_pv1_src7_w2), 9,657 of the 11,037 kWh discharged from 06:00 to 09:00 on weekdays came with every bus at
+or above 224 V.
+
+F-4 (finding). Under I1 on D, S is not set by the stored energy alone: with the same energy, a perfect-foresight
+schedule reaches 27 % of the realised S, and the plans themselves spend 8.3 MWh at the weekday peak when every bus
+is at least 1 V above the requirement. Candidate cause: tier C prices import at the TOU tariff, so where tier A is
+indifferent in the plan's own model, discharge at the peak (12.503 c/kWh) of energy bought off peak (10.403 c/kWh,
+11.53 c/kWh after 0.95 each way) lowers cost. Why tier A is indifferent there cannot be read from the plan records,
+which hold the first step only.
+
+Proposed next (not yet approved): build dev12 with (1) the full trajectory of every plan in the plan record (battery
+power and energy by step, the planned voltage at the binding bus, tier A by step), with no change of behaviour, and
+(2) a static option that prices tier C at the off-peak tariff in every step (a diagnostic arm, not a candidate
+design). Two runs on D, flexible, reserve on, services first: dev12 as is (expected: results identical to the dev11
+run, as the C4 gate runs repeated byte for byte in 3e; no C5 run has been repeated before, so any difference is
+recorded) and dev12 with the flat price. Expected for the flat price, written before either run: the plans'
+first-step discharge with every bus at or above 224 V at the weekday peak below 2,000 kWh (8,286 now), S below 4,755
+kWh, no minute below 216 V, cost at equal end state up by less than 1 %.
+
+## 3ae. Build CH6-R1.B1.dev12: plan trajectories (28 Nov 2026; development)
+Revision of 3ad's proposal, made before any build or run: the flat-price arm is dropped. A tier C priced at the
+off-peak tariff in every step also removes the gain from charging off peak for the peak, so the plans would hold
+less energy at dawn as well as spend it at other times; the arm would not isolate why tier A lets energy go.
+
+Correction to 3ab: 3ab judged "short now" on the matrix part of the plan's voltage (V0 + K levers) and called the 69
+% a lower bound because the matrix part leaves out the reactive loss. That holds only where no lever lowers the
+voltage in that step. In 85 of the 193 short-now plans at least one battery was charging in the first step, and there
+the reactive response can lift the certified voltage above the matrix part. The 69 % is therefore not a bound. The
+certified voltage of every step is in the dev12 trajectories.
+
+dev12 (no change of behaviour):
+- ch6_c5.py: static "plan_trajectories" (default off). For every solved plan the whole horizon is kept and written by
+  write_traj: battery power and energy by step and battery, EV curtailed and shed, import, the lowest forecast
+  no-action voltage, the lowest voltage the lower rows can certify for the plan's levers (ch6_vrows.l2_bounds; the
+  plan's own q_lo is only one feasible value) and its bus, the largest target shortfall, tier A by step (target rows
+  and PV-bus rows), price, terminal reserve and shortfall, evening reserve and shortfall.
+- run_ch6.py --plan-traj on|off (default off): writes DEV_C5_<which>_<label>_c5_traj.jsonl.
+- test_ch6_c5.py test_trajectories (8 checks): commands and plan records bit for bit the same with and without the
+  option; one trajectory per solved plan; first step equals p_now and last energy equals e_end; tier A by step sums to
+  the plan's tier A; certified voltage plus target slack reaches 216 + m in every step; with no battery charging in
+  the first step the certified voltage lies at or below the matrix part (to the record's rounding).
+
+Run proposed, and what it is for, fixed before it is made: DEV_C5_D7_EnvF_C5_dev12_traj, flexible, reserve on,
+services first, I1, --plan-traj on. Expected: results, plan records and hook log equal to DEV_C5_D7_EnvF_C5_dev11
+(S 4,755 kWh; any difference is recorded, as no C5 run has been repeated before). Questions it answers, in this
+order: (1) in the plans that discharge at the weekday peak with every bus at or above 224 V (3ad), where in the
+horizon their tier A lies (the same day or after the next midnight), and whether in those steps the plan is at full
+fleet power, at the energy floor, or neither; (2) the certified voltage of each plan's first step against the
+measured voltage of that step.
+
 ## 4. Open design points
 - D-1. Tier B counts EV, load and PV energy lost but not storage losses. With a full battery under PV
   overvoltage the optimum cycles the battery to turn curtailed PV into losses (test T7: 71.3 kWh against

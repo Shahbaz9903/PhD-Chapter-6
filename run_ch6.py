@@ -161,7 +161,7 @@ DEV_C5 = {"smoke7": ("7", "1", ["--smoke", "--period", "jan"]),
 
 def dev_c5(which, attempt_label, interface="I1", width_mult=1.0, reference="idle", tier_order="services_first",
            envelope=None, c4_only=False, voltage_rows=True, gains="measured", env_margin_kw=2.0,
-           evening_reserve=False, eve_omega_factor=1.5):
+           evening_reserve=False, eve_omega_factor=1.5, plan_traj=False):
     """A development run of C5 (not a campaign run): C4 at 222 V with the planner above it from minute 0.
     Its files are named DEV_C5_<which>_<label>, never a campaign name, and nothing is overwritten.
     envelope: None, "flexible" or "tight" (ch6_envelope.py): the planner's envelope rows and the minute hook.
@@ -170,7 +170,9 @@ def dev_c5(which, attempt_label, interface="I1", width_mult=1.0, reference="idle
     balance, its no-action import and the minute hook; "unit" uses 1.0 each (dev9 and earlier).
     env_margin_kw (dev10): the minute hook holds the import this far below the limit (0 in dev9).
     evening_reserve (dev11, needs an envelope): the planner keeps the energy for the published step-down window
-    (ch6_c5.C5Runtime._evening); eve_omega_factor prices its shortfall in multiples of the peak price."""
+    (ch6_c5.C5Runtime._evening); eve_omega_factor prices its shortfall in multiples of the peak price.
+    plan_traj (dev12): every solved plan's whole horizon is written to <tag>_c5_traj.jsonl (diagnostic; no change of
+    behaviour)."""
     import ch6_c5
     import ch6_kmap
     import ch6_import_gains
@@ -212,7 +214,7 @@ def dev_c5(which, attempt_label, interface="I1", width_mult=1.0, reference="idle
            "envelope": {"level": envelope} if envelope else None,
            "import_gain": dict(g_imp), "fail_dir": out_dir, "fail_prefix": tag,
            "evening_reserve": {"omega_factor": float(eve_omega_factor), "margin_kw": float(env_margin_kw)}
-           if evening_reserve else None}
+           if evening_reserve else None, "plan_trajectories": bool(plan_traj)}
     import ch5_adapter
     base_load = run_ch5.load_module
     holder = {}
@@ -242,6 +244,7 @@ def dev_c5(which, attempt_label, interface="I1", width_mult=1.0, reference="idle
     rt = holder.get("rt")
     if rt is not None:
         rt.write(os.path.join(out_dir, tag + "_c5_plans.jsonl"))
+        rt.write_traj(os.path.join(out_dir, tag + "_c5_traj.jsonl"))
         summ = rt.summary()
         summ.update(holder.get("rec", {}))
         summ["wall_seconds"] = time.time() - t0
@@ -289,13 +292,17 @@ def main():
                          "(dev11; default off = dev10)")
     ap.add_argument("--eve-omega-factor", type=float, default=1.5,
                     help="with --evening-reserve on: price of its shortfall in multiples of the peak price (default 1.5)")
+    ap.add_argument("--plan-traj", default="off", choices=("on", "off"),
+                    help="with --dev-c5 (planner on): write every plan's whole horizon to <tag>_c5_traj.jsonl "
+                         "(dev12; diagnostic, no change of behaviour; default off)")
     a = ap.parse_args()
     if a.dev_c5:
         if a.run or a.check:
             ap.error("--dev-c5 is given alone")
         ch6_guard.verify()
         return dev_c5(a.dev_c5, a.label, a.interface, a.width, a.reference, a.tier_order, a.envelope, a.c4_only,
-                      not a.no_voltage_rows, a.gains, a.env_margin, a.evening_reserve == "on", a.eve_omega_factor)
+                      not a.no_voltage_rows, a.gains, a.env_margin, a.evening_reserve == "on", a.eve_omega_factor,
+                      a.plan_traj == "on")
     if bool(a.run) == bool(a.check):
         ap.error("give exactly one of --run or --check")
     man = ch6_guard.verify()

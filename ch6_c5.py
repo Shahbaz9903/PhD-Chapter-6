@@ -59,6 +59,16 @@ Interfaces (cfg "interface"; the plan, the corrector and everything else are the
 
 With no plan (before switch-on, or a failed solve) every interface leaves C4's decisions and capabilities as the
 engine and adapter give them, so a C5 run equals a C4 run up to switch-on (gate 7b).
+
+Plan trajectories (cfg "plan_trajectories", dev12; default off): every solved plan's whole horizon is kept and written
+by write_traj, one line per plan: t; p and e (J x K: kW net discharge, kWh at the end of each step); cev and r (K: kW
+EV curtailed, kW shed summed over the groups); imp (K: kW import less export); V0_min (K: the lowest forecast no-action
+voltage over the buses); Vc_min and Vc_bus (K: the lowest voltage the lower rows can certify for the plan's levers,
+ch6_vrows.l2_bounds, and the index of its bus in the matrix's bus order; the plan's own q_lo is only one feasible
+value and may lie below it where the rows do not bind); sT_max (K: the largest target shortfall over the buses, V); A_T
+and A_P (K: the step's tier A volt-hours from the target rows and from the PV-bus rows); price (K); sig and reserve
+(J: terminal reserve shortfall and requirement, kWh); sev and eve_req (K, with the evening reserve). Steps 0 to 95
+last 15 minutes and 96 to 107 two hours. Recording changes nothing the controller does.
 """
 import json
 import os
@@ -151,6 +161,7 @@ class C5Runtime:
             if not (self.eve["omega_factor"] > 0 and 0 <= self.eve["margin_kw"] < self.env.firm
                     and 0 <= self.eve["start_min"] < self.eve["end_min"] <= F.DAY):
                 raise ValueError("evening reserve: omega_factor > 0, 0 <= margin < firm level, a window within the day")
+        self.traj = [] if cfg.get("plan_trajectories") else None
         self.reference = str(cfg.get("reference", "idle"))
         if self.reference not in ("idle", "tou"):
             raise ValueError("reference must be 'idle' or 'tou'")
@@ -538,11 +549,42 @@ class C5Runtime:
         rec.update({"ev_cut_now_kw": cev0, "shed_now_kw": r0, "ev_frac_now": ev_frac, "dr_now": dr_now})
         if self.eve is not None and out.get("sev") is not None:
             rec["eve_short_max_kwh"] = float(np.max(out["sev"]))
+        if self.traj is not None:
+            self.traj.append(self._trajectory(t, dyn, out, V0, dt, H0))
         self.plans.append(rec)
         self.plan = {"t": int(t), "p_now": out["p"][:, 0].copy(), "ev_frac_now": ev_frac, "dr_now": dr_now,
                      "blo_now": float(np.asarray(dyn["beta_lo"])[:, 0].max()),
                      "bhi_now": float(np.asarray(dyn["beta_hi"])[:, 0].max())}
 
+
+    def _trajectory(self, t, dyn, out, V0, dt, H0):
+        """The whole horizon of one solved plan (dev12; see the module text). Reads the solution only."""
+        def r_(x, nd):
+            return np.round(np.asarray(x, float), nd).tolist()
+        Ksteps = len(dt)
+        V = np.asarray(out["V"], float) if out.get("V") is not None else None
+        if V is not None and out.get("q_lo") is not None:
+            pm = self._pmax()
+            Vc = L.l2_bounds(np.asarray(V0, float).T, (V - np.asarray(V0, float)).T, H0, self.units, self.s, self.curve,
+                             np.abs(np.asarray(out["p"], float)).T, self.const,
+                             {n: pm[i] for i, n in enumerate(self.bat_names)})[0].T
+        else:
+            Vc = V
+        sT = np.asarray(out["sT"], float).reshape(-1, Ksteps) if np.size(out["sT"]) else np.zeros((1, Ksteps))
+        sP = np.asarray(out["sP"], float).reshape(-1, Ksteps) if np.size(out["sP"]) else np.zeros((1, Ksteps))
+        rec = {"t": int(t), "p": r_(out["p"], 2), "e": r_(out["e"], 1), "cev": r_(out["cev"], 2),
+               "r": r_(np.asarray(out["r"], float).reshape(-1, Ksteps).sum(axis=0) if np.size(out["r"]) else np.zeros(Ksteps), 2),
+               "imp": r_(np.asarray(out["imp"], float) - np.asarray(out["exp"], float), 1),
+               "V0_min": r_(np.asarray(V0, float).min(axis=0), 3),
+               "Vc_min": r_(Vc.min(axis=0), 3) if Vc is not None else None,
+               "Vc_bus": [int(x) for x in np.argmin(Vc, axis=0)] if Vc is not None else None,
+               "sT_max": r_(sT.max(axis=0), 3), "A_T": r_((sT * dt[None, :]).sum(axis=0), 4),
+               "A_P": r_((sP * dt[None, :]).sum(axis=0), 4), "price": r_(dyn["price"], 5),
+               "sig": r_(out["sig"], 2), "reserve": r_(dyn["reserve"], 2)}
+        if out.get("sev") is not None:
+            rec["sev"] = r_(out["sev"], 2)
+            rec["eve_req"] = r_(dyn.get("eve_req"), 2) if dyn.get("eve_req") is not None else None
+        return rec
 
     def _evening(self, t, k, st, dt, imp_step):
         """Evening reserve rows for one re-plan (dev11). Window: weekdays (day 0 = Sun 1 Jan 2023), start_min to
@@ -662,9 +704,19 @@ class C5Runtime:
                 "interface": self.interface, "counts": dict(self.n),
                 "floor_energy_kwh": {k: float(v) for k, v in self.e_floor.items()},
                 "planned_ev_cut_now_kwh": float(sum(p.get("ev_cut_now_kw", 0.0) for p in ok) * STEP_MIN / 60.0),
-                "planned_shed_now_kwh": float(sum(p.get("shed_now_kw", 0.0) for p in ok) * STEP_MIN / 60.0)}
+                "planned_shed_now_kwh": float(sum(p.get("shed_now_kw", 0.0) for p in ok) * STEP_MIN / 60.0),
+                "plan_trajectories": self.traj is not None}
 
     def write(self, path):
         with open(path, "w", encoding="utf-8", newline="\n") as f:
             for p in self.plans:
                 f.write(json.dumps(p, default=float) + "\n")
+
+    def write_traj(self, path):
+        """dev12: the plan trajectories, one line per solved plan (nothing is written when they were not kept)."""
+        if self.traj is None:
+            return False
+        with open(path, "w", encoding="utf-8", newline="\n") as f:
+            for p in self.traj:
+                f.write(json.dumps(p, default=float) + "\n")
+        return True

@@ -223,3 +223,11 @@ Nothing is edited in place after a tag.
   bias, 69 % of C4's extra daytime discharge where the plan accepted a shortfall, the L2 rows credit 62 % of M1's
   battery gain); open point D-15; a correction to 3aa (two stopped tier-C plans in the flexible run). Analysis
   scripts outside the repository (b1report/f3_diag.py, f3_v0fc.py, f3_l2gap.py). No code change.
+
+## CH6-R1.B1.dev12 (28 Nov 2026, development): plan trajectories
+- ch6_c5.py: static "plan_trajectories" (default off) keeps every solved plan's whole horizon (powers, energies,
+  cuts, import, forecast and certified voltages, tier A by step, prices, reserves); write_traj writes them.
+- run_ch6.py --plan-traj on|off (default off): <tag>_c5_traj.jsonl.
+- Tests: test_trajectories (behaviour unchanged bit for bit; contents checked against the plan records).
+- Record 3ac (plan of the energy account), 3ad (its result; finding F-4), 3ae (this build; a revision of 3ad's
+  proposal and a correction to 3ab).
