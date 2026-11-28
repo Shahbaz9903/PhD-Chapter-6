@@ -1176,6 +1176,77 @@ horizon their tier A lies (the same day or after the next midnight), and whether
 fleet power, at the energy floor, or neither; (2) the certified voltage of each plan's first step against the
 measured voltage of that step.
 
+## 3af. The dev12 run on D and what its trajectories show (29 Nov 2026; development)
+Run DEV_C5_D7_EnvF_C5_dev12_traj on the PC: B1.dev12, flexible, reserve on, services first, I1, --plan-traj on.
+1,343 of 1,440 re-plans solved (97 without a forecast on the first day), 2 with relaxed hard rows, two failure dumps
+as in the dev11 run (the stopped tier-C plans of 3ab); median solve 0.80 s, largest 1.95 s. Read with
+b1report/f3_traj.py (SHA-256 56aa27dbb927b08c), f3_traj2.py (32c4590cfaa0ff49) and f3_dayfc.py (1fb0a75c2cfe7940).
+
+Identity, expected in 3ae: the results file and the hook log are byte for byte those of DEV_C5_D7_EnvF_C5_dev11, and
+the plan records are the same apart from solve times. Met. This is the first repeat of a C5 run: the co-simulation
+with the planner in the loop repeats exactly, and dev12's recording changed nothing.
+
+Question (1) of 3ae. 54 plans at the weekday peak discharged in their first step (6,760 kWh) with every bus at or
+above 224 V through that step. Their tier A was 1,949 V h, of which 1,858 V h (95 %) after the next midnight and 91
+V h on the same day, in 10 of the 54 plans; of that same-day part, none fell in steps at full fleet power and 2 V h
+in steps at the planner's lower energy limit. Over all 400 weekday plans issued from 07:00 to 17:00, 85 % of tier A
+(38,519 of 45,527 V h) lies after the next midnight. Of the same-day part (7,008 V h, in 260 plans), 3,778 V h is in
+plans whose planned energy reaches the lower limit later that day, and 3,230 V h in 51 plans whose planned energy
+stays above it all day; in their short steps the planned fleet power is zero at the median, and the certified
+voltage is 221.4 V at the median against a forecast no-action voltage of 221.1 V. In those 51 plans the planned
+discharge per step is 2.3 times higher in steps whose forecast no-action voltage is below 220 V than in steps
+between 220 and 223 V.
+
+The plan issued at 09:00 on each weekday, against what happened:
+
+| weekday | planned discharge 12:00 to 17:00 (kWh) | delivered | energy at 17:00, planned / realised | plan's tier A for the rest of the day (V h) | forecast less realised no-action voltage, 12:00 to 17:00 (mean of steps, lowest bus) | S that day (kWh) |
+|---|---|---|---|---|---|---|
+| Mon 2 Jan | 736 | 683 | 1,418 / 2,033 | 0.0 | not rebuilt (needs day 0) | 1 |
+| Tue 3 Jan | 1,970 | 1,411 | 584 / 381 | 0.0 | +1.2 V | 396 |
+| Wed 4 Jan | 1,425 | 1,613 | 881 / 370 | 0.1 | +0.3 V | 84 |
+| Thu 5 Jan | 1,045 | 1,221 | 675 / 596 | 0.0 | -0.2 V | 179 |
+| Fri 6 Jan | 1,605 | 1,743 | 1,122 / 960 | 0.4 | -1.1 V | 120 |
+| Mon 9 Jan | 1,101 | 1,647 | 934 / 349 | 0.0 | +1.2 V | 261 |
+| Tue 10 Jan | 1,229 | 1,480 | 724 / 350 | 86.1 | -1.9 V | 1,001 |
+| Wed 11 Jan | 1,234 | 1,292 | 818 / 348 | 11.7 | +0.5 V | 670 |
+| Thu 12 Jan | 1,164 | 235 | 821 / 385 | 103.9 | -1.4 V | 974 |
+| Fri 13 Jan | 1,393 | 613 | 492 / 349 | 0.0 | +2.1 V | 1,066 |
+
+The forecast here is rebuilt offline as in 3ab and agrees with the trajectories' recorded V0 to 0.005 V. On 7 of the
+10 weekdays the 09:00 plan saw 0.4 V h or less of shortfall for the rest of the day, and on 9 of the 10 the fleet
+held less at 17:00 than that plan expected. The afternoon forecast from 09:00 was biased by -1.9 to +2.1 V depending
+on the day, though its median over the fortnight is near zero (3ab). On the three days it read high by 1.2 V or more
+(3, 9 and 13 Jan) the 09:00 plan saw no shortfall at all, and S was 396, 261 and 1,066 kWh. A persistence forecast
+from the previous same-type day carries that day's error into the next (D-14).
+
+Question (2) of 3ae: the certified voltage of each plan's first step against the measured lowest voltage of that
+step gives a median of -0.07 V (07:00 to 12:00), -0.39 V (12:00 to 17:00) and +0.09 V (17:00 to 20:00), with 5th and
+95th percentiles near -3 and +3 V. The measured voltage includes C4's corrections, which only add support, so this
+cannot separate the plan's error from C4's action. Question (2) is not answered as posed, and is not pursued
+further.
+
+F-5 (finding). The plans let stored energy go at the peak when, in their own forecast, the rest of the day needs
+none of it. On days when the persistence forecast reads 1 to 2 V high, that is wrong: C4 corrects with the
+batteries, and they are empty by the afternoon. With a 48 h horizon, 85 % of tier A lies after the next midnight,
+where today's energy has no use once the batteries recharge overnight. Open: the 51 plans that leave shallow
+same-day shortfalls uncovered with energy to spare. Hypothesis, not shown: below 220 V the inverters are already at
+full injection, so the volt-var response takes back none of a battery's support and a kWh buys about three times the
+volt-hours it buys between 220 and 228 V (3ab: M1 0.0041 against matrix 0.0124 V/kW in that band). Tier A would then
+hold energy for the deepest steps. The 2.3 times higher discharge per step below 220 V fits this, but does not show
+it.
+
+Proposed next (not yet approved), with what each would show:
+1. dev13, a hedged target tier: between tier A and tier C, a tier A' minimising the volt-hours below the target
+   under a lower-quantile forecast (V0 less the gate 1b back-offs at alpha 0.05, by lead and time of day, capped as
+   in Part 0 Section 2), its optimum then capped like the other tiers. Tier A's optimum is unchanged; among plans
+   equal on the central forecast, A' prefers those that would still cover the afternoon if the forecast is high,
+   which is what the cost tier now gives away. Expected, if F-5 is the main cause: S below 4,755 kWh, and below 396,
+   261 and 1,066 kWh on 3, 9 and 13 Jan; the plans' first-step discharge with every bus at or above 224 V at the
+   weekday peak below 4,000 kWh (minute basis of 3ad: 8,286 kWh); no minute below 216 V; cost at equal end state up
+   by less than 1 %.
+2. In the same build, a diagnostic option to write the full LP of the plans at listed times, so that one of the 51
+   plans of the open point can be re-solved offline and its duals read.
+
 ## 4. Open design points
 - D-1. Tier B counts EV, load and PV energy lost but not storage losses. With a full battery under PV
   overvoltage the optimum cycles the battery to turn curtailed PV into losses (test T7: 71.3 kWh against

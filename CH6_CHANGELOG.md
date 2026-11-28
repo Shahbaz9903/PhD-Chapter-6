@@ -231,3 +231,8 @@ Nothing is edited in place after a tag.
 - Tests: test_trajectories (behaviour unchanged bit for bit; contents checked against the plan records).
 - Record 3ac (plan of the energy account), 3ad (its result; finding F-4), 3ae (this build; a revision of 3ad's
   proposal and a correction to 3ab).
+
+## Record only (29 Nov 2026): CH6_RECORD.md 3af
+- The dev12 run on D: identical to the dev11 run (first repeat of a C5 run); the trajectories show the plans see no
+  same-day need on days the persistence forecast reads high (finding F-5); proposed dev13 (hedged target tier). No code
+  change. Analysis scripts outside the repository (b1report/f3_traj.py, f3_traj2.py, f3_dayfc.py).
