@@ -979,6 +979,96 @@ the realised no-action voltage, by time of day; (2) one development run with --t
 build), flexible, reserve on, to test cause (d). Expected, written before that run: if (d) matters, S below 4,755 kWh
 with no minute below 216 V.
 
+## 3ab. The target-first run on D, and the F-3 diagnosis from the files (28 Nov 2026; development)
+Run DEV_C5_D7_EnvF_C5_dev11_tf on the PC: B1.dev11 (no new build), I1, flexible, reserve on, measured gains, 2 kW
+hook margin, --tier-order target_first. Completed; 1,343 of 1,440 re-plans solved (97 without a forecast on the
+first day), 2 with relaxed hard rows, no failed or stopped solve; median solve 0.58 s, largest 1.34 s. Read from the
+results file, summary, plan record and hook log (b1report/env_table_dev11.py, f3_diag.py). Development run on D, not
+a campaign result.
+
+| run (flexible, reserve on) | S kWh | EV | shed | S in the two windows | S outside | stored at 17:00, 5 / 10 Jan | min over | kWh over | cost, equal end |
+|---|---|---|---|---|---|---|---|---|---|
+| services first (3aa) | 4,755 | 1,833 | 2,922 | 867 | 3,888 | 596 / 350 | 2 | 0.15 | $27,897 |
+| target first | 4,896 | 1,902 | 2,994 | 868 | 4,028 | 563 / 351 | 4 | 0.05 | $27,868 |
+
+No minute below 216 V or 218 V; lowest 219.9 V. Hook error sd 0.80 kW, 99th percentile 1.95 kW, largest 3.5 kW.
+
+Correction to 3aa (found in this check of the plan records): the flexible run DEV_C5_D7_EnvF_C5_dev11 had two plans
+(t = 5,145 and 5,250 min, Wednesday 4 Jan 13:45 and 15:30) in which tier C ended with solver status 4 and the plan of
+tiers B and A was used, by the dev10 rule (3w); the summary counts two failure dumps. 3aa's "no failed or stopped
+solve" holds for the other three runs only. The two relaxed plans of each C5 run (t = 19,260 and 19,890) solved H1 and
+H2 and every later tier.
+
+Expectation of 3aa, written before the run: "if (d) matters, S below 4,755 kWh with no minute below 216 V". Not met:
+S 4,896 kWh (+141 kWh, +3 %); no minute below 216 V. Cause (d) is not supported under I1.
+
+What the target-first plans did: tier A median 0 V h (the plans meet the target in their own model), tier B median
+1,824 kWh over the 48 h, 9 % of plans with B = 0 (services first: 95 %). Their first steps asked for 1,918 kWh of EV
+curtailment and 8,994 kWh of shed, 2.2 times the S delivered; I1 does not pass these to C4. From 07:00 to 17:00
+their first steps asked for 8,038 kWh of net discharge (services first 9,213) and the batteries delivered 22,092 kWh
+(21,943). S moved from 07:00 to 12:00 (77 against 174 kWh) and the evening (1,101 and 332 against 1,134 and 374 kWh)
+into 12:00 to 17:00 (3,386 against 3,073 kWh).
+
+Diagnosis (1) of 3aa, from the files (b1report/f3_v0fc.py, f3_l2gap.py). The no-action voltage is reconstructed
+offline from each results file by C5's own inversion of M1 (idle reference), with K_probe_src7_pv1, the frozen M1
+(ch6_vmodel_R1.json) and the engine's constants read as text. Checks: modelled against logged inverter reactive
+power, median 0.15 kvar, 95th percentile 2.6 kvar (gate limits 1.0 and 6.0); the forecast rebuilt from the offline
+history equals the V0 each plan recorded to 0.008 V at most (1,150 plans; plans anchored on Saturday 7 Jan are left
+out of this check only, because their same-day-type reference is minutes 0 to 1,439, which the results file does not
+hold).
+- Forecast of the no-action voltage, forecast less realised at the lowest bus (services-first run; in the
+  target-first run the medians agree to 0.1 V and the percentiles to 0.5 V). First step (the plans' recorded V0
+  against the realised step mean): median -0.03 to +0.02 V in every band of the day; 5th and 95th percentiles -1.2
+  and +1.2 V (07:00 to 12:00), -1.9 and +1.7 V (12:00 to 17:00), -3.0 and +2.0 V (17:00 to 20:00). By lead, for
+  targets from 07:00 to 17:00: medians -0.03 to +0.23 V (the largest at 6 to 12 h), 5th percentiles -1.1 to -2.8 V;
+  for targets from 17:00 to 20:00 the 5th percentile is -4.5 to -5.1 V from 15 min lead on. No material bias on D; a
+  wide spread on which the target rows plan at the central value.
+- Where C4's extra daytime discharge fell (services first, 07:00 to 17:00, 560 plans): in the steps where the
+  batteries delivered more than the plan's first step, the excess was 13,398 kWh. Of it, 9,264 kWh (69 %) fell in
+  the 193 steps where the plan's own voltage for that step lay below 223 V, so where the plan accepted a shortfall
+  now (judged on the matrix part V0 + K levers, which leaves out the reactive loss and so over-states the plan's
+  voltage: the 69 % is a lower bound). 4,134 kWh fell where the plan expected to meet the target; in 96 of those
+  steps the measured voltage still fell below 223 V. In 51 % of the short-now plans the plan's stored energy was
+  within 51 kWh of the floor (349 kWh) by the end of its 48 h; their tier A median was 129 V h, against 28 V h in
+  the other daytime plans. In the target-first run the split is not comparable: its plans meet the target with cuts
+  that I1 does not pass on (65 short-now steps).
+- What the planner's rows credit to the batteries (f3_l2gap.py; services-first run; the target-first run and the C4
+  run of D give the same daytime medians to 0.0001 V/kW). At the bus with the lowest measured voltage (bus 10 in 74
+  % of daytime minutes, 17 in 13 %), per kW of fleet discharge: matrix K 0.0124 V/kW; M1 0.0041 V/kW (the volt-var
+  response takes back two thirds); the planner's lower and target rows (form L2, ch6_vrows.l2_bounds) 0.0025 V/kW,
+  62 % of M1, and 50 % when the fleet discharges above 600 kW. At the delivered powers L2's voltage lies below M1's
+  by 0.58 V (median, fleet above 300 kW) and 0.99 V (above 600 kW). The rows charge the chord of the headroom, 0.161
+  kvar per kW (pmax = kVA / 1.2), at a volt-var fraction of 1; the headroom actually lost at half power is 0.065
+  kvar per kW, and M1 scales it by the fraction in force (0.625 at 223 V). A piecewise chord of 2 or 4 segments
+  (still on the safe side) raises the credit to 85 to 93 % of M1 over all daytime minutes, but only to 70 % above
+  300 kW and not at all above 600 kW (45 to 48 %), where the unscaled fraction dominates (offline estimate, not a
+  build). 3o reported L2 at a median of 0.09 to 0.26 V below M1 over all minutes; it did not split the gap by
+  battery power, where it grows.
+
+Scripts (outside the repository, in the cloud workspace; SHA-256, first 16 hex digits): env_table_dev11.py
+9a2a8fd3421a205b, f3_diag.py 6f681170b8a43598, f3_v0fc.py b644645390de4314, f3_l2gap.py 735b47e688f616d9.
+
+F-3, updated with these results:
+- (a) supported in part: no bias, a wide spread, the target rows on the central value, and a correction by C4 that
+  only adds support: 31 % of the excess fell where the plan expected the target met.
+- (b) the persistence forecasts of D-14 show no material bias on D; their spread is what (a) acts on.
+- (c) not tested here (it needs C1 as the truth, as in 3r).
+- (d) not supported (this run).
+- (e) new: under I1, C4 corrects every shortfall the plan accepts, with the batteries first; 69 % of the excess fell
+  there. The plan's allocation of stored energy across the day does not survive the corrector.
+- (f) new: the L2 rows credit the batteries with 62 % of M1's gain (D-15), so the plans see about 1.6 times the
+  energy per volt that M1 does, ration it, and, in target first, ask for cuts in place of discharge.
+
+Proposed next (not yet approved), with what each would show:
+1. An offline energy account of S from these files (no build, no PC time): per weekday, the no-action shortfall
+   below 223 V at the binding bus against the support the stored energy can give under M1, to see whether S under I1
+   is set by the energy the batteries hold at dawn rather than by when it is spent. If it is, no plan that only
+   re-times discharge can lower S under I1, and C5's levers are the charging schedule, the choice of lever and the
+   envelope.
+2. Build dev12 with a reserve floor for C4 (an option on I1): on weekdays, before the published step-down window, C4
+   may not take a battery below its share of the evening-reserve requirement; it cuts services instead. This tests
+   whether the reserve can hold the energy for the DNSP window, and at what cost in S outside it.
+
 ## 4. Open design points
 - D-1. Tier B counts EV, load and PV energy lost but not storage losses. With a full battery under PV
   overvoltage the optimum cycles the battery to turn curtailed PV into losses (test T7: 71.3 kWh against
@@ -994,6 +1084,11 @@ with no minute below 216 V.
 - D-3. Reported tier values are model values; they can exceed the recomputed physical value by the cap tolerance.
 - D-14. Forecasts of PV, load, EV demand and the no-action import are plain persistence in the development builds
   (3z); fixed in Part 1b.
+- D-15. The lower and target rows (form L2) credit the batteries with 62 % of M1's marginal voltage gain at the
+  binding bus on D, 50 % above 600 kW of fleet discharge (3ab): the headroom chord is charged at a volt-var
+  fraction of 1. A tighter safe-side form needs the fraction in the loss term, which is bilinear; options for
+  Part 1b: a piecewise chord (gains only at low power), or the target rows (soft) on a central form while the
+  hard rows keep L2. Not built.
 
 - D-7 (note, from the code, before scoring). Gate 4 as registered tests the planner's energy equation on the
   engine's own one-minute commands, and the engine integrates the same equation with the same 0.95. The error

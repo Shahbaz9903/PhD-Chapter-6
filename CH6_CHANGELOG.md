@@ -216,3 +216,10 @@ Nothing is edited in place after a tag.
 ## Record only (28 Nov 2026): CH6_RECORD.md 3z
 - The check of deck v9 against B1.dev11; open point D-14 (persistence forecasts in the development builds);
   section 5 updated. No code change.
+
+## Record only (28 Nov 2026): CH6_RECORD.md 3aa and 3ab
+- 3aa: the four dev11 runs on D; finding F-3.
+- 3ab: the target-first run (cause (d) not supported); the F-3 diagnosis from the files (forecast without material
+  bias, 69 % of C4's extra daytime discharge where the plan accepted a shortfall, the L2 rows credit 62 % of M1's
+  battery gain); open point D-15; a correction to 3aa (two stopped tier-C plans in the flexible run). Analysis
+  scripts outside the repository (b1report/f3_diag.py, f3_v0fc.py, f3_l2gap.py). No code change.
