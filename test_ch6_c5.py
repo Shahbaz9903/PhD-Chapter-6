@@ -523,6 +523,52 @@ def test_trajectories():
     shutil.rmtree(tmpf)
 
 
+def test_hedge():
+    """dev13: the hedged target tier and the plan dumps. The first plan meets the same inputs with and without the
+    hedge, so its tiers A and B agree; every plan with the hedge reports AH; beta_hedge is zero for the first hour of
+    steps and the back-off after it; the listed minute's inputs are written."""
+    runs = {}
+    for flag in (False, True):
+        cos, adm = make_cosim(), make_adapter_module()
+        tmpd = tempfile.mkdtemp()
+        extra = dict(plan_trajectories=True, fail_dir=tmpd, fail_prefix="T")
+        if flag:
+            extra.update(hedge={"min_lead_h": 1.0}, dump_at=[1440 + 600])
+        rt, tmp = runtime(cos, switch_on=0, stop=2 * 1440, **extra)
+        rt.install(adm)
+        with contextlib.redirect_stdout(io.StringIO()):
+            simulate(cos, adm, 2, rt)
+        runs[flag] = (rt, tmpd, sorted(os.listdir(tmpd)))
+        shutil.rmtree(tmp)
+    (r0, d0, f0), (r1, d1, f1) = runs[False], runs[True]
+    ok0 = [p for p in r0.plans if p["ok"]]; ok1 = [p for p in r1.plans if p["ok"]]
+    ok(len(ok1) == len(ok0) > 50 and all("AH" in p["tiers"] for p in ok1) and not any("AH" in p["tiers"] for p in ok0),
+       "every plan reports tier AH with the hedge (%d plans), none without" % len(ok1))
+    a0, a1 = ok0[0]["tiers"], ok1[0]["tiers"]
+    ok(ok0[0]["t"] == ok1[0]["t"] and abs(a0["A"] - a1["A"]) <= 1e-4 and abs(a0["B"] - a1["B"]) <= 1e-3,
+       "the first plan (same inputs) keeps tiers A and B with the hedge (%s against %s)" % (a1, a0))
+    good = True
+    for tr, p in zip(r1.traj, ok1):
+        bh = np.array(tr["beta_hedge"])
+        good &= (bh[:4] == 0).all() and np.allclose(bh[4:], 1.0) and abs(sum(tr["A_H"]) - p["tiers"]["AH"]) <= 1e-3 * max(1.0, p["tiers"]["AH"])
+    ok(good, "beta_hedge is 0 in the first hour and the back-off (1 V here) after it; A_H by step sums to tier AH")
+    ok(all(p["tiers"]["AH"] >= p["tiers"]["A"] - 1e-4 for p in ok1), "the hedged shortfall is never below the target shortfall")
+    want = {"T_plan_t%d.npz" % (1440 + 600), "T_plan_t%d.json" % (1440 + 600)}
+    ok(want <= set(f1) and not any("_plan_t" in f for f in f0) and r1.summary()["counts"].get("plan_dumps") == 1,
+       "the listed minute's inputs are written (%s), nothing without the option" % sorted(want & set(f1)))
+    z = np.load(os.path.join(d1, "T_plan_t%d.npz" % (1440 + 600)))
+    ok("beta_hedge" in z.files and "V0" in z.files and z["V0"].shape[1] == 108, "the dump holds the planner's arrays")
+    ok(r1.summary()["hedge"] == {"min_lead_h": 1.0} and r0.summary()["hedge"] is None, "the summary says which")
+    for dd in (d0, d1):
+        shutil.rmtree(dd)
+    for bad in ({"hedge": {"min_lead_h": -1.0}}, {"hedge": {"min_lead_h": 1.0}, "voltage_rows": False}):
+        try:
+            runtime(make_cosim(), switch_on=0, stop=1440, **bad)
+            ok(False, "should refuse %s" % bad)
+        except ValueError as e:
+            ok("hedge" in str(e), "refused: %s" % e)
+
+
 if __name__ == "__main__":
     test_identity_before_switch_on()
     test_planning()
@@ -536,4 +582,5 @@ if __name__ == "__main__":
     test_bad_interface()
     test_failure_dump()
     test_trajectories()
+    test_hedge()
     print("test_ch6_c5: %d checks passed" % N[0])

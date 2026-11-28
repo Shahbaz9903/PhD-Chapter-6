@@ -25,6 +25,9 @@ Rows:
                                                             dev11): stored energy the planner keeps through a
                                                             published risk window; shortfall sev priced in tier C
     w[j,k] >= |p[j,k] - p[j,k-1]|                           power-change term (p[j,-1] = p_prev)
+    V >= 216 + m + beta_hedge - sH                          hedged target rows (optional, static "hedge"; dev13):
+                                                            the target rows with their right-hand side raised by
+                                                            beta_hedge (B,K), slack in tier AH
 
 Tiers, minimised in this order (static "tier_order" "target_first", the default; with "services_first" B comes
 before A), each capped at its optimum plus a tolerance before the next:
@@ -32,7 +35,10 @@ before A), each capped at its optimum plus a tolerance before the next:
     H2  kWh outside the envelope              (solved only if the envelope cannot be met)
     A   volt-hours below the target and above the PV-bus target
     B   kWh of EV curtailed + load shed + PV curtailed
+    AH  volt-hours below the hedged target (only with static "hedge"; after A and B in either order, before C)
     C   energy cost + omega * reserve shortfall + rho * power changes (+ eve_cost * evening shortfall)
+With the hedge, tiers A and B keep their optima; among the plans that meet them, AH prefers those that would still
+reach the target if the forecast reads high by beta_hedge, before cost is considered.
 
 Reactive response of Layer 1 (optional, static key "reactive"; form L2 of ch6_vrows.py). With it, every voltage
 row is written for the voltage A + s q of model M1 (A = V0 + levers - s Q0) with one variable q per step and
@@ -54,7 +60,8 @@ from scipy.optimize import Bounds, LinearConstraint, milp
 V_LO, V_HI, V_PV = 216.0, 253.0, 245.5
 EV_MAX_FRAC, DR_MAX_FRAC = 0.8, 0.3
 TIERS = ("H1", "H2", "A", "B", "C")
-TOL_ABS = {"H1": 1e-5, "H2": 1e-4, "A": 1e-5, "B": 1e-4}      # cap = optimum + TOL_ABS + TOL_REL * |optimum|
+TIERS_HEDGE = ("H1", "H2", "A", "B", "AH", "C")              # with static "hedge" (dev13)
+TOL_ABS = {"H1": 1e-5, "H2": 1e-4, "A": 1e-5, "B": 1e-4, "AH": 1e-5}  # cap = optimum + TOL_ABS + TOL_REL * |optimum|
 TOL_REL = 1e-7
 ZERO_TIER = 1e-9                                               # a tier optimum at or below this is capped at exactly zero
 E_TOL_FRAC = 0.01                                              # measured energy may lie this share of the upper energy limit outside the limits
@@ -92,7 +99,8 @@ class Planner:
       pv_buses: indices (into the B monitored buses) that carry the 245.5 V row;
       voltage_rows: False drops every voltage row and tier A (the C5-NV arm);
       envelope: True adds the envelope rows (imp_env, exp_env are then needed in solve());
-      evening_reserve: True adds the evening reserve rows (eve_req, eve_cost in solve(); dev11).
+      evening_reserve: True adds the evening reserve rows (eve_req, eve_cost in solve(); dev11);
+      hedge: True adds the hedged target rows and tier AH (beta_hedge in solve(); dev13; needs voltage_rows).
     """
 
     def __init__(self, static):
@@ -115,6 +123,10 @@ class Planner:
         self.voltage_rows = bool(s.get("voltage_rows", True))
         self.envelope = bool(s.get("envelope", False))
         self.evening = bool(s.get("evening_reserve", False))
+        self.hedge = bool(s.get("hedge", False))
+        if self.hedge and not self.voltage_rows:
+            raise ValueError("hedge needs the voltage rows")
+        self.tiers = TIERS_HEDGE if self.hedge else TIERS
         self.simultaneous = str(s.get("simultaneous", "binaries"))
         # tier order: "target_first" (H1, H2, A, B, C; rev 123 and proposal v2) or "services_first" (H1, H2, B, A, C:
         # services are cut only as far as the hard rows need; the margin up to the target is sought without them)
@@ -168,6 +180,8 @@ class Planner:
             ix.add(name, *shape)
         if self.evening:
             ix.add("sev", K)
+        if self.hedge:
+            ix.add("sH", B, K)
         if binaries:
             ix.add("z", J, K)
         rx = self.rx if self.voltage_rows else None
@@ -219,6 +233,10 @@ class Planner:
             rr = block("VT", B * K).reshape(B, K); vlin(rr, allb); put(rr, ix("sT"), 1.0)
             if rx is not None:
                 put(rr, ix("qlo")[None, :], rx["s"][:, None])
+            if self.hedge:                                     # the target rows again, raised by beta_hedge in solve()
+                rr = block("VH", B * K).reshape(B, K); vlin(rr, allb); put(rr, ix("sH"), 1.0)
+                if rx is not None:
+                    put(rr, ix("qlo")[None, :], rx["s"][:, None])
             if Q:
                 rr = block("VP", Q * K).reshape(Q, K); vlin(rr, self.pv_buses); put(rr, ix("sP"), -1.0)
                 if rx is not None:
@@ -275,9 +293,10 @@ class Planner:
             z = ix("z")
             b1 = block("BINC", J * K).reshape(J, K); put(b1, pc, 1.0); put(b1, z, -self.pmax[:, None])
             b2 = block("BIND", J * K).reshape(J, K); put(b2, pd, 1.0); put(b2, z, self.pmax[:, None])
-        cap = block("CAP", len(TIERS))
+        tiers = self.tiers
+        cap = block("CAP", len(tiers))
         # tier vectors
-        T = np.zeros((len(TIERS), n))
+        T = np.zeros((len(tiers), n))
         dtb = self.dt[None, :]
         T[0, ix("hlo")] = dtb; T[0, ix("hhi")] = dtb
         T[1, ix("gi")] = self.dt; T[1, ix("ge")] = self.dt
@@ -289,8 +308,12 @@ class Planner:
             T[3, ix("r")] = dtb
         if P:
             T[3, ix("cpv")] = dtb
-        # tier C is filled per solve (tariff, omega, rho); CAP rows hold tiers H1..B
-        for i in range(4):
+        if self.hedge:
+            T[tiers.index("AH"), ix("sH")] = dtb
+        # tier C is filled per solve (tariff, omega, rho); CAP rows hold every tier before C
+        for i, name in enumerate(tiers):
+            if name == "C":
+                continue
             nz = np.nonzero(T[i])[0]
             put(cap[i], nz, T[i, nz])
         A = sp.csr_matrix((np.concatenate(vals), (np.concatenate(rows), np.concatenate(cols))), shape=(nrow[0], n))
@@ -338,6 +361,8 @@ class Planner:
             lo[rows("VLO")] = (V_LO + d["beta_lo"] - c_lo).ravel()
             hi[rows("VHI")] = (V_HI - d["beta_hi"] - c_hi).ravel()
             lo[rows("VT")] = (V_LO + d["m"] - c_lo).ravel()
+            if self.hedge:
+                lo[rows("VH")] = (V_LO + d["m"] + d["beta_hedge"] - c_lo).ravel()
             if Q:
                 hi[rows("VP")] = (V_PV - c_hi[self.pv_buses]).ravel()
         A_now = M["A"]
@@ -350,6 +375,8 @@ class Planner:
             lo[rows("VLO")] = (V_LO + d["beta_lo"] - (c_lo - sQlo)).ravel()
             hi[rows("VHI")] = (V_HI - d["beta_hi"] - (c_hi - sQhi)).ravel()
             lo[rows("VT")] = (V_LO + d["m"] - (c_lo - sQlo)).ravel()
+            if self.hedge:
+                lo[rows("VH")] = (V_LO + d["m"] + d["beta_hedge"] - (c_lo - sQlo)).ravel()
             if Q:
                 hi[rows("VP")] = (V_PV - (c_hi - sQhi)[self.pv_buses]).ravel()
             ub_ = rx["unit_bus"]
@@ -413,23 +440,25 @@ class Planner:
         if use_binaries:
             ub[ix("z")] = 1.0; integrality[ix("z")] = 1
         # tier C
+        tiers = self.tiers
+        iC = tiers.index("C")
         T = M["T"].copy()
-        T[4, ix("imp")] = self.dt * d["price"]
-        T[4, ix("exp")] = -self.dt * d["price_exp"]
-        T[4, ix("sig")] = d["omega"]
-        T[4, ix("w")] = d["rho"]
+        T[iC, ix("imp")] = self.dt * d["price"]
+        T[iC, ix("exp")] = -self.dt * d["price_exp"]
+        T[iC, ix("sig")] = d["omega"]
+        T[iC, ix("w")] = d["rho"]
         if self.evening:
-            T[4, ix("sev")] = d["eve_cost"]
+            T[iC, ix("sev")] = d["eve_cost"]
         # a throughput term too small to change any tier: it removes charging and discharging in the same step
         # where nothing requires it (a degenerate optimum), so the re-solve with binaries is kept for real need
         T_report = T.copy()                                            # tiers as defined, without the term below
-        T[4, ix("pd")] += THROUGHPUT_EPS * self.dt[None, :]
-        T[4, ix("pc")] += THROUGHPUT_EPS * self.dt[None, :]
-        cap_rows = np.arange(g["CAP"][0], g["CAP"][0] + len(TIERS))
+        T[iC, ix("pd")] += THROUGHPUT_EPS * self.dt[None, :]
+        T[iC, ix("pc")] += THROUGHPUT_EPS * self.dt[None, :]
+        cap_rows = np.arange(g["CAP"][0], g["CAP"][0] + len(tiers))
         stages, x = [], None
 
         def run(tier, ub_now):
-            i = TIERS.index(tier)
+            i = tiers.index(tier)
             t0 = time.perf_counter()
             left = deadline - t0
             if left <= 0.01:
@@ -452,7 +481,7 @@ class Planner:
             for tier in order:
                 res = run(tier, ub_now)
                 if res is None or not stages[-1]["ok"]:
-                    if xx is not None and tier in ("A", "C") and tier != order[0]:
+                    if xx is not None and tier in ("A", "AH", "C") and tier != order[0]:
                         # dev10: a later tier that fails (time limit, numerical trouble) leaves the plan of the tiers
                         # already solved, which meets every row and every tier above it
                         stopped["at"] = tier
@@ -460,16 +489,16 @@ class Planner:
                     return None
                 xx = res.x
                 if tier != "C":
-                    i = TIERS.index(tier)
+                    i = tiers.index(tier)
                     v = max(0.0, float(T[i] @ xx))
                     # an optimum of zero is held at zero, so a lower tier cannot spend the tolerance
                     hi[cap_rows[i]] = 0.0 if v <= ZERO_TIER else v + TOL_ABS[tier] + TOL_REL * abs(v)
             return xx
 
         if self.order == "services_first":
-            main = ("B",) + (("A",) if self.voltage_rows else ()) + ("C",)
+            main = ("B",) + (("A",) if self.voltage_rows else ()) + (("AH",) if self.hedge else ()) + ("C",)
         else:
-            main = (("A",) if self.voltage_rows else ()) + ("B", "C")
+            main = (("A",) if self.voltage_rows else ()) + ("B",) + (("AH",) if self.hedge else ()) + ("C",)
         # fast path: hard rows and envelope met exactly
         ub_fast = ub.copy()
         for nm in ("hlo", "hhi", "gi", "ge"):
@@ -508,9 +537,10 @@ class Planner:
             "V_hi": d["V0_hi"] + lever if self.voltage_rows else None, "imp": x[ix("imp")], "exp": x[ix("exp")],
             "sT": x[ix("sT")], "sP": x[ix("sP")], "sig": x[ix("sig")],
             "sev": x[ix("sev")] if self.evening else None,
+            "sH": x[ix("sH")] if self.hedge else None,
             "q_lo": x[ix("qlo")] if (self.voltage_rows and self.rx is not None) else None,
             "q_hi": x[ix("qhi")] if (self.voltage_rows and self.rx is not None) else None,
-            "tiers": {t: float(T_report[i] @ x) for i, t in enumerate(TIERS)},
+            "tiers": {t: float(T_report[i] @ x) for i, t in enumerate(tiers)},
             "simultaneous_steps": int(len(simult)), "seconds": time.perf_counter() - t_start,
         })
         return out
@@ -544,6 +574,10 @@ class Planner:
                 raise ValueError("V0_hi must not be below V0")
             if (d["beta_lo"] > d["m"] + 1e-9).any():
                 raise ValueError("beta_lo must not exceed m (the hard row would bind before the target row)")
+            if self.hedge:
+                arr("beta_hedge", (B, K), nonneg=True)
+                if (d["m"] + d["beta_hedge"] > V_PV - V_LO + 1e-9).any():
+                    raise ValueError("beta_hedge would put the hedged target above %.1f V" % V_PV)
             if self.rx is not None:
                 arr("Q0", (K,)); arr("Q0_hi", (K,), dyn.get("Q0"))
                 arr("H_pv", (len(self.rx["pv_units"]), K), 0.0, nonneg=True)

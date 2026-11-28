@@ -68,7 +68,16 @@ ch6_vrows.l2_bounds, and the index of its bus in the matrix's bus order; the pla
 value and may lie below it where the rows do not bind); sT_max (K: the largest target shortfall over the buses, V); A_T
 and A_P (K: the step's tier A volt-hours from the target rows and from the PV-bus rows); price (K); sig and reserve
 (J: terminal reserve shortfall and requirement, kWh); sev and eve_req (K, with the evening reserve). Steps 0 to 95
-last 15 minutes and 96 to 107 two hours. Recording changes nothing the controller does.
+last 15 minutes and 96 to 107 two hours. Recording changes nothing the controller does. With the hedge, A_H (K) adds
+the step's volt-hours below the hedged target.
+
+Hedged target tier (cfg "hedge", dev13; default off): the planner's tier AH (ch6_planner) with beta_hedge equal to the
+lower back-off of the hard rows (gate 1b, alpha 0.05, by lead and time of day, capped at m) in every step that starts
+at least "min_lead_h" hours after the re-plan, and zero before. Near-term shortfalls are left to C4, which corrects on
+measurement; the hedge only decides what energy is kept for later.
+
+Plan dumps (cfg "dump_at", dev13; default none): the planner's inputs at the listed minutes are written as for a failed
+solve (_dump_failure), for re-solving offline. Writing them changes nothing the controller does.
 """
 import json
 import os
@@ -162,6 +171,12 @@ class C5Runtime:
                     and 0 <= self.eve["start_min"] < self.eve["end_min"] <= F.DAY):
                 raise ValueError("evening reserve: omega_factor > 0, 0 <= margin < firm level, a window within the day")
         self.traj = [] if cfg.get("plan_trajectories") else None
+        self.hedge = cfg.get("hedge")
+        if self.hedge is not None:
+            self.hedge = {"min_lead_h": float(self.hedge.get("min_lead_h", 1.0))}
+            if not (self.hedge["min_lead_h"] >= 0.0) or not cfg.get("voltage_rows", True):
+                raise ValueError("hedge: min_lead_h must be non-negative, and the voltage rows must be on")
+        self.dump_at = set(int(x) for x in (cfg.get("dump_at") or []))
         self.reference = str(cfg.get("reference", "idle"))
         if self.reference not in ("idle", "tou"):
             raise ValueError("reference must be 'idle' or 'tou'")
@@ -514,6 +529,11 @@ class C5Runtime:
         if dyn["beta_lo"].shape != (len(self.buses), Ksteps):
             dyn["beta_lo"] = np.broadcast_to(np.asarray(blo).reshape(1, -1), (len(self.buses), Ksteps))
             dyn["beta_hi"] = np.broadcast_to(np.asarray(bhi).reshape(1, -1), (len(self.buses), Ksteps))
+        if self.hedge is not None:
+            lead0 = np.array([lead_h[st == i][0] for i in range(Ksteps)])
+            bh = np.where(lead0 >= self.hedge["min_lead_h"] - 1e-9, np.asarray(blo, float).reshape(-1), 0.0)
+            dyn["beta_hedge"] = np.broadcast_to(bh[None, :], (len(self.buses), Ksteps))
+            rec["beta_hedge_max"] = float(bh.max())
         t0 = time.perf_counter()
         try:
             out = self.planner.solve(dyn, time_budget=float(self.cfg.get("time_budget_s", 60.0)))
@@ -551,6 +571,8 @@ class C5Runtime:
             rec["eve_short_max_kwh"] = float(np.max(out["sev"]))
         if self.traj is not None:
             self.traj.append(self._trajectory(t, dyn, out, V0, dt, H0))
+        if t in self.dump_at:
+            self._dump_failure(t, dyn, out, kind="plan")
         self.plans.append(rec)
         self.plan = {"t": int(t), "p_now": out["p"][:, 0].copy(), "ev_frac_now": ev_frac, "dr_now": dr_now,
                      "blo_now": float(np.asarray(dyn["beta_lo"])[:, 0].max()),
@@ -584,6 +606,9 @@ class C5Runtime:
         if out.get("sev") is not None:
             rec["sev"] = r_(out["sev"], 2)
             rec["eve_req"] = r_(dyn.get("eve_req"), 2) if dyn.get("eve_req") is not None else None
+        if out.get("sH") is not None:
+            rec["A_H"] = r_((np.asarray(out["sH"], float).reshape(-1, Ksteps) * dt[None, :]).sum(axis=0), 4)
+            rec["beta_hedge"] = r_(np.asarray(dyn["beta_hedge"], float)[0], 3)
         return rec
 
     def _evening(self, t, k, st, dt, imp_step):
@@ -644,20 +669,22 @@ class C5Runtime:
         c = self.cosim
         return (c.TOU_PEAK_C if c.is_tou_peak(minute) else c.TOU_OFFPEAK_C) / 100.0
 
-    def _dump_failure(self, t, dyn, out):
-        """dev10: the inputs of a failed or stopped solve, for diagnosis after the run (cfg "fail_dir")."""
+    def _dump_failure(self, t, dyn, out, kind="fail"):
+        """dev10: the inputs of a failed or stopped solve, for diagnosis after the run (cfg "fail_dir").
+        dev13: kind "plan" writes a solved plan's inputs at a listed minute (cfg "dump_at") under the name _plan_t."""
         d_ = self.cfg.get("fail_dir")
         if not d_:
             return
         try:
             arrs = {k: np.asarray(v) for k, v in dyn.items() if np.asarray(v).dtype.kind in "fiub"}
-            base = os.path.join(d_, "%s_fail_t%d" % (self.cfg.get("fail_prefix", "C5"), int(t)))
+            base = os.path.join(d_, "%s_%s_t%d" % (self.cfg.get("fail_prefix", "C5"), kind, int(t)))
             np.savez_compressed(base + ".npz", **arrs)
             with open(base + ".json", "w") as f:
                 json.dump({"t": int(t), "stages": out.get("stages"), "stopped_at": out.get("stopped_at"),
                            "scalars": {k: v for k, v in dyn.items() if not hasattr(v, "__len__")},
                            "other_keys": sorted(k for k in dyn if k not in arrs)}, f, default=str, indent=1)
-            self.n["failure_dumps"] = self.n.get("failure_dumps", 0) + 1
+            key = "failure_dumps" if kind == "fail" else "plan_dumps"
+            self.n[key] = self.n.get(key, 0) + 1
         except Exception as e:                                   # diagnosis must never stop the run
             self.n["failure_dump_errors"] = self.n.get("failure_dump_errors", 0) + 1
             print("[C5] could not write the failed solve's inputs: %s" % e)
@@ -682,6 +709,7 @@ class C5Runtime:
               "simultaneous": str(self.cfg.get("simultaneous", "allow")),
               "tier_order": str(self.cfg.get("tier_order", "services_first")),
               "envelope": self.env is not None, "evening_reserve": self.eve is not None,
+              "hedge": self.hedge is not None,
               "import_gain": dict(zip(("bess", "ev", "dr"), self.g_imp))}
         if st["voltage_rows"]:
             st["reactive"] = {"s": self.s, "unit_bus": [u["bus_index"] for u in self.units], "bat_unit": self.jb,
@@ -705,7 +733,7 @@ class C5Runtime:
                 "floor_energy_kwh": {k: float(v) for k, v in self.e_floor.items()},
                 "planned_ev_cut_now_kwh": float(sum(p.get("ev_cut_now_kw", 0.0) for p in ok) * STEP_MIN / 60.0),
                 "planned_shed_now_kwh": float(sum(p.get("shed_now_kw", 0.0) for p in ok) * STEP_MIN / 60.0),
-                "plan_trajectories": self.traj is not None}
+                "plan_trajectories": self.traj is not None, "hedge": self.hedge}
 
     def write(self, path):
         with open(path, "w", encoding="utf-8", newline="\n") as f:

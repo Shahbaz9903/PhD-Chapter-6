@@ -394,4 +394,52 @@ try:
     pl.solve(dyn1(8, 230.0, eve_req=np.full(8, 2000.0), eve_cost=cost, **base)); ok(False, "a requirement above emax is refused")
 except ValueError:
     ok(True, "")
+# hedged target tier (dev13): tiers A and B keep their optima; AH then holds energy for a hedged later need
+for order in ("services_first", "target_first"):
+    hb = np.r_[np.zeros(4), np.full(4, 3.0)]                    # hedge only on the last hour
+    kw = dict(e0=60.0, ev=0.0, price=np.r_[np.full(4, 0.125), np.full(4, 0.10)], rho=0.0)
+    r0 = PL.Planner(one_bus(K=8, tier_order=order)).solve(dyn1(8, 224.0, **kw))
+    plh = PL.Planner(one_bus(K=8, tier_order=order, hedge=True))
+    rh = plh.solve(dyn1(8, 224.0, beta_hedge=np.broadcast_to(hb, (1, 8)), **kw))
+    ok(r0["ok"] and rh["ok"] and "AH" not in r0["tiers"] and "AH" in rh["tiers"], "%s: AH appears only with the hedge" % order)
+    want = ["B", "A", "AH", "C"] if order == "services_first" else ["A", "B", "AH", "C"]
+    ok([s_["tier"] for s_ in rh["stages"]] == want, "%s: stage order %s" % (order, [s_["tier"] for s_ in rh["stages"]]))
+    ok(close(r0["tiers"]["A"], rh["tiers"]["A"], 1e-6) and close(r0["tiers"]["B"], rh["tiers"]["B"], 1e-6),
+       "%s: the hedge leaves tiers A and B at their optima" % order)
+    ok(r0["pd"][0, :4].sum() * 0.25 > 50.0 and rh["pd"][0, :4].sum() * 0.25 < 1e-3,
+       "%s: without the hedge the dearer hours take the energy (%.1f kWh); with it none is sold there (%.4f kWh)"
+       % (order, r0["pd"][0, :4].sum() * 0.25, rh["pd"][0, :4].sum() * 0.25))
+    v0h = 224.0 + 0.02 * r0["p"][0]                             # the no-hedge plan's voltage, hedged shortfall recomputed
+    ah0 = (0.25 * np.maximum(0.0, 216.0 + 7.0 + hb - v0h)).sum()
+    ahh = (0.25 * np.maximum(0.0, 216.0 + 7.0 + hb - rh["V"][0])).sum()
+    ok(close(ahh, rh["tiers"]["AH"], 1e-5) and ahh < ah0 - 0.1 and close(rh["sH"].sum() * 0.25, ahh, 1e-5),
+       "%s: AH recomputed (%.4f V h) and below the no-hedge plan's hedged shortfall (%.4f V h)" % (order, ahh, ah0))
+    ok(rh["tiers"]["C"] >= r0["tiers"]["C"] - 1e-9, "%s: the hedge costs, never saves (C %.4f against %.4f)" % (order, rh["tiers"]["C"], r0["tiers"]["C"]))
+# beta_hedge = 0: the hedged rows repeat the target rows; AH equals A and cost is unchanged
+st, d = campus(2, 9.0)
+r0 = PL.Planner(st).solve(d)
+st_h = dict(st, hedge=True); pl_h = PL.Planner(st_h)
+r1 = pl_h.solve(dict(d, beta_hedge=0.0))
+ok(r1["ok"] and close(r1["tiers"]["AH"], r1["tiers"]["A"], 1e-4) and close(r1["tiers"]["C"], r0["tiers"]["C"], 1e-6 * max(1.0, abs(r0["tiers"]["C"]))),
+   "beta_hedge 0: AH = A (%.4f, %.4f) and C unchanged" % (r1["tiers"]["AH"], r1["tiers"]["A"]))
+# campus with a lead-shaped hedge: every invariant still holds and AH is recomputed from the levers
+bh = np.r_[np.zeros(4), np.full(len(PL.horizon()) - 4, 2.5)]
+dh = dict(d, beta_hedge=np.broadcast_to(bh, (9, len(bh))))
+r2 = pl_h.solve(dh)
+ok(r2["ok"], "campus with the hedge solves")
+invariants(pl_h, st_h, dh, r2, "campus hedge")
+dtc = PL.horizon()
+ah2 = (dtc * np.maximum(0.0, 216.0 + 7.0 + bh[None, :] - r2["V"])).sum()
+ah0 = (dtc * np.maximum(0.0, 216.0 + 7.0 + bh[None, :] - r0["V"])).sum()
+ok(close(ah2, r2["tiers"]["AH"], 1e-4) and ah2 <= ah0 + 1e-6, "campus: AH recomputed (%.3f V h), at or below the no-hedge plan's (%.3f)" % (ah2, ah0))
+ok(close(r2["tiers"]["A"], r0["tiers"]["A"], 1e-4) and close(r2["tiers"]["B"], r0["tiers"]["B"], 1e-3), "campus: A and B unchanged by the hedge")
+for bad, why in (({}, "missing beta_hedge"), ({"beta_hedge": 25.0}, "hedged target above 245.5 V"), ({"beta_hedge": -1.0}, "negative beta_hedge")):
+    try:
+        pl_h.solve(dict(d, **bad)); ok(False, "should refuse: " + why)
+    except ValueError:
+        ok(True, "")
+try:
+    PL.Planner(one_bus(hedge=True, voltage_rows=False)); ok(False, "hedge without voltage rows is refused")
+except ValueError:
+    ok(True, "")
 print("test_ch6_planner: %d checks passed" % n_ok)

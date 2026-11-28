@@ -1247,6 +1247,38 @@ Proposed next (not yet approved), with what each would show:
 2. In the same build, a diagnostic option to write the full LP of the plans at listed times, so that one of the 51
    plans of the open point can be re-solved offline and its duals read.
 
+## 3ag. Build CH6-R1.B1.dev13: hedged target tier and plan dumps (29 Nov 2026; development)
+Refinement of 3af's proposal 1, made before any build or run: the hedge covers only steps that start at least 1 h
+after the re-plan (min_lead_h, default 1.0), and nearer steps get beta_hedge = 0. Shortfalls in the next hour are
+corrected by C4 on the measured voltage, so a hedge there would make the plan discharge now for a need that may not
+exist, which is the spending F-5 describes. The 1 h boundary is the first lead band of the gate 1b table.
+
+dev13 (both options off by default; with them off the model and the records are unchanged):
+- ch6_planner.py: static "hedge". Rows VH: the target rows with their right-hand side raised by beta_hedge (B,K),
+  holding the same certified q_lo as the target rows when the reactive rows are on; slack sH; tier AH after A and B
+  (in either order) and before C, capped like the others; a failing AH leaves the plan of the tiers already solved.
+  Inputs: beta_hedge >= 0 with m + beta_hedge <= 29.5 V. At the lower hedged voltage the inverters would give more
+  reactive support than the certified q_lo, so the hedged need is slightly over-stated (on the safe side).
+- ch6_c5.py: cfg "hedge" {"min_lead_h"}: beta_hedge is the hard rows' lower back-off (gate 1b, alpha 0.05, by lead
+  band and time of day, largest over the step, capped at m) in every step starting at least min_lead_h after the
+  re-plan, and 0 before. Plan record: beta_hedge_max. Trajectories: A_H and beta_hedge by step. cfg "dump_at": the
+  planner's inputs at the listed minutes, written as <tag>_plan_t<minute>.npz and .json (counted as plan_dumps).
+- run_ch6.py: --hedge on|off (default off), --hedge-min-lead (default 1.0), --dump-at (comma-separated minutes).
+- Tests: test_ch6_planner.py (427 checks; new: on one bus in both orders, AH appears only with the hedge, the stage
+  order, tiers A and B unchanged, the dearer hours no longer take energy a later hedged need can use, AH recomputed
+  from the levers and below the no-hedge plan's hedged shortfall, cost never lower; with beta_hedge 0 AH equals A
+  and cost is unchanged; the campus instance keeps every invariant; refusals). test_ch6_c5.py test_hedge (9 checks:
+  AH in every plan, A and B of the first plan unchanged, beta_hedge zero in the first hour and the back-off after
+  it, A_H sums to AH, AH never below A, the dump written, refusals).
+
+Run proposed, fixed before it is made: DEV_C5_D7_EnvF_C5_dev13_hedge, flexible, reserve on, services first, I1,
+--hedge on, --plan-traj on, --dump-at 3495,16395,17820,18060 (Tue 3 Jan 10:15 and Thu 12 Jan 09:15, the two dev12
+plans with the largest same-day shortfall left uncovered while the planned energy stayed above the lower limit; Fri
+13 Jan 09:00 and 13:00). Expected, as written in 3af before any build: S below 4,755 kWh, and below 396, 261 and
+1,066 kWh on 3, 9 and 13 Jan; the plans' first-step discharge with every bus at or above 224 V at the weekday peak
+below 4,000 kWh (minute basis of 3ad); no minute below 216 V; cost at equal end state up by less than 1 %. The dumps
+are for the open point of 3af: the plans at those minutes are re-solved offline with and without the hedge.
+
 ## 4. Open design points
 - D-1. Tier B counts EV, load and PV energy lost but not storage losses. With a full battery under PV
   overvoltage the optimum cycles the battery to turn curtailed PV into losses (test T7: 71.3 kWh against

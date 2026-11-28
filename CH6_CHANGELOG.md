@@ -236,3 +236,12 @@ Nothing is edited in place after a tag.
 - The dev12 run on D: identical to the dev11 run (first repeat of a C5 run); the trajectories show the plans see no
   same-day need on days the persistence forecast reads high (finding F-5); proposed dev13 (hedged target tier). No code
   change. Analysis scripts outside the repository (b1report/f3_traj.py, f3_traj2.py, f3_dayfc.py).
+
+## CH6-R1.B1.dev13 (29 Nov 2026, development): hedged target tier, plan dumps
+- ch6_planner.py: static "hedge": rows VH (target rows raised by beta_hedge), slack sH, tier AH after A and B and
+  before C.
+- ch6_c5.py: cfg "hedge" {"min_lead_h"} (beta_hedge = the hard rows' lower back-off from min_lead_h on, 0 before);
+  cfg "dump_at" (the planner's inputs at listed minutes); trajectories carry A_H and beta_hedge.
+- run_ch6.py: --hedge, --hedge-min-lead, --dump-at.
+- Tests: planner hedge checks (427 in all); C5 test_hedge.
+- Record 3ag (this build; the hedge starts 1 h ahead, decided before any run).
