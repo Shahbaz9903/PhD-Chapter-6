@@ -51,11 +51,18 @@ A plan that meets these rows keeps M1's voltage within them (ch6_vrows.py states
 Battery exclusivity binaries are left out. Every solution is checked; if a battery charges and
 discharges in the same step, the cascade is solved again with the binaries (use_binaries).
 Solver: HiGHS through scipy.optimize.milp (scipy >= 1.9; the campaign PC has scipy 1.18.1).
+
+Shadow prices of stored energy (optional, static "shadow_prices"; dev16, CH6_RECORD.md 3an). After tier A is solved
+without binaries, the same tier A problem (objective, rows with the caps of the tiers before it, bounds) is solved
+again with scipy.optimize.linprog (HiGHS) to read its duals. The price of battery j is mu_j = max(0, -y_j), with y_j
+the dual of its energy balance at the first step: the tier A volt-hours saved per kWh more stored at the start of
+the plan. The prices are kept only if linprog's value equals tier A's within 1e-6 V h plus 1e-6 of it; the plan
+itself is the milp solution, as without the option.
 """
 import time
 import numpy as np
 from scipy import sparse as sp
-from scipy.optimize import Bounds, LinearConstraint, milp
+from scipy.optimize import Bounds, LinearConstraint, linprog, milp
 
 V_LO, V_HI, V_PV = 216.0, 253.0, 245.5
 EV_MAX_FRAC, DR_MAX_FRAC = 0.8, 0.3
@@ -127,6 +134,9 @@ class Planner:
         if self.hedge and not self.voltage_rows:
             raise ValueError("hedge needs the voltage rows")
         self.tiers = TIERS_HEDGE if self.hedge else TIERS
+        self.shadow_prices = bool(s.get("shadow_prices", False))
+        if self.shadow_prices and not self.voltage_rows:
+            raise ValueError("shadow_prices need the voltage rows (tier A)")
         self.simultaneous = str(s.get("simultaneous", "binaries"))
         # tier order: "target_first" (H1, H2, A, B, C; rev 123 and proposal v2) or "services_first" (H1, H2, B, A, C:
         # services are cut only as far as the hard rows need; the margin up to the target is sought without them)
@@ -472,9 +482,12 @@ class Planner:
                   "value": float(res.fun) if res.success else None, "seconds": time.perf_counter() - t0,
                   "binaries": bool(use_binaries)}
             stages.append(st)
+            if tier == "A" and self.shadow_prices and st["ok"] and not use_binaries:
+                prices["mu"] = self._prices(T[i], A_now, lo, hi, lb, ub_now, g["EB"], st["value"])
             return res
 
         stopped = {}
+        prices = {}
 
         def cascade(order, ub_now):
             xx = None
@@ -511,7 +524,8 @@ class Planner:
             pre = (("H1",) if self.voltage_rows else ()) + (("H2",) if self.envelope else ())
             x = cascade(pre + main, ub)
         out = {"ok": x is not None, "stages": stages, "relaxed_hard_rows": relaxed, "binaries_used": bool(use_binaries),
-               "stopped_at": stopped.get("at"),
+               "stopped_at": stopped.get("at"), "mu_e0": prices.get("mu", {}).get("mu"),
+               "mu_check": prices.get("mu", {}).get("check"),
                "seconds": None, "n_vars": n, "n_rows": M["m"]}
         if x is None:
             out["seconds"] = time.perf_counter() - t_start
@@ -544,6 +558,28 @@ class Planner:
             "simultaneous_steps": int(len(simult)), "seconds": time.perf_counter() - t_start,
         })
         return out
+
+    def _prices(self, c, A, lo, hi, lb, ub, eb_group, value):
+        """dev16: tier A solved again as an LP for its duals; the price of each battery's stored energy at the start."""
+        t0 = time.perf_counter()
+        A = sp.csr_matrix(A)
+        lo, hi = np.asarray(lo, float).copy(), np.asarray(hi, float).copy()
+        eq = np.isfinite(lo) & np.isfinite(hi) & (np.abs(hi - lo) <= 1e-12)
+        up, dn = np.isfinite(hi) & ~eq, np.isfinite(lo) & ~eq
+        res = linprog(c, A_ub=sp.vstack([A[up], -A[dn]]).tocsr(), b_ub=np.r_[hi[up], -lo[dn]], A_eq=A[eq], b_eq=lo[eq],
+                      bounds=np.c_[lb, ub], method="highs")
+        check = {"status": int(res.status), "lp_value": float(res.fun) if res.status == 0 else None,
+                 "tier_value": float(value), "seconds": time.perf_counter() - t0}
+        if res.status != 0 or abs(res.fun - value) > 1e-6 + 1e-6 * abs(value):
+            return {"mu": None, "check": check}
+        y = np.zeros(len(lo))
+        y[np.flatnonzero(eq)] = res.eqlin.marginals
+        nu = int(up.sum())
+        y[np.flatnonzero(up)] += res.ineqlin.marginals[:nu]
+        y[np.flatnonzero(dn)] -= res.ineqlin.marginals[nu:]
+        a, cnt = eb_group
+        yb = y[a:a + cnt].reshape(self.J, self.K)
+        return {"mu": [max(0.0, -float(v)) for v in yb[:, 0]], "check": check}
 
     # ------------------------------------------------------------------ input checks
     def _check(self, dyn):

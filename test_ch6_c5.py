@@ -624,6 +624,8 @@ def test_gate():
     s0 = rt0.summary()
     ok(s0["gate"] is None and s0["gate_counts"] is None and rt0.write_gate(os.devnull) is False,
        "without the option there is no gate, no count and no gate file")
+    ok(s0["price_gate"] is None and all("mu_e0" not in p for p in rt0.plans),
+       "without the price gate there is no price gate and the plan records carry no prices")
     cos, adm = make_cosim(), make_gate_adapter_module()
     rt, tmp = runtime(cos, switch_on=0, stop=2 * 1440, gate={"ratio": 0.9, "n_on": 3})
     rt.install(adm)
@@ -718,6 +720,101 @@ def test_gate():
     shutil.rmtree(tmp3)
 
 
+def test_price_gate():
+    """dev16: the shadow-price gate, with the effectiveness gate also on. The plans carry prices that linprog
+    reproduces; the logged values equal an independent M1 computation at the recorded operating point; the logged
+    price is the plan in force's; a battery is price-gated exactly after n_on consecutive minutes with its value below
+    ratio x price; C4's reading of a battery gated by either test is within the limit, and the engine's otherwise."""
+    import ch6_vmodel as M
+    cos, adm = make_cosim(), make_gate_adapter_module()
+    rt, tmp = runtime(cos, switch_on=0, stop=2 * 1440, gate={"ratio": 0.9, "n_on": 3},
+                      price_gate={"ratio": 1.0, "n_on": 3})
+    rt.install(adm)
+    rec = {"lim": [], "pts": {}}
+    J = len(rt.bat_names)
+    orig_call = adm.Ch5Controller.__call__
+
+    def call(self_ad, voltages, current_dr, minute, bess_list, ev, resp_mgr):
+        out = orig_call(self_ad, voltages, current_dr, minute, bess_list, ev, resp_mgr)
+        if minute >= 2:
+            t1 = minute - 1
+            rec["pts"][minute] = {k: np.array(rt.h[k][t1], float, copy=True) for k in ("v", "p", "p_ref", "v0", "pv_bus")}
+            rec["pts"][minute].update({"ev": float(rt.h["ev_unc"][t1] - rt.h["ev_act"][t1]), "shed": float(rt.h["shed"][t1])})
+        on = rt.g_on.copy()
+        lim = [max(0.0, rt.sched_now[j], rt.g_prev_cmd[j] - 0.10 * b.kw_rated) if on[j] else np.nan
+               for j, b in enumerate(bess_list)]
+        rec["lim"].append((minute, on, rt.ge_on.copy(), rt.gp_on.copy(), np.array(lim),
+                           np.array([self_ad.seen[b.name][0] for b in bess_list]),
+                           np.array([self_ad.clip_cap[b.name][0] for b in bess_list])))
+        return out
+    adm.Ch5Controller.__call__ = call
+    with contextlib.redirect_stdout(io.StringIO()):
+        cmd, bats = simulate(cos, adm, 2, rt)
+    shutil.rmtree(tmp)
+    log, s1 = rt.g_log, rt.summary()
+    okp = [p for p in rt.plans if p.get("ok")]
+    ok(s1["price_gate"] == {"ratio": 1.0, "n_on": 3, "v_need": 224.0} and len(okp) > 50
+       and all(p["mu_e0"] is not None and len(p["mu_e0"]) == J and min(p["mu_e0"]) >= 0.0 for p in okp)
+       and s1["prices_missing_plans"] == 0, "every solved plan carries %d prices, none negative" % J)
+    ok(all(p["mu_check"]["status"] == 0 and abs(p["mu_check"]["lp_value"] - p["mu_check"]["tier_value"])
+           <= 1e-6 + 1e-6 * abs(p["mu_check"]["tier_value"]) for p in okp),
+       "linprog reproduces tier A in every plan")
+    ok(sum(1 for p in okp if max(p["mu_e0"]) > 0) > 5, "some plans price stored energy above zero (%d)"
+       % sum(1 for p in okp if max(p["mu_e0"]) > 0))
+    by_t = {p["t"]: p for p in rt.plans}
+    bad_mu = 0
+    for row in log:
+        pl = by_t.get(row["t"] - row["t"] % 15)
+        want = None if pl is None or not pl.get("ok") else pl["mu_e0"]
+        if want is None or row["mu"] is None or max(abs(a_ - b_) for a_, b_ in zip(row["mu"], want)) > 1e-5:
+            bad_mu += 1
+    ok(bad_mu == 0, "the logged price is the plan in force's (%d exceptions)" % bad_mu)
+    worst = 0.0
+    for row in log[::89]:
+        pt = rec["pts"][row["t"]]
+        need = np.flatnonzero(pt["v"] < 224.0)
+        for j in range(J):
+            def vm(pj):
+                pp = pt["p"].copy(); pp[j] = pj
+                w = rt._w((pp - pt["p_ref"])[None, :], np.array([pt["ev"]]), np.array([pt["shed"]]))
+                H = rt._headroom(pp[None, :], pt["pv_bus"][None, :]); H0 = rt._headroom(pt["p_ref"][None, :], pt["pv_bus"][None, :])
+                return M.predict(pt["v0"][None, :], w, H, H0, rt.units, rt.s, rt.curve)[0][0]
+            st = 5.0 if pt["p"][j] + 5.0 <= rt._pmax()[j] else -5.0
+            val = 0.95 * ((vm(pt["p"][j] + st) - vm(pt["p"][j]))[need] / st).sum()
+            worst = max(worst, abs(val - row["value"][j]))
+    ok(worst < 1e-4, "the logged values equal 0.95 times the sum of M1 gains over the buses below 224 V, computed one "
+       "battery at a time (largest difference %.1e V h per kWh)" % worst)
+    run = np.zeros(J, int); bad = gated = 0
+    for row in log:
+        mu, val = np.array(row["mu"]), np.array(row["value"])
+        run = np.where((mu > 0) & (val < 1.0 * mu), run + 1, 0)
+        bad += int(((run >= 3) != np.array(row["onp"], bool)).sum())
+        gated += int(sum(row["onp"]))
+    ok(bad <= 2 * J and gated > 50, "price-gated after 3 consecutive minutes with the value below the price and open at "
+       "once (%d gated battery-minutes, %d mismatches from the log's rounding)" % (gated, bad))
+    bad_lim = bad_free = bad_or = binding = 0
+    for minute, on, ge, gp, lim, seen, clipcap in rec["lim"]:
+        bad_or += int((on != (ge | gp)).sum())
+        for j in range(J):
+            if on[j]:
+                bad_lim += int(seen[j] > lim[j] + 1e-9)
+                binding += int(seen[j] < clipcap[j] - 1e-9)
+            else:
+                bad_free += int(abs(seen[j] - clipcap[j]) > 1e-9)
+    ok(bad_or == 0, "a battery is gated when either test holds")
+    ok(bad_lim == 0 and bad_free == 0 and binding > 50, "C4 reads the limit for a gated battery and the engine's capability "
+       "otherwise; the clip at injection keeps the engine's (%d binding minutes)" % binding)
+    cnt = s1["gate_counts"]
+    ok(sum(c["price_gated_minutes"] for c in cnt.values()) == gated and sum(c["price_closings"] for c in cnt.values()) > 0,
+       "the price counts agree with the log")
+    for bad_cfg in ({"ratio": 0.0}, {"ratio": 1.0, "n_on": 0}):
+        try:
+            runtime(make_cosim(), switch_on=0, stop=1440, price_gate=bad_cfg)
+            ok(False, "should refuse %s" % bad_cfg)
+        except ValueError as e:
+            ok("price_gate" in str(e), "refused: %s" % e)
+
+
 if __name__ == "__main__":
     test_identity_before_switch_on()
     test_planning()
@@ -733,4 +830,5 @@ if __name__ == "__main__":
     test_trajectories()
     test_hedge()
     test_gate()
+    test_price_gate()
     print("test_ch6_c5: %d checks passed" % N[0])

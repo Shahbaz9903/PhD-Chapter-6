@@ -442,4 +442,42 @@ try:
     PL.Planner(one_bus(hedge=True, voltage_rows=False)); ok(False, "hedge without voltage rows is refused")
 except ValueError:
     ok(True, "")
+# shadow prices of stored energy (dev16): the plan is unchanged; each price equals the fall of tier A per kWh more
+# stored at the start, read by re-solving with e0 raised (a finite difference, which holds while the basis holds)
+for seed, stress in ((2, 9.0), (5, 9.0), (2, 6.0)):
+    st, d = campus(seed, stress)
+    st = dict(st, hedge=True, tier_order="services_first"); d = dict(d, beta_hedge=np.zeros((9, len(PL.horizon()))))
+    r0 = PL.Planner(st).solve(d)
+    st_p = dict(st, shadow_prices=True); pl_p = PL.Planner(st_p)
+    rp = pl_p.solve(d)
+    ok(r0["mu_e0"] is None and rp["ok"] and rp["mu_e0"] is not None and len(rp["mu_e0"]) == len(d["e0"]),
+       "campus %d/%.0f: prices only with the option, one per battery" % (seed, stress))
+    ok(np.array_equal(np.asarray(r0["p"]), np.asarray(rp["p"])) and r0["tiers"] == rp["tiers"],
+       "campus %d/%.0f: the plan is the same with and without prices" % (seed, stress))
+    chk = rp["mu_check"]
+    ok(chk["status"] == 0 and close(chk["lp_value"], chk["tier_value"], 1e-6 + 1e-6 * abs(chk["tier_value"])),
+       "campus %d/%.0f: linprog reproduces tier A (%.6f, %.6f)" % (seed, stress, chk["lp_value"], chk["tier_value"]))
+    A0 = rp["tiers"]["A"]
+    e0 = np.asarray(d["e0"], float)
+    worst, tested = 0.0, 0
+    for j in range(len(e0)):
+        mu = rp["mu_e0"][j]
+        if e0[j] + 2.0 > np.asarray(st["emax"], float)[j]:
+            continue
+        diffs = []
+        for de in (0.5, 1.0):
+            e1 = e0.copy(); e1[j] += de
+            r1 = pl_p.solve(dict(d, e0=e1))
+            diffs.append((A0 - r1["tiers"]["A"]) / de)
+        if abs(diffs[0] - diffs[1]) > 1e-4:                       # the basis changed within 1 kWh: not comparable
+            continue
+        tested += 1
+        worst = max(worst, abs(diffs[0] - mu))
+    ok(tested >= 1 and worst < 1e-4, "campus %d/%.0f: prices equal the fall of tier A per kWh of e0 (%d batteries, "
+       "largest difference %.1e V h per kWh)" % (seed, stress, tested, worst))
+    ok(all(m_ >= 0.0 for m_ in rp["mu_e0"]), "campus %d/%.0f: prices are not negative" % (seed, stress))
+try:
+    PL.Planner(one_bus(shadow_prices=True, voltage_rows=False)); ok(False, "prices without voltage rows are refused")
+except ValueError:
+    ok(True, "")
 print("test_ch6_planner: %d checks passed" % n_ok)

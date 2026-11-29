@@ -272,3 +272,14 @@ Nothing is edited in place after a tag.
 - The dev15 gate run on D: all six items of the expectation fixed in 3ak met (S 3,714 kWh against 4,136; S with
   bus 17 lowest 566 against 1,159; cost +0.2 %). dev15 with the gate on becomes the development reference. Next:
   the energy account of 3ac and 3ad repeated on dev15, offline.
+
+## CH6-R1.B1.dev16 (30 Nov 2026, development): the shadow-price gate
+- ch6_planner.py static "shadow_prices": tier A solved again with linprog for its duals; each battery's price of
+  stored energy at the first step (mu_e0), kept when linprog reproduces tier A. The plan is unchanged.
+- ch6_c5.py cfg "price_gate" {"ratio", "n_on", "v_need"}: a battery whose value of discharging now (0.95 x the sum of
+  its M1 gain over the buses below 224 V) stays below ratio x its price for n_on minutes gets the dev15 gate's
+  discharge limit; with both gates on, either test gates. Prices in the plan records, values and prices in the gate
+  file, price counts in the summary. Off by default.
+- run_ch6.py --price-gate, --price-gate-n-on.
+- Tests: planner prices against finite differences of tier A; test_price_gate.
+- Record 3an (the energy account on dev15; the decision; the dev16 run fixed before it is made), 3ao (this build).

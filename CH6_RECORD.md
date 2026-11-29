@@ -1582,6 +1582,87 @@ Next, offline and before any further build: the energy account of 3ac and 3ad (b
 repeated on dev15, to read how much of the remaining S a planner with perfect foresight of the same day removes, and
 through which change (when the batteries discharge, which battery discharges, which lever is cut).
 
+## 3an. The energy account on dev15, and the next step: a shadow-price gate (30 Nov 2026; development)
+The SLP account of 3ac on DEV_C5_D7_EnvF_C5_dev15_gate, weekdays from 06:00 to 24:00 (b1report/f3_bound.py; the
+full account was run with fd0f14eed0438513, the script of 3ad; a second mode was then added, 3e3cf6870b7ff61a, with
+the default unchanged). Every day passes the check of 3ac (M1's 99th-percentile shortfall at most 0.01 V).
+- Full (every lever free): S 1,285 kWh against 3,713 kWh realised (35 %; on dev11, 1,285 kWh against 4,753, 27 %).
+- Batteries held at their realised power, EV curtailment and shed free ("fixbat"): 3,240 kWh (87 %).
+With the realised battery dispatch, a better dispatch of EV and shed alone removes 473 kWh; the other 1,955 kWh of
+the gap to the full account (80 %) needs the batteries to move. In the full account (b1report/f3_bands15.py
+56b4883192c0d386; per-battery discharge, summed over the ten weekdays), the batteries discharge 6,972 kWh from 06:00
+to 12:00 against 8,897 kWh realised and 12,644 kWh from 12:00 to 17:00 against 11,198 kWh. S rises from 188 to 471 kWh
+in the morning, falls from 2,848 to 796 kWh from 12:00 to 17:00 and from 579 to 15 kWh from 17:00 to 20:00. In the
+runs, I3F against dev14 cut the fleet's discharge from 09:00 to 12:00 by 3,382 kWh and raised S there by 1,086 kWh,
+while S from 12:00 to 17:00 fell by 171 kWh only: under the corridor the energy kept in the morning was not spent
+where the afternoon needed it, since the plans' allocation follows a forecast that under-predicts the afternoon
+(F-3). Also from the files: 416 kWh of dev15's S came in minutes with every bus at or above 225 V, and the envelope's
+minute hook cut 211 kWh (EV 76, shed 134).
+
+Reading. Under I1 C4 discharges a battery whenever a bus is below its action level; to C4 stored energy costs
+nothing, and the plan's value of that energy later in the day is not passed to it. That value exists in the plans:
+at the three plans dumped in 3ak, each smaller battery's stored energy is priced at 0.022 to 0.025 V h of tier A per
+kWh at the first step (SBRC's at zero), while the value of discharging it over the next 15 minutes (0.95 times the sum
+of its M1 gain over the buses below 224 V, since tier A sums the shortfall over buses) had medians of 0.003 (Thu 12
+Jan 09:15), 0.016 to 0.034 (11:00) and 0.013 to 0.022 V h per kWh (Fri 13 Jan 09:45); the value was below the price
+in 8 to 15 of the 15 minutes for every smaller battery except AIIM at 11:00 (b1report/f3_price_check.py
+42be1d21d0a8275e).
+
+Decision (the author, 30 Nov 2026), among a shadow-price gate, a morning restraint rule (C4 not above the plan
+before 12:00 on weekdays) and freezing development at dev15: the shadow-price gate. It passes the plan's price of
+stored energy to the corrector through the capability C4 already reads, and contains the dev15 gate's logic as the
+case of a battery whose value at the bus in need is small.
+
+Design (built as dev16, 3ao):
+- Planner, static "shadow_prices": after tier A is solved (without binaries), the same tier A problem is solved again
+  with scipy's linprog (HiGHS) for its duals. The price of battery j, mu_j = max(0, -y_j), with y_j the dual of its
+  energy balance at the first step, is the tier A volt-hours saved per kWh more stored at the start of the plan. It
+  is kept only if linprog's value equals tier A's within 1e-6 V h plus 1e-6 of it. The plan itself remains the milp
+  solution.
+- C5 cfg "price_gate" {"ratio" 1.0, "n_on" 5, "v_need" 224 V}: in each minute with a plan in force that carries
+  prices, at the operating point of minute t - 1, battery j's value is 0.95 times the sum of its M1 gain (the 5 kW
+  step of 3al) over the buses below 224 V. A battery whose value is below ratio x mu_j (mu_j above zero) for 5
+  consecutive minutes is price-gated until the test fails, with the discharge limit of the dev15 gate. Both gates are
+  on: a battery is gated if either test holds.
+- Ratio 1 compares like with like and is not tuned on D. A known bias: mu comes from the plan's L2 rows, which credit
+  the batteries with about 62 % of M1's gain (D-15), while the value uses M1; the gate therefore opens more often than
+  a comparison on one model would.
+
+Run, fixed before it is made: DEV_C5_D7_EnvF_C5_dev16_price, as dev15 (flexible, reserve on, services first, I1,
+--hedge on, --offset-decay 2, --plan-traj on, --gate-ratio 0.15) with --price-gate 1.0 (n_on 5): one change against
+dev15. Read with b1report/f3_dev16_eval.py (a883350b4ac52fe9, written before the run) and env_table_dev11.py
+(a2bd4083c8799814, the dev16 run added to its list). Expected, if the plan's price carries information the corrector
+lacks:
+1. S below 3,714 kWh (dev15).
+2. S on weekdays from 12:00 to 17:00 below 2,848 kWh.
+3. The fleet's net discharge on weekdays from 06:00 to 12:00 below 8,893 kWh.
+4. No minute below 216 V.
+5. Cost at equal end state below $28,176 (dev11 + 1 %).
+S from 06:00 to 12:00 (188 kWh in dev15) may rise, as it does in the full account (471 kWh); it is reported and not
+judged, as are the price-gated minutes per battery, the plans without prices and the solve times. If item 3 holds
+while items 1 and 2 fail, the energy kept in the morning did not reach the afternoon shortfalls (as under I3F); if
+item 3 fails, the prices or the values did not bind, and the gate file says which.
+
+## 3ao. Build CH6-R1.B1.dev16: the shadow-price gate (30 Nov 2026; development)
+dev16 (both options off by default; with them off every command and record is as in dev15, and the summary gains
+the keys "price_gate" and "prices_missing_plans"):
+- ch6_planner.py static "shadow_prices" as in 3an (Planner._prices; outputs "mu_e0" and "mu_check"). On the three
+  dumps of 3ak the prices equal the duals read offline in f3_dump14.py to four decimals, the stage values are
+  unchanged, and the extra solve took 0.16 to 0.20 s.
+- ch6_c5.py cfg "price_gate"; the planner's static gets "shadow_prices" with it. The gate update computes M1's gains
+  at every bus in one call for both tests; the effectiveness test is unchanged; the price test and the combined
+  state are as in 3an. Plan records carry "mu_e0" and "mu_check"; the gate file adds each battery's value, the price
+  in force and the price-gate state; the counts add price-gated minutes and price closings.
+- run_ch6.py --price-gate R, --price-gate-n-on N (default 5).
+- Tests: test_ch6_planner.py (16 checks: prices only with the option; the plan unchanged; linprog's value equal to
+  tier A's; each price equal to the fall of tier A per kWh of initial energy by finite differences of 0.5 and 1 kWh,
+  within 1e-8 V h per kWh, on three synthetic campus cases; none negative; refusal without voltage rows);
+  test_ch6_c5.py test_price_gate (prices in every plan, reproduced by linprog; the logged price the plan in force's;
+  the logged values equal M1 gains computed one battery at a time, within 5e-6; gated after n_on minutes and open at
+  once; gated when either test holds; C4's reading within the limit and the engine's otherwise; counts against the
+  log; refusals) and one more check in test_gate (no prices without the option).
+The run and its expectation are those fixed in 3an, before this build.
+
 ## 4. Open design points
 - D-1. Tier B counts EV, load and PV energy lost but not storage losses. With a full battery under PV
   overvoltage the optimum cycles the battery to turn curtailed PV into losses (test T7: 71.3 kWh against

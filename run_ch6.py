@@ -162,7 +162,7 @@ DEV_C5 = {"smoke7": ("7", "1", ["--smoke", "--period", "jan"]),
 def dev_c5(which, attempt_label, interface="I1", width_mult=1.0, reference="idle", tier_order="services_first",
            envelope=None, c4_only=False, voltage_rows=True, gains="measured", env_margin_kw=2.0,
            evening_reserve=False, eve_omega_factor=1.5, plan_traj=False, hedge=False, hedge_min_lead=1.0, dump_at=None,
-           offset_decay=None, gate_ratio=None, gate_n_on=5):
+           offset_decay=None, gate_ratio=None, gate_n_on=5, price_gate=None, price_gate_n_on=5):
     """A development run of C5 (not a campaign run): C4 at 222 V with the planner above it from minute 0.
     Its files are named DEV_C5_<which>_<label>, never a campaign name, and nothing is overwritten.
     envelope: None, "flexible" or "tight" (ch6_envelope.py): the planner's envelope rows and the minute hook.
@@ -178,7 +178,8 @@ def dev_c5(which, attempt_label, interface="I1", width_mult=1.0, reference="idle
     ahead. dump_at (dev13): minutes at which the planner's inputs are written as <tag>_plan_t<minute>.npz/.json.
     offset_decay (dev14): hours; the no-action forecast's anchor offset decays as exp(-lead / offset_decay).
     gate_ratio (dev15): the effectiveness gate on C4's battery capability (ch6_c5), with gate_n_on consecutive minutes;
-    the gate's per-minute record is written to <tag>_c5_gate.jsonl."""
+    the gate's per-minute record is written to <tag>_c5_gate.jsonl.
+    price_gate (dev16): the shadow-price gate with that ratio and price_gate_n_on consecutive minutes (ch6_c5)."""
     import ch6_c5
     import ch6_kmap
     import ch6_import_gains
@@ -223,7 +224,8 @@ def dev_c5(which, attempt_label, interface="I1", width_mult=1.0, reference="idle
            if evening_reserve else None, "plan_trajectories": bool(plan_traj),
            "hedge": {"min_lead_h": float(hedge_min_lead)} if hedge else None, "dump_at": list(dump_at or []),
            "offset_decay_h": None if offset_decay is None else float(offset_decay),
-           "gate": None if gate_ratio is None else {"ratio": float(gate_ratio), "n_on": int(gate_n_on)}}
+           "gate": None if gate_ratio is None else {"ratio": float(gate_ratio), "n_on": int(gate_n_on)},
+           "price_gate": None if price_gate is None else {"ratio": float(price_gate), "n_on": int(price_gate_n_on)}}
     import ch5_adapter
     base_load = run_ch5.load_module
     holder = {}
@@ -315,6 +317,11 @@ def main():
                          "default: none)")
     ap.add_argument("--gate-n-on", type=int, default=5,
                     help="with --gate-ratio: consecutive minutes below the ratio before a battery is gated (default 5)")
+    ap.add_argument("--price-gate", type=float, default=None,
+                    help="with --dev-c5 (planner on): the shadow-price gate on C4's battery capability, with this ratio "
+                         "of value to price (dev16; default: none)")
+    ap.add_argument("--price-gate-n-on", type=int, default=5,
+                    help="with --price-gate: consecutive minutes below the price before a battery is gated (default 5)")
     ap.add_argument("--plan-traj", default="off", choices=("on", "off"),
                     help="with --dev-c5 (planner on): write every plan's whole horizon to <tag>_c5_traj.jsonl "
                          "(dev12; diagnostic, no change of behaviour; default off)")
@@ -326,7 +333,8 @@ def main():
         return dev_c5(a.dev_c5, a.label, a.interface, a.width, a.reference, a.tier_order, a.envelope, a.c4_only,
                       not a.no_voltage_rows, a.gains, a.env_margin, a.evening_reserve == "on", a.eve_omega_factor,
                       a.plan_traj == "on", a.hedge == "on", a.hedge_min_lead,
-                      [int(x) for x in a.dump_at.split(",") if x.strip()], a.offset_decay, a.gate_ratio, a.gate_n_on)
+                      [int(x) for x in a.dump_at.split(",") if x.strip()], a.offset_decay, a.gate_ratio, a.gate_n_on,
+                      a.price_gate, a.price_gate_n_on)
     if bool(a.run) == bool(a.check):
         ap.error("give exactly one of --run or --check")
     man = ch6_guard.verify()
