@@ -1357,6 +1357,12 @@ dev14 (off by default; with it off the forecast and every record are unchanged):
   with the decay, the summary, the refusal of a negative value).
 The run and its expectation are those fixed in 3ah, before this build.
 
+Correction to 3ah's expectation, written on 29 Nov 2026 at about 15:00 AEDT, before the dev14 run is made: its
+second item took 51 open-point plans from dev12; dev13, against which the run is one change, has 125
+(b1report/f3_dev14_eval.py, on the dev13 files), because the hedge keeps energy above the lower limit in more plans.
+The item is judged against dev13: fewer than 125 such plans. Whether the stricter 51 is also met is reported beside
+it.
+
 ## 4. Open design points
 - D-1. Tier B counts EV, load and PV energy lost but not storage losses. With a full battery under PV
   overvoltage the optimum cycles the battery to turn curtailed PV into losses (test T7: 71.3 kWh against
