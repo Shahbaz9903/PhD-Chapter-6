@@ -1363,6 +1363,44 @@ second item took 51 open-point plans from dev12; dev13, against which the run is
 The item is judged against dev13: fewer than 125 such plans. Whether the stricter 51 is also met is reported beside
 it.
 
+## 3aj. The dev14 run on D; next: the corridor interface with the current planner (29 Nov 2026; development)
+Run DEV_C5_D7_EnvF_C5_dev14_hedge_decay on the PC as fixed in 3ah and corrected in 3ai: hedge on, --offset-decay 2,
+flexible, reserve on, services first, I1. 1,343 of 1,440 re-plans solved (97 without a forecast on the first day);
+no relaxed hard rows and no stopped plan (dev13: 2 and 4); median solve 1.35 s, largest 1.93 s; wall 3,111 s. Read
+with b1report/f3_dev14_eval.py (SHA-256 8c860a4d0ddebe89) and env_table_dev11.py.
+
+| run (flexible, reserve on) | S kWh | S in the windows | stored at 17:00, 5 / 10 Jan | min over | kWh over | cost, equal end | open-point plans | planned / delivered 07:00 to 17:00 | night tier A of daytime plans (mean V h) |
+|---|---|---|---|---|---|---|---|---|---|
+| dev12 (= dev11) | 4,755 | 867 | 596 / 350 | 2 | 0.15 | $27,897 | 51 | 0.42 | 1.50 |
+| dev13, hedge | 4,088 | 694 | 2,229 / 350 | 2 | 0.01 | $28,064 | 125 | 0.30 | 1.49 |
+| dev14, hedge and decay | 4,136 | 695 | 2,561 / 351 | 0 | 0.00 | $28,051 | 128 | 0.46 | 0.00 |
+
+No minute below 216 V or 218 V; lowest 219.7 V. Hook error sd 0.71 kW, largest 1.39 kW.
+
+The expectation, item by item: S below 4,088 kWh: not met (4,136, +48 kWh, +1.2 %). Fewer than 125 open-point plans:
+not met (128; the stricter 51 not met either). Planned first-step discharge at least 30 % of the delivered: met
+(0.46). No minute below 216 V: met. Cost at equal end state below $28,176: met ($28,051). The expectation is not
+met.
+
+Reading. The decay did what 3ah built it for: the daytime plans no longer see a short night (night tier A 0.00 V h
+against 1.49), plan more of what C4 delivers (0.46 against 0.30), and the open-point plans' same-day shortfall fell
+from 4,704 to 1,834 V h, with none left after 17:00 (dev13: 1,143 such steps). S did not fall: by day the two runs
+differ by -96 to +65 kWh, and the sum, +48 kWh, is well inside that spread, so on D the decay neither helped nor
+hurt S. What remains of the open point is daytime shortfall (07:00 to 17:00) in plans whose batteries still have
+energy and headroom; it is not explained by these records.
+
+Next, fixed before either run is made (no new build; release CH6-R1.B1.dev14):
+1. DEV_C5_D7_EnvF_C5_dev14_I3F: as dev14 but --interface I3F --width 1. Proposal v2 places I3 as C5's interface; on
+   dev8 (3t) the corridor cut 18 to 28 % more than I1, with a planner that has since changed (the hedge, the decay,
+   the evening reserve). The 3ad bound says when energy is spent matters; under I1, C4 spends it on every measured
+   shortfall (3ab (e), 3ah on 3 Jan). Expected, if letting the plan's allocation stand now pays: S below 4,136 kWh
+   (dev14, I1), with no minute below 216 V. If S is above 4,136 kWh, I1 stays the development choice, and the
+   deviation from proposal v2 is disclosed in Part 1b with both results.
+2. DEV_C5_D7_EnvF_C5_dev14_dump: dev14 repeated with --dump-at 16395,16500,17865 (Thu 12 Jan 09:15 and 11:00, Fri 13
+   Jan 09:45: the dev14 plans with the most same-day shortfall left with energy to spare). Expected: results file,
+   plan records (apart from solve times) and hook log identical to dev14, as in 3af. The dumps are re-solved offline
+   as in 3ah to read what holds the energy.
+
 ## 4. Open design points
 - D-1. Tier B counts EV, load and PV energy lost but not storage losses. With a full battery under PV
   overvoltage the optimum cycles the battery to turn curtailed PV into losses (test T7: 71.3 kWh against

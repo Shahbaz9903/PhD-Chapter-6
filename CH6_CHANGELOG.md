@@ -251,3 +251,8 @@ Nothing is edited in place after a tag.
 - ch6_c5.py cfg "offset_decay_h"; run_ch6.py --offset-decay.
 - Tests: test_offset_decay; test_hedge extended.
 - Record 3ah (the dev13 run; the open point of 3af settled offline; finding F-6; open point D-16), 3ai (this build).
+
+## Record only (29 Nov 2026): CH6_RECORD.md 3aj
+- The dev14 run on D (S 4,136 kWh; the expectation not met on S and on the open-point plans; the decay removed the
+  short-night view and the stopped plans); next, fixed before the runs: I3F with the current planner, and a dev14
+  repeat with plan dumps. No code change.
