@@ -256,3 +256,14 @@ Nothing is edited in place after a tag.
 - The dev14 run on D (S 4,136 kWh; the expectation not met on S and on the open-point plans; the decay removed the
   short-night view and the stopped plans); next, fixed before the runs: I3F with the current planner, and a dev14
   repeat with plan dumps. No code change.
+
+## CH6-R1.B1.dev15 (30 Nov 2026, development): the effectiveness gate
+- ch6_c5.py cfg "gate" {"ratio", "n_on", "step_kw"}: each minute, at the previous minute's operating point, each
+  battery's M1 gain at the lowest bus against its matrix gain; a battery below the ratio for n_on minutes has its
+  discharge capability as C4 reads it (the adapter's _observe) limited to its schedule (falling at C4's ramp); the
+  clip at injection, the charge capability, EV and shed untouched. Counts in the summary; write_gate writes
+  <tag>_c5_gate.jsonl. Off by default.
+- run_ch6.py --gate-ratio, --gate-n-on.
+- Tests: test_gate.
+- Record 3ak (the I3F run: expectation not met, I1 stays; the dev14 repeat: identical; the dumps; finding F-7;
+  the dev15 run fixed before it is made), 3al (this build); open point D-17.

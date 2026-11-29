@@ -81,6 +81,22 @@ exp(-lead / offset_decay_h) (ch6_v0fc.forecast); none keeps the offset undiminis
 
 Plan dumps (cfg "dump_at", dev13; default none): the planner's inputs at the listed minutes are written as for a failed
 solve (_dump_failure), for re-solving offline. Writing them changes nothing the controller does.
+
+Effectiveness gate (cfg "gate", dev15; default off; CH6_RECORD.md 3ak, finding F-7). C4 allocates by the static matrix,
+which leaves out the PV inverters' volt-var response; at bus 10 SBRC's battery moves the plant's voltage by 13 to 15 %
+of the matrix gain. Each minute from switch-on with a plan in force, at the operating point of minute t - 1 (the
+voltages, battery commands, EV and shed recorded for it and the no-action voltage reconstructed for it), C5 computes
+each battery's M1 gain at the lowest bus: the change of M1's voltage there for a step of "step_kw" of that battery
+alone (downwards when the battery is within the step of its power limit), divided by the step. A battery whose gain
+is below "ratio" times its matrix gain at that bus for "n_on" consecutive minutes is gated until the test fails
+(the gate opens in the first minute it fails). For a gated battery the discharge capability C4 reads (the adapter's
+_observe) is limited to the largest of its schedule command for the minute (the plan's power after the ramp and rail
+latch of step 3), zero, and its command of minute t - 1 less C4's ramp step (C4's bess_ramp_frac of its rating), so
+C4 cannot discharge it above the plan, and one above the plan when the gate closes returns at C4's own ramp. The
+charge capability, the adapter's SoC clip at injection, the EV and the load shed are not touched; C4 may still
+suspend a scheduled charge. Counted per battery: gated minutes, gate closings, minutes the limit was below the
+capability, and minutes the battery's command exceeded the limit. write_gate writes one line per minute in which the
+test was made: t, the lowest bus, each battery's gain ratio and gate state.
 """
 import json
 import os
@@ -185,6 +201,23 @@ class C5Runtime:
             self.offset_decay_h = float(self.offset_decay_h)
             if not self.offset_decay_h >= 0.0:
                 raise ValueError("offset_decay_h must be non-negative")
+        self.gate = cfg.get("gate")
+        if self.gate is not None:
+            self.gate = {"ratio": float(self.gate.get("ratio", 0.15)), "n_on": int(self.gate.get("n_on", 5)),
+                         "step_kw": float(self.gate.get("step_kw", 5.0))}
+            if not (0.0 < self.gate["ratio"] < 1.0 and self.gate["n_on"] >= 1 and self.gate["step_kw"] > 0.0):
+                raise ValueError("gate: 0 < ratio < 1, n_on >= 1 and step_kw > 0")
+        J0 = len(self.bat_names)
+        self.g_run = np.zeros(J0, int)                    # consecutive minutes with the gain ratio below the gate's
+        self.g_on = np.zeros(J0, bool)                    # gated in the current minute
+        self.g_lim = np.full(J0, np.nan)                  # the discharge limit C4 was given in the current minute
+        self.g_prev_cmd = np.full(J0, np.nan)             # command of minute t - 1
+        self.sched_now = np.full(J0, np.nan)              # the schedule command of the current minute
+        self.g_ramp_frac = None
+        self.g_log = [] if self.gate is not None else None
+        self.g_count = {n: {"gated_minutes": 0, "closings": 0, "limit_binding_minutes": 0, "exceeded_minutes": 0}
+                        for n in self.bat_names}
+        self.in_observe = False
         self.reference = str(cfg.get("reference", "idle"))
         if self.reference not in ("idle", "tou"):
             raise ValueError("reference must be 'idle' or 'tou'")
@@ -241,12 +274,24 @@ class C5Runtime:
         cos.PVInterpolator.get_all_kw = pv_kw
         cos.BESSController.tou_step = tou_step
         adapter_module.Ch5Controller.__call__ = call
-        if self.corridor:
+        if self.corridor or self.gate is not None:
             orig_cap = adapter_module.soc_capability
 
             def soc_capability(b, dt_min):
                 return rt._capability(b, dt_min, orig_cap(b, dt_min))
             adapter_module.soc_capability = soc_capability
+        if self.gate is not None:
+            if not hasattr(adapter_module.Ch5Controller, "_observe"):
+                raise ValueError("the gate needs the adapter's _observe (C4's reading of the battery capability)")
+            orig_obs = adapter_module.Ch5Controller._observe
+
+            def observe(self_ad, *a, **k):
+                rt.in_observe = True
+                try:
+                    return orig_obs(self_ad, *a, **k)
+                finally:
+                    rt.in_observe = False
+            adapter_module.Ch5Controller._observe = observe
         if self.floors:
             orig_apply = adapter_module.Ch5Controller._apply
 
@@ -272,8 +317,75 @@ class C5Runtime:
         self.e_nom_t[j] = minute
 
     def _capability(self, b, dt_min, cap):
-        """C4's battery capability (max discharge kW, max charge kW) within the corridor, unless overridden.
-        Never below zero: the corridor restricts and never commands."""
+        """C4's battery capability (max discharge kW, max charge kW): the corridor (I3, I3F), then the effectiveness
+        gate (dev15) where C4 reads it. Never below zero: both restrict and never command."""
+        if self.corridor:
+            cap = self._corridor_cap(b, dt_min, cap)
+        if self.gate is not None and self.in_observe:
+            cap = self._gate_cap(b, cap)
+        return cap
+
+    def _gate_cap(self, b, cap):
+        minute = self.cur_minute
+        j = self.bat_names.index(b.name)
+        if minute is None or not self.g_on[j]:
+            return cap
+        lim = max(0.0, float(self.sched_now[j]), float(self.g_prev_cmd[j]) - self.g_ramp_frac * float(b.kw_rated))
+        dis = min(float(cap[0]), lim)
+        self.g_lim[j] = dis
+        if dis < float(cap[0]) - 1e-9:
+            self.g_count[b.name]["limit_binding_minutes"] += 1
+        return dis, cap[1]
+
+    def _gate_update(self, ad, t1):
+        """dev15: decide which batteries are gated in the current minute, from the operating point of minute t1."""
+        h, J = self.h, len(self.bat_names)
+        for j, n in enumerate(self.bat_names):                     # the previous minute: did a command exceed its limit?
+            if np.isfinite(self.g_lim[j]) and t1 >= 0 and np.isfinite(h["p"][t1, j]) and h["p"][t1, j] > self.g_lim[j] + 1e-3:
+                self.g_count[n]["exceeded_minutes"] += 1
+        self.g_lim[:] = np.nan
+        was = self.g_on.copy()
+        self.g_on[:] = False
+        if self.g_ramp_frac is None:
+            cond = getattr(getattr(ad, "core", None), "cond", None)
+            self.g_ramp_frac = float(cond.cfg.bess_ramp_frac) if cond is not None else 0.10
+        if (self.plan is None or self.cur_minute < self.switch_on or self.override_now or t1 < 0
+                or not (np.isfinite(h["v0"][t1]).all() and np.isfinite(h["v"][t1]).all() and np.isfinite(h["p"][t1]).all()
+                        and np.isfinite(h["pv_bus"][t1]).all() and np.isfinite(h["ev_act"][t1]) and np.isfinite(h["shed"][t1]))):
+            self.g_run[:] = 0
+            return
+        p, pt = h["p"][t1], h["p_ref"][t1]
+        self.g_prev_cmd[:] = p
+        b_low = int(np.argmin(h["v"][t1]))
+        step = self.gate["step_kw"]
+        dp = np.where(p + step <= self._pmax(), step, -step)
+        P2 = np.repeat(p[None, :], J + 1, axis=0)
+        P2[np.arange(1, J + 1), np.arange(J)] += dp
+        n = J + 1
+        dev = np.full(n, h["ev_unc"][t1] - h["ev_act"][t1])
+        shed = np.full(n, h["shed"][t1])
+        pvb = np.repeat(h["pv_bus"][t1][None, :], n, axis=0)
+        H, H0 = self._headroom(P2, pvb), self._headroom(np.repeat(pt[None, :], n, axis=0), pvb)
+        V = M.predict(np.repeat(h["v0"][t1][None, :], n, axis=0), self._w(P2 - pt[None, :], dev, shed), H, H0,
+                      self.units, self.s, self.curve)[0]
+        g = (V[1:, b_low] - V[0, b_low]) / dp
+        k = self.K["K"][b_low, self.kb_cols]
+        with np.errstate(divide="ignore", invalid="ignore"):
+            ratio = np.where(k > 0, g / k, np.nan)
+        low = (k > 0) & (g < self.gate["ratio"] * k)
+        self.g_run = np.where(low, self.g_run + 1, 0)
+        self.g_on = self.g_run >= self.gate["n_on"]
+        for j, nm in enumerate(self.bat_names):
+            if self.g_on[j]:
+                self.g_count[nm]["gated_minutes"] += 1
+                if not was[j]:
+                    self.g_count[nm]["closings"] += 1
+        self.g_log.append({"t": int(self.cur_minute), "bus": self.buses[b_low],
+                           "ratio": [None if not np.isfinite(x) else round(float(x), 4) for x in ratio],
+                           "on": [int(x) for x in self.g_on]})
+
+    def _corridor_cap(self, b, dt_min, cap):
+        """C4's battery capability within the corridor, unless overridden."""
         minute = self.cur_minute
         if minute is None or minute < self.switch_on or self.override_now or self.plan is None:
             return cap
@@ -351,6 +463,7 @@ class C5Runtime:
         b._prev_cmd = b.cmd_kw
         if self.corridor and active:
             self._advance_nominal(j, b, minute, b.cmd_kw, dt_min)
+        self.sched_now[j] = b.cmd_kw
         b.mode = "TOU_CHRG" if b.cmd_kw < -1.0 else "TOU_DISCH" if b.cmd_kw > 1.0 else "TOU_IDLE"
 
     # ------------------------------------------------------------------ observation and planning
@@ -396,6 +509,8 @@ class C5Runtime:
                     or (self.pv_bus_idx and v[self.pv_bus_idx].max() > P.V_PV)):
                 self.override_now = True
                 self.n["override_minutes"] += 1
+        if self.gate is not None:
+            self._gate_update(ad, t1)
 
     def _pv_by_bus(self, pv_kw_now):
         out = []
@@ -742,7 +857,8 @@ class C5Runtime:
                 "planned_ev_cut_now_kwh": float(sum(p.get("ev_cut_now_kw", 0.0) for p in ok) * STEP_MIN / 60.0),
                 "planned_shed_now_kwh": float(sum(p.get("shed_now_kw", 0.0) for p in ok) * STEP_MIN / 60.0),
                 "plan_trajectories": self.traj is not None, "hedge": self.hedge,
-                "offset_decay_h": self.offset_decay_h}
+                "offset_decay_h": self.offset_decay_h, "gate": self.gate,
+                "gate_ramp_frac": self.g_ramp_frac, "gate_counts": self.g_count if self.gate is not None else None}
 
     def write(self, path):
         with open(path, "w", encoding="utf-8", newline="\n") as f:
@@ -756,4 +872,13 @@ class C5Runtime:
         with open(path, "w", encoding="utf-8", newline="\n") as f:
             for p in self.traj:
                 f.write(json.dumps(p, default=float) + "\n")
+        return True
+
+    def write_gate(self, path):
+        """dev15: one line per minute in which the gate's test was made (nothing is written without the gate)."""
+        if self.g_log is None:
+            return False
+        with open(path, "w", encoding="utf-8", newline="\n") as f:
+            for p in self.g_log:
+                f.write(json.dumps(p) + "\n")
         return True

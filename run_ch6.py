@@ -162,7 +162,7 @@ DEV_C5 = {"smoke7": ("7", "1", ["--smoke", "--period", "jan"]),
 def dev_c5(which, attempt_label, interface="I1", width_mult=1.0, reference="idle", tier_order="services_first",
            envelope=None, c4_only=False, voltage_rows=True, gains="measured", env_margin_kw=2.0,
            evening_reserve=False, eve_omega_factor=1.5, plan_traj=False, hedge=False, hedge_min_lead=1.0, dump_at=None,
-           offset_decay=None):
+           offset_decay=None, gate_ratio=None, gate_n_on=5):
     """A development run of C5 (not a campaign run): C4 at 222 V with the planner above it from minute 0.
     Its files are named DEV_C5_<which>_<label>, never a campaign name, and nothing is overwritten.
     envelope: None, "flexible" or "tight" (ch6_envelope.py): the planner's envelope rows and the minute hook.
@@ -176,7 +176,9 @@ def dev_c5(which, attempt_label, interface="I1", width_mult=1.0, reference="idle
     behaviour).
     hedge (dev13): the planner's hedged target tier AH (ch6_planner, ch6_c5), hedging steps at least hedge_min_lead hours
     ahead. dump_at (dev13): minutes at which the planner's inputs are written as <tag>_plan_t<minute>.npz/.json.
-    offset_decay (dev14): hours; the no-action forecast's anchor offset decays as exp(-lead / offset_decay)."""
+    offset_decay (dev14): hours; the no-action forecast's anchor offset decays as exp(-lead / offset_decay).
+    gate_ratio (dev15): the effectiveness gate on C4's battery capability (ch6_c5), with gate_n_on consecutive minutes;
+    the gate's per-minute record is written to <tag>_c5_gate.jsonl."""
     import ch6_c5
     import ch6_kmap
     import ch6_import_gains
@@ -220,7 +222,8 @@ def dev_c5(which, attempt_label, interface="I1", width_mult=1.0, reference="idle
            "evening_reserve": {"omega_factor": float(eve_omega_factor), "margin_kw": float(env_margin_kw)}
            if evening_reserve else None, "plan_trajectories": bool(plan_traj),
            "hedge": {"min_lead_h": float(hedge_min_lead)} if hedge else None, "dump_at": list(dump_at or []),
-           "offset_decay_h": None if offset_decay is None else float(offset_decay)}
+           "offset_decay_h": None if offset_decay is None else float(offset_decay),
+           "gate": None if gate_ratio is None else {"ratio": float(gate_ratio), "n_on": int(gate_n_on)}}
     import ch5_adapter
     base_load = run_ch5.load_module
     holder = {}
@@ -251,6 +254,7 @@ def dev_c5(which, attempt_label, interface="I1", width_mult=1.0, reference="idle
     if rt is not None:
         rt.write(os.path.join(out_dir, tag + "_c5_plans.jsonl"))
         rt.write_traj(os.path.join(out_dir, tag + "_c5_traj.jsonl"))
+        rt.write_gate(os.path.join(out_dir, tag + "_c5_gate.jsonl"))
         summ = rt.summary()
         summ.update(holder.get("rec", {}))
         summ["wall_seconds"] = time.time() - t0
@@ -306,6 +310,11 @@ def main():
                     help="with --dev-c5: comma-separated minutes at which the planner's inputs are written (dev13)")
     ap.add_argument("--offset-decay", type=float, default=None,
                     help="with --dev-c5: hours over which the forecast's anchor offset decays (dev14; default: none)")
+    ap.add_argument("--gate-ratio", type=float, default=None,
+                    help="with --dev-c5 (planner on): the effectiveness gate on C4's battery capability (dev15; "
+                         "default: none)")
+    ap.add_argument("--gate-n-on", type=int, default=5,
+                    help="with --gate-ratio: consecutive minutes below the ratio before a battery is gated (default 5)")
     ap.add_argument("--plan-traj", default="off", choices=("on", "off"),
                     help="with --dev-c5 (planner on): write every plan's whole horizon to <tag>_c5_traj.jsonl "
                          "(dev12; diagnostic, no change of behaviour; default off)")
@@ -317,7 +326,7 @@ def main():
         return dev_c5(a.dev_c5, a.label, a.interface, a.width, a.reference, a.tier_order, a.envelope, a.c4_only,
                       not a.no_voltage_rows, a.gains, a.env_margin, a.evening_reserve == "on", a.eve_omega_factor,
                       a.plan_traj == "on", a.hedge == "on", a.hedge_min_lead,
-                      [int(x) for x in a.dump_at.split(",") if x.strip()], a.offset_decay)
+                      [int(x) for x in a.dump_at.split(",") if x.strip()], a.offset_decay, a.gate_ratio, a.gate_n_on)
     if bool(a.run) == bool(a.check):
         ap.error("give exactly one of --run or --check")
     man = ch6_guard.verify()

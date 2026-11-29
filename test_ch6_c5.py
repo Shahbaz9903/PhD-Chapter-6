@@ -578,6 +578,146 @@ def test_hedge():
             ok("hedge" in str(e) or "offset_decay_h" in str(e), "refused: %s" % e)
 
 
+def make_gate_adapter_module():
+    """A stand-in corrector for the gate (dev15): after the schedule step it reads each battery's capability through
+    _observe, as the adapter's C4 path does, and from 09:00 to 12:00 commands discharge at the whole capability it read
+    (otherwise the schedule, within that capability); then the SoC clip at injection uses soc_capability outside
+    _observe, as the adapter does."""
+    mod = make_adapter_module()
+
+    class Ch5Controller(mod.Ch5Controller):
+        def __call__(self, voltages, current_dr, minute, bess_list, ev, resp_mgr):
+            for b in bess_list:
+                b.tou_step(minute, 1.0)
+            self.bg = {b.name: b.cmd_kw for b in bess_list}
+            self.seen = self._observe(minute, bess_list)
+            push = 9.0 <= (minute % 1440) / 60.0 < 12.0
+            for b in bess_list:
+                d_, c_ = self.seen[b.name]
+                b.cmd_kw = float(d_) if push else float(np.clip(b.cmd_kw, -c_, d_))
+                dis, chg = mod.soc_capability(b, 1.0)
+                self.clip_cap = getattr(self, "clip_cap", {})
+                self.clip_cap[b.name] = (dis, chg)
+                b.cmd_kw = float(np.clip(b.cmd_kw, -chg, dis))
+            return {}
+
+        def _observe(self, minute, bess_list):
+            return {b.name: mod.soc_capability(b, 1.0) for b in bess_list}
+
+    mod.Ch5Controller = Ch5Controller
+    return mod
+
+
+def test_gate():
+    """dev15: the effectiveness gate. Off by default; with it, the logged gain ratios equal an independent M1
+    computation at the recorded operating point, a battery is gated only after n_on consecutive minutes below the
+    ratio and opens at the first minute above it, C4's reading of a gated battery's discharge capability is the
+    largest of its schedule command, zero and its previous command less one ramp step, and the SoC clip at injection
+    keeps the engine's capability."""
+    import ch6_vmodel as M
+    cos, adm = make_cosim(), make_gate_adapter_module()
+    rt0, tmp0 = runtime(cos, switch_on=0, stop=2 * 1440)
+    rt0.install(adm)
+    with contextlib.redirect_stdout(io.StringIO()):
+        cmd0, _ = simulate(cos, adm, 2, rt0)
+    shutil.rmtree(tmp0)
+    s0 = rt0.summary()
+    ok(s0["gate"] is None and s0["gate_counts"] is None and rt0.write_gate(os.devnull) is False,
+       "without the option there is no gate, no count and no gate file")
+    cos, adm = make_cosim(), make_gate_adapter_module()
+    rt, tmp = runtime(cos, switch_on=0, stop=2 * 1440, gate={"ratio": 0.9, "n_on": 3})
+    rt.install(adm)
+    rec = {"lim": [], "obs": [], "clip": [], "pts": {}}
+    J = len(rt.bat_names)
+
+    orig_call = adm.Ch5Controller.__call__
+
+    def call(self_ad, voltages, current_dr, minute, bess_list, ev, resp_mgr):
+        out = orig_call(self_ad, voltages, current_dr, minute, bess_list, ev, resp_mgr)
+        if minute >= 2:                                      # the operating point the gate read at this minute
+            t1 = minute - 1
+            rec["pts"][minute] = {k: np.array(rt.h[k][t1], float, copy=True) for k in ("v", "p", "p_ref", "v0", "pv_bus")}
+            rec["pts"][minute].update({"ev": float(rt.h["ev_unc"][t1] - rt.h["ev_act"][t1]), "shed": float(rt.h["shed"][t1])})
+        on = rt.g_on.copy()
+        lim = [max(0.0, rt.sched_now[j], rt.g_prev_cmd[j] - 0.10 * b.kw_rated) if on[j] else np.nan
+               for j, b in enumerate(bess_list)]
+        rec["lim"].append((minute, on, np.array(lim), np.array([self_ad.seen[b.name][0] for b in bess_list]),
+                           np.array([self_ad.clip_cap[b.name][0] for b in bess_list])))
+        return out
+    adm.Ch5Controller.__call__ = call
+    with contextlib.redirect_stdout(io.StringIO()):
+        cmd1, bats = simulate(cos, adm, 2, rt)
+    tmpd = tempfile.mkdtemp()
+    gpath = os.path.join(tmpd, "g.jsonl")
+    wrote = rt.write_gate(gpath)
+    log = [json.loads(l) for l in open(gpath)]
+    shutil.rmtree(tmpd); shutil.rmtree(tmp)
+    s1 = rt.summary()
+    ok(wrote and len(log) > 1000 and s1["gate"] == {"ratio": 0.9, "n_on": 3, "step_kw": 5.0} and s1["gate_ramp_frac"] == 0.10,
+       "the gate file has a line per tested minute (%d); the summary gives the settings and the ramp (0.10 without C4)" % len(log))
+    # independent M1 gains at the recorded operating point, battery by battery
+    worst = 0.0
+    for row in log[::97]:
+        pt = rec["pts"][row["t"]]
+        b = rt.buses.index(row["bus"])
+        ok(b == int(np.argmin(pt["v"])), "the tested bus is the lowest recorded bus (minute %d)" % row["t"])
+        for j in range(J):
+            def vm(pj):
+                pp = pt["p"].copy(); pp[j] = pj
+                w = rt._w((pp - pt["p_ref"])[None, :], np.array([pt["ev"]]), np.array([pt["shed"]]))
+                H = rt._headroom(pp[None, :], pt["pv_bus"][None, :]); H0 = rt._headroom(pt["p_ref"][None, :], pt["pv_bus"][None, :])
+                return M.predict(pt["v0"][None, :], w, H, H0, rt.units, rt.s, rt.curve)[0][0, b]
+            st = 5.0 if pt["p"][j] + 5.0 <= rt._pmax()[j] else -5.0
+            gj = (vm(pt["p"][j] + st) - vm(pt["p"][j])) / st
+            kj = rt.K["K"][b, rt.kb_cols[j]]
+            worst = max(worst, abs(gj / kj - row["ratio"][j]))
+    ok(worst < 1e-3, "the logged ratios equal M1 gains computed one battery at a time (largest difference %.1e, "
+       "the log rounds to 4 decimals)" % worst)
+    # hysteresis: gated at t only after n_on consecutive minutes below the ratio, open at the first minute above
+    run = np.zeros(J, int); bad = 0; gated = 0
+    for row in log:
+        r = np.array([np.nan if x is None else x for x in row["ratio"]])
+        run = np.where(r < 0.9, run + 1, 0)
+        bad += int(((run >= 3) != np.array(row["on"], bool)).sum())
+        gated += int(sum(row["on"]))
+    ok(bad == 0 and gated > 100, "gated exactly after 3 consecutive minutes below 0.9 and open at once otherwise "
+       "(%d gated battery-minutes, %d mismatches)" % (gated, bad))
+    # C4's reading and the clip at injection
+    bad_lim = bad_free = bad_clip = binding = 0
+    for minute, on, lim, seen, clipcap in rec["lim"]:
+        for j in range(J):
+            if on[j]:
+                bad_lim += int(seen[j] > lim[j] + 1e-9)
+                binding += int(seen[j] < clipcap[j] - 1e-9)
+            else:
+                bad_free += int(abs(seen[j] - clipcap[j]) > 1e-9)
+    ok(bad_lim == 0 and binding > 50, "a gated battery's discharge capability as C4 reads it is at most the larger of "
+       "its schedule, zero and its previous command less one ramp step (%d minutes where that is below the engine's "
+       "capability)" % binding)
+    ok(bad_free == 0, "an open battery's capability as C4 reads it is the engine's, and the clip at injection always "
+       "keeps the engine's capability (%d exceptions)" % bad_free)
+    cnt = s1["gate_counts"]
+    ok(sum(c["gated_minutes"] for c in cnt.values()) == gated and sum(c["closings"] for c in cnt.values()) > 0
+       and sum(c["limit_binding_minutes"] for c in cnt.values()) == binding,
+       "the counts agree with the log (gated minutes, closings, binding minutes)")
+    ok(sum(c["exceeded_minutes"] for c in cnt.values()) == 0, "no command exceeded its limit")
+    d1 = np.abs(cmd1 - cmd0).max()
+    ok(d1 > 1.0, "the gate changes the stand-in's commands (largest difference %.1f kW)" % d1)
+    for bad_cfg in ({"ratio": 0.0}, {"ratio": 1.0}, {"ratio": 0.2, "n_on": 0}, {"ratio": 0.2, "step_kw": 0.0}):
+        try:
+            runtime(make_cosim(), switch_on=0, stop=1440, gate=bad_cfg)
+            ok(False, "should refuse %s" % bad_cfg)
+        except ValueError as e:
+            ok("gate" in str(e), "refused: %s" % e)
+    rt3, tmp3 = runtime(make_cosim(), switch_on=0, stop=1440, gate={"ratio": 0.2})
+    try:
+        rt3.install(make_adapter_module())
+        ok(False, "should refuse an adapter without _observe")
+    except ValueError as e:
+        ok("_observe" in str(e), "refused: %s" % e)
+    shutil.rmtree(tmp3)
+
+
 if __name__ == "__main__":
     test_identity_before_switch_on()
     test_planning()
@@ -592,4 +732,5 @@ if __name__ == "__main__":
     test_failure_dump()
     test_trajectories()
     test_hedge()
+    test_gate()
     print("test_ch6_c5: %d checks passed" % N[0])

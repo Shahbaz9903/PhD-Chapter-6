@@ -1401,6 +1401,139 @@ Next, fixed before either run is made (no new build; release CH6-R1.B1.dev14):
    plan records (apart from solve times) and hook log identical to dev14, as in 3af. The dumps are re-solved offline
    as in 3ah to read what holds the energy.
 
+## 3ak. The I3F run, the dev14 repeat with plan dumps, and finding F-7 (30 Nov 2026; development)
+Both runs of 3aj, made on the PC with release CH6-R1.B1.dev14.
+
+Run DEV_C5_D7_EnvF_C5_dev14_I3F (--interface I3F --width 1, otherwise as dev14). 1,343 of 1,440 re-plans solved
+(97 without a forecast on the first day); no relaxed hard rows; one plan stopped at tier C (Wed 4 Jan 14:30) and kept
+the plan of the tiers above it (3w); its failure dump is on the PC and was not read. Median solve 1.35 s, largest
+2.88 s; wall 3,375 s. The corridor bound C4 in 63,334 battery-minutes; a battery ended a minute outside its corridor
+in 14,073; 128 nominals were reset; the EV floor of I2 acted in 80 minutes (98 kWh); no override minute. Read with
+b1report/f3_dev14_eval.py (SHA-256 0edbacb981b9f708: the I3F run added to its list, the other rows unchanged) and
+env_table_dev11.py (13c3b9d66a5505c6).
+
+| run (flexible, reserve on, hedge, decay) | S kWh | S in the windows | S outside | stored at 17:00, 5 / 10 Jan | min over | kWh over | cost, equal end | open-point plans | planned / delivered 07:00 to 17:00 |
+|---|---|---|---|---|---|---|---|---|---|
+| dev14, I1 | 4,136 | 695 | 3,441 | 2,561 / 351 | 0 | 0.00 | $28,051 | 128 | 0.46 |
+| dev14, I3F x1 | 4,805 | 451 | 4,354 | 2,174 / 640 | 2 | 0.01 | $28,019 | 215 | 0.83 |
+
+No minute below 216 V or 218 V; lowest 219.7 V. Hook error sd 0.79 kW, largest 2.51 kW. On 3, 9 and 13 Jan: 514, 260
+and 866 kWh (dev14: 410, 54 and 910).
+
+The expectation of 3aj, item 1: S below 4,136 kWh: not met (4,805, +16 %); no minute below 216 V: met. I1 stays the
+development choice, and Part 1b discloses the departure from proposal v2 with both results (3t on dev8, and this
+run). Reading: with the corridor the delivered discharge follows the plan (83 % of it planned at the first step,
+against 46 % under I1) and S in the envelope windows fell by 244 kWh, while S outside them rose by 913 kWh. On D,
+C4's corrections of a measured shortfall, which the corridor restricts, are worth more than holding the plan's
+allocation for every battery.
+
+Run DEV_C5_D7_EnvF_C5_dev14_dump (dev14 with --dump-at 16395,16500,17865). Expected identical to dev14: met. The
+results file is identical byte for byte (SHA-256 1a31ee12654c8e4a), and so are the plan records apart from solve
+times, the trajectory records and the hook log (b1report/f3_repeat14.py b5075740bb1de794). It is the second C5 run
+repeated, after 3af.
+
+The three dumps re-solved offline (replan_offline.py 33c93aa15c06f338, with the hedge; f3_dump14.py
+848acc3ec15432a7). Every stage value is reproduced to four decimals, and tier A's problem solved again with linprog
+gives the same value. In each plan (Thu 12 Jan 09:15 and 11:00, Fri 13 Jan 09:45) the six smaller batteries are
+planned down to their lower limits during the issue day, between 11:15 and 16:00, and each one's stored energy has a
+dual of 0.022 to 0.025 V h of tier A per kWh at the first step. SBRC's has none at any step: its planned energy at
+17:00 is 186, 202 and 319 kWh (lower limit 63 kWh). The plans' same-day tier A lies before 17:00 (59.2, 53.8 and 51.6
+V h; none after). The energy "with headroom" of 3aj is therefore SBRC's, and the planner sees no use for it at the
+bus in need: in the rows of form L2 SBRC's gain at the lowest bus is below zero (median -0.0010 V per kW from 07:00
+to 17:00 in dev14, against +0.0006 in M1 and 0.0118 in the matrix; b1report/f3_sbrc_gain.py 6f84d0f608034e81).
+
+F-7 (finding), from the plant data alone (b1report/f3_sbrc_account.py 6a26636cd894d223). In minutes in which one
+lever's power changes on its own (a battery step of at least 30 kW with the other batteries within 3 kW in total and
+EV and DR within 2 kW; an EV or DR step of at least 10 kW with the batteries within 5 kW), the one-minute voltage
+change regressed on the step gives, in each of the four runs dev12, dev13, dev14 and dev14 I3F:
+
+| lever (such minutes per run) | bus 10, V per kW | bus 17 | bus 16 | matrix K at bus 10 (bus 17) |
+|---|---|---|---|---|
+| SBRC's battery, bus 17 (171 to 309) | +0.0015 to +0.0017 | +0.0145 to +0.0148 | +0.0053 to +0.0055 | 0.0118 (0.0277) |
+| AIIM's battery (18 to 43) | +0.0080 to +0.0097 | +0.0035 to +0.0050 | +0.0043 to +0.0059 | 0.0156 (0.0118) |
+| EV load, per kW more load (179 to 223) | -0.0033 to -0.0035 | -0.0160 to -0.0163 | -0.0067 to -0.0069 | 0.0165 per kW cut (0.0321) |
+| load shed (70 to 174) | +0.0088 to +0.0102 | +0.0065 to +0.0072 | +0.0081 to +0.0094 | 0.0249 (0.0241) |
+
+The other five batteries changed on their own in fewer than 10 minutes per run and are not estimated. At bus 10 SBRC's
+battery moves the plant's voltage by 13 to 15 % of its matrix gain, the EV load by about a fifth, the shed by 35 to
+41 % and AIIM's battery by 51 to 62 %. M1 gives the same picture at dev14's operating points: in minutes with a bus
+below 224 V the median ratio of SBRC's M1 gain to its matrix gain at the lowest bus is 0.145 (about 0.0017 V per
+kW), against 0.32 to 0.49 for the six other batteries (b1report/f3_gate_offline.py 3161b14ecb2db59e). In M1 the
+difference is the volt-var response of the inverter at bus 17, which absorbs reactive power as SBRC raises the voltage
+there (M1 adds the change of the inverters' reactive power to the matrix, 3o).
+
+C4 allocates by the matrix: within a cost class it takes levers in order of their matrix gain at the bus with the
+largest need and sizes each as need over gain (vr_c4._allocate). In dev14, on weekdays from 07:00 to 22:00, SBRC
+discharged 5,670 kWh against 2,604 kWh in the plans' first steps, and 3,235 kWh of its discharge above the plan came
+in minutes with a bus other than 17 lowest. S with bus 17 lowest was 1,159 kWh (28 % of S); 1,107 kWh of it came on
+weekdays with SBRC's SoC at most 11 % (its rail is 10 %). The 07:00 plans of the ten weekdays held 210
+to 527 kWh in SBRC at 17:00; on seven of the ten the energy at 17:00 was 63 to 137 kWh (mean of the ten 154 kWh).
+Under I1 the corrector spends SBRC's energy on shortfalls at bus 10, where it is worth about one seventh of what C4
+counts, and SBRC is then empty when bus 17 is the lowest bus, where it is the strongest battery. The planner, whose
+rows carry the volt-var response, keeps that energy; C4 spends it. The claim rests on step responses in the plant's
+own records and on M1, and both agree. The matrix itself (gate 1a) stands; what fails is its use without the
+reactive response.
+
+Proposed next, and built as dev15 (3al): an effectiveness gate in the interface, a selective form of I3. Where M1
+says that C4's matrix overstates a battery's effect at the lowest bus by a large factor, C4 may not discharge that
+battery above the plan; elsewhere C4 keeps the engine's capability. The test is made each minute at the operating
+point of the previous minute; a battery is gated after 5 consecutive minutes with its M1 gain at the lowest bus below
+0.15 of its matrix gain, and opens at the first minute above. Both values are chosen here on D, which is development
+data, from the offline reading below; they are provisional, and Part 1b fixes them on its own data (D-17).
+- Rule. Two rules were read offline at ratios 0.10 to 0.30: A, the gain below the ratio at every bus below 224 V; B,
+  at the lowest bus, held for 5 minutes. B is chosen. Under A a bus near bus 17 in need (bus 16, where SBRC's ratio
+  is about 0.3) keeps SBRC open while C4 sizes its allocation for bus 10.
+- Ratio. 0.15 lies below the 5th percentile of the six other batteries' ratio at the lowest bus (0.19 to 0.22) and
+  above SBRC's lower mode (0.037 at the 5th and 0.048 at the 25th percentile). At 0.20 the other batteries are gated
+  in 1.2 to 6.9 % of the minutes with a bus below 224 V; at 0.15, in at most 0.4 %.
+- Offline at 0.15 under B: SBRC gated in 48 % of the minutes with a bus below 224 V; 1,487 of SBRC's 4,442 kWh of
+  discharge above the plan on weekdays from 07:00 to 22:00 falls in gated minutes; the energy so kept before each
+  weekday's first minute of S with bus 17 lowest is 2 to 224 kWh (1,043 kWh over the ten). This is first order only,
+  since C4 and the plant respond. Against it stand 1,107 kWh of S with bus 17 lowest and SBRC's SoC at most 11 %, 660 kWh
+  of it on Tue 10 Jan, where 154 kWh would be kept. Any gain in S is therefore expected to be a few hundred kWh at
+  most.
+
+Run, fixed before it is made: DEV_C5_D7_EnvF_C5_dev15_gate, as dev14 (flexible, reserve on, services first, I1,
+--hedge on, --offset-decay 2, --plan-traj on) with --gate-ratio 0.15 (n_on 5): one change against dev14. Read with
+b1report/f3_dev15_eval.py (1e400fe1fd66af3c, written before the run), f3_dev14_eval.py (3ce99c1bcbb7e5b5, the
+dev15 run added to its list) and env_table_dev11.py (6f0b32eeab571a31, likewise). Expected, if F-7 accounts for part
+of S:
+1. S below 4,136 kWh (dev14).
+2. S with bus 17 lowest below 1,159 kWh.
+3. SBRC's mean stored energy at 17:00 on the ten weekdays above 154 kWh.
+4. Each of the six other batteries gated in under 2 % of the tested minutes whose previous minute had a bus below
+   224 V.
+5. No minute below 216 V.
+6. Cost at equal end state below $28,176 (dev11 + 1 %).
+S with bus 10 lowest (2,958 kWh in dev14) may rise, since SBRC's small effect there is withheld; it is reported and
+not judged. The day-by-day differences between dev13 and dev14 (-96 to +65 kWh) give the scale against which a change
+in S is read. If item 1 fails while items 2 and 3 hold, the energy kept was not where C4 could use it in time; if item
+3 fails, the plan itself spends SBRC (tier C), which the gate does not touch.
+
+## 3al. Build CH6-R1.B1.dev15: the effectiveness gate (30 Nov 2026; development)
+dev15 (off by default; with it off every command and record is as in dev14):
+- ch6_c5.py cfg "gate" {"ratio", "n_on", "step_kw" (default 5 kW)}. In each minute from switch-on with a plan in
+  force, at the operating point of minute t - 1 (the voltages, battery commands, EV curtailed and shed recorded for it
+  and the no-action voltage reconstructed for it), M1's voltage at the lowest bus is computed for that point and for a
+  step of 5 kW of each battery alone (downwards within 5 kW of the power limit), all in one call of ch6_vmodel.predict.
+  The gain over the step, divided by the matrix gain at that bus, is the battery's ratio. A battery is gated after
+  n_on consecutive minutes with the ratio below "ratio" and opens in the first minute it is not.
+- A gated battery's discharge capability as C4 reads it (the adapter's _observe, wrapped for this) is limited to the
+  largest of its schedule command for the minute, zero, and its command of minute t - 1 less C4's ramp step (its
+  conditioner's bess_ramp_frac, 0.10, of the rating; read from the adapter's C4 at run time). C4 therefore cannot
+  discharge it above the plan, and one above the plan when the gate closes comes down at C4's own ramp. The charge
+  capability, the adapter's SoC clip at injection, the EV and the shed are untouched; C4 may still suspend a
+  scheduled charge, and its feed-forward of a gated battery is held within the limit.
+- Counted per battery: gated minutes, closings, minutes the limit was below the engine's capability, minutes the
+  battery's command exceeded the limit (C4 paths that do not read the capability). write_gate writes
+  <tag>_c5_gate.jsonl: per tested minute, the lowest bus, the seven ratios and the seven gate states.
+- run_ch6.py --gate-ratio R, --gate-n-on N (default 5).
+- Tests: test_ch6_c5.py test_gate (off by default; the logged ratios equal M1 gains computed one battery at a time at
+  the recorded operating point, to the log's rounding; gated exactly after n_on minutes and open at once; C4's reading
+  of a gated battery's capability within the limit, the engine's capability at the clip and for open batteries;
+  counts against the log; refusals of bad settings and of an adapter without _observe).
+The run and its expectation are those fixed in 3ak, before this build.
+
 ## 4. Open design points
 - D-1. Tier B counts EV, load and PV energy lost but not storage losses. With a full battery under PV
   overvoltage the optimum cycles the battery to turn curtailed PV into losses (test T7: 71.3 kWh against
@@ -1423,6 +1556,10 @@ Next, fixed before either run is made (no new build; release CH6-R1.B1.dev14):
   fraction of 1. A tighter safe-side form needs the fraction in the loss term, which is bilinear; options for
   Part 1b: a piecewise chord (gains only at low power), or the target rows (soft) on a central form while the
   hard rows keep L2. Not built.
+- D-17. C4 allocates by the matrix, which leaves out the inverters' volt-var response; at bus 10 SBRC's battery and
+  the EV load act at 13 to 15 % and about 20 % of their matrix gains in the plant (3ak, F-7). The dev15 gate withholds
+  SBRC-like batteries from C4 above the plan; its ratio (0.15) and hold (5 minutes) are chosen on D and are
+  provisional. Correcting C4's own gains would change the Chapter 5 controller and is not done here.
 
 - D-7 (note, from the code, before scoring). Gate 4 as registered tests the planner's energy equation on the
   engine's own one-minute commands, and the engine integrates the same equation with the same 0.95. The error
