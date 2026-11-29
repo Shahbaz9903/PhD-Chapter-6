@@ -267,3 +267,8 @@ Nothing is edited in place after a tag.
 - Tests: test_gate.
 - Record 3ak (the I3F run: expectation not met, I1 stays; the dev14 repeat: identical; the dumps; finding F-7;
   the dev15 run fixed before it is made), 3al (this build); open point D-17.
+
+## Record only (30 Nov 2026): CH6_RECORD.md 3am
+- The dev15 gate run on D: all six items of the expectation fixed in 3ak met (S 3,714 kWh against 4,136; S with
+  bus 17 lowest 566 against 1,159; cost +0.2 %). dev15 with the gate on becomes the development reference. Next:
+  the energy account of 3ac and 3ad repeated on dev15, offline.

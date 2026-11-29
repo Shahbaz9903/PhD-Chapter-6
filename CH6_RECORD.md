@@ -1534,6 +1534,54 @@ dev15 (off by default; with it off every command and record is as in dev14):
   counts against the log; refusals of bad settings and of an adapter without _observe).
 The run and its expectation are those fixed in 3ak, before this build.
 
+## 3am. The dev15 gate run on D (30 Nov 2026; development)
+Run DEV_C5_D7_EnvF_C5_dev15_gate, made on the PC with release CH6-R1.B1.dev15 as fixed in 3ak. 1,343 of 1,440
+re-plans solved (97 without a forecast on the first day); no relaxed hard rows; no stopped plan. Median solve 2.14 s,
+largest 3.37 s, wall 4,891 s (dev14: 1.35 s and 3,111 s). The planner is unchanged, so its slower solves say the PC
+was slower during this run; the gate's own time is not measured apart. Read with b1report/f3_dev15_eval.py
+(1e400fe1fd66af3c, as fixed in 3ak), f3_dev14_eval.py (3ce99c1bcbb7e5b5) and env_table_dev11.py (6f0b32eeab571a31).
+
+| run (flexible, reserve on, hedge, decay 2 h, I1) | S kWh | S in the windows | S outside | S, bus 17 lowest | S, bus 10 lowest | SBRC at 17:00, weekday mean kWh | stored at 17:00, 5 / 10 Jan | cost, equal end |
+|---|---|---|---|---|---|---|---|---|
+| dev14 | 4,136 | 695 | 3,441 | 1,159 | 2,958 | 154 | 2,561 / 351 | $28,051 |
+| dev15, gate 0.15 / 5 min | 3,714 | 431 | 3,283 | 566 | 2,865 | 260 | 2,524 / 593 | $28,113 |
+
+The expectation of 3ak:
+1. S below 4,136 kWh: met (3,714 kWh, -422 kWh, -10.2 %).
+2. S with bus 17 lowest below 1,159 kWh: met (566 kWh).
+3. SBRC's mean stored energy at 17:00 on the ten weekdays above 154 kWh: met (260 kWh; by weekday from Mon 2 Jan:
+   297, 327, 63, 323, 421, 356, 285, 312, 151 and 64 kWh).
+4. Each of the six other batteries gated in under 2 % of the tested minutes whose previous minute had a bus below
+   224 V: met (0.03 to 0.52 %; SBRC 51 %).
+5. No minute below 216 V: met (lowest 219.8 V; none below 218 V).
+6. Cost at equal end state below $28,176: met ($28,113, +0.2 % on dev14).
+All six items are met. S with bus 10 lowest fell by 93 kWh where it was allowed to rise. S with bus 14 lowest rose
+from 11 to 275 kWh, 259 kWh of it on Tue 3 Jan, whose total is unchanged (411 against 410 kWh): buses 10 and 14 are
+within 0.25 V of each other in those minutes and the label moved between them.
+
+By day the change is concentrated where 3ak placed it: Tue 10 Jan -249 kWh (1,047 to 798), Wed 4 Jan -72, Thu 12 Jan
+-60, Fri 13 Jan -52, Mon 9 Jan +22; between dev13 and dev14 the day differences were -96 to +65 kWh. By lever, EV
+curtailment fell from 1,345 to 957 kWh and shed from 2,791 to 2,757 kWh; with bus 17 lowest, EV fell from 748 to 417
+kWh and shed from 411 to 149 kWh. Hook error sd 0.81 kW, largest 1.76 kW.
+
+The gate: SBRC gated in 12,183 minutes with 215 closings, its limit below the engine's capability in 12,109 of them;
+the six others in 3 to 51 minutes each. SBRC's command exceeded its limit in 54 minutes (28 kWh, largest 186 kW),
+all inside the two envelope windows, where the envelope's minute hook (3u, 3w) raises discharge after C4: the gate
+restricts C4 only, by design. On weekdays from 07:00 to 22:00 SBRC delivered 5,393 kWh against 3,913 kWh planned
+(dev14: 5,670 and 2,604), and its discharge above the plan with another bus lowest fell from 3,235 to 1,470 kWh. On
+weekdays, 505 of the 565 kWh of S with bus 17 lowest still came with SBRC's SoC at most 11 % (dev14: 1,107 of
+1,158): on Wed 4 and Fri 13 Jan SBRC was again near its floor at 17:00. Open-point plans 192 (dev14 128); planned
+first-step discharge 56 % of the delivered from 07:00 to 17:00 (46 %).
+
+Reading: F-7 accounts for part of S on D. Withholding SBRC from C4 where its effect on the lowest bus is small kept
+its energy for the hours when bus 17 is lowest, and S fell by a tenth at +0.2 % in cost. The ratio and the hold were
+chosen on D (D-17), so this is development evidence and not an evaluation. dev15 with the gate on (hedge, decay
+2 h, gate 0.15 and 5 minutes, I1, flexible, reserve on) becomes the development reference.
+
+Next, offline and before any further build: the energy account of 3ac and 3ad (b1report/f3_bound.py, SLP on M1)
+repeated on dev15, to read how much of the remaining S a planner with perfect foresight of the same day removes, and
+through which change (when the batteries discharge, which battery discharges, which lever is cut).
+
 ## 4. Open design points
 - D-1. Tier B counts EV, load and PV energy lost but not storage losses. With a full battery under PV
   overvoltage the optimum cycles the battery to turn curtailed PV into losses (test T7: 71.3 kWh against
