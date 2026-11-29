@@ -561,12 +561,21 @@ def test_hedge():
     ok(r1.summary()["hedge"] == {"min_lead_h": 1.0} and r0.summary()["hedge"] is None, "the summary says which")
     for dd in (d0, d1):
         shutil.rmtree(dd)
-    for bad in ({"hedge": {"min_lead_h": -1.0}}, {"hedge": {"min_lead_h": 1.0}, "voltage_rows": False}):
+    cos, adm = make_cosim(), make_adapter_module()
+    rt2, tmp2 = runtime(cos, switch_on=0, stop=2 * 1440, offset_decay_h=2.0)
+    rt2.install(adm)
+    with contextlib.redirect_stdout(io.StringIO()):
+        simulate(cos, adm, 2, rt2)
+    shutil.rmtree(tmp2)
+    pl2 = [p for p in rt2.plans if p["ok"]]
+    ok(len(pl2) > 0 and rt2.summary()["offset_decay_h"] == 2.0 and r1.summary()["offset_decay_h"] is None,
+       "dev14: the anchor decay runs and the summary says which (%d plans)" % len(pl2))
+    for bad in ({"hedge": {"min_lead_h": -1.0}}, {"hedge": {"min_lead_h": 1.0}, "voltage_rows": False}, {"offset_decay_h": -1.0}):
         try:
             runtime(make_cosim(), switch_on=0, stop=1440, **bad)
             ok(False, "should refuse %s" % bad)
         except ValueError as e:
-            ok("hedge" in str(e), "refused: %s" % e)
+            ok("hedge" in str(e) or "offset_decay_h" in str(e), "refused: %s" % e)
 
 
 if __name__ == "__main__":

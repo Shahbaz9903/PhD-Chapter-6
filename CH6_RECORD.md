@@ -1279,6 +1279,84 @@ plans with the largest same-day shortfall left uncovered while the planned energ
 below 4,000 kWh (minute basis of 3ad); no minute below 216 V; cost at equal end state up by less than 1 %. The dumps
 are for the open point of 3af: the plans at those minutes are re-solved offline with and without the hedge.
 
+## 3ah. The dev13 hedge run; the open point of 3af settled offline; the forecast's anchor (29 Nov 2026; development)
+Run DEV_C5_D7_EnvF_C5_dev13_hedge on the PC as fixed in 3ag. 1,343 of 1,440 re-plans solved (97 without a forecast
+on the first day), 2 with relaxed hard rows; median solve 1.29 s (dev12 0.80 s), largest 2.35 s; wall 3,017 s. Four
+plans stopped at tier C with solver status 4 (Wed 4 Jan 12:00, 13:45 and 17:45; Sat 14 Jan 15:15), each keeping the
+plan of the tiers above it (3w); dev12 had two (3ab). Read with b1report/f3_hedge_eval.py (SHA-256 a9259a328d9c05b5)
+and env_table_dev11.py.
+
+| run (flexible, reserve on, services first) | S kWh | S in the windows | S outside | stored at 17:00, 5 / 10 Jan | min over | kWh over | cost, equal end |
+|---|---|---|---|---|---|---|---|
+| dev12 (= dev11) | 4,755 | 867 | 3,888 | 596 / 350 | 2 | 0.15 | $27,897 |
+| dev13, hedge | 4,088 | 694 | 3,394 | 2,229 / 350 | 2 | 0.01 | $28,064 |
+
+No minute below 216 V or 218 V; lowest 219.8 V. Hook error sd 0.77 kW, 99th percentile 1.26 kW, largest 2.2 kW.
+
+The expectation of 3af and 3ag, item by item: S below 4,755 kWh: met (4,088, -14 %). Below 396, 261 and 1,066 kWh on
+3, 9 and 13 Jan: met on 9 Jan (13 kWh) and 13 Jan (1,006 kWh), not met on 3 Jan (397.7 against 396.4 kWh). The
+plans' first-step discharge with every bus at or above 224 V at the weekday peak below 4,000 kWh: met (3,647 kWh
+against 8,286). No minute below 216 V: met. Cost at equal end state up by less than 1 %: met (+0.6 %). The
+expectation as a whole is not met, because of 3 Jan. On 3 Jan both runs discharged almost alike hour by hour, and
+from 09:00 the measured voltage was already below 223 V: the energy went to C4's corrections of a measured shortfall
+(3ab (e)), which the hedge does not touch, and not to the tariff.
+
+The open point of 3af, settled offline. The dumped inputs are re-solved with the planner outside the co-simulation
+(b1report/replan_offline.py, 33c93aa15c06f338: the static inputs rebuilt as ch6_c5._static builds them). Every stage
+value of the four dumps is reproduced to four decimals. Re-solved without the hedge (open_point.py a6abf67f14c163af,
+open_point_duals.py 002af10078a087fe; tier A's problem captured and solved again with scipy linprog for its duals):
+- The hypothesis of 3af is rejected. In the Tue 3 Jan 10:15 plan, one more kWh of discharge removes 0.019 V h of
+  target shortfall in steps forecast below 220 V and 0.018 V h in steps at 220 V or more (Thu 12 Jan 09:15: 0.015 in
+  both). Depth does not change the exchange rate.
+- What holds the energy: the dual of stored energy is the same from the issue through the next morning (3 Jan 10:15:
+  0.026 to 0.034 V h per kWh by battery until 06:00; 12 Jan 09:15: 0.019 to 0.030), because overnight charging is
+  not free in tier A. In both plans the forecast no-action voltage of the night is below the target (median 222.5
+  and 223.2 V; lowest 221.0 and 220.4 V), every night step carries a target shortfall while the plan charges, and
+  the target rows' duals at night are non-zero. A kWh used today must be charged tonight at a cost in volt-hours, so
+  today's shallow shortfalls, at 0.015 to 0.018 V h per kWh, are worth less than the energy, and the plan keeps it.
+- The 51 plans of 3af expect 5.8 V h of target shortfall in the coming night (median; mean 8.8 V h), against 0.0 V h
+  (mean 0.4) for the other 349 weekday plans issued from 07:00 to 17:00.
+- The real nights: in the dev12 run, 98 % of the night minutes (22:00 to 07:00) with the fleet charging had every
+  bus at or above 223 V, and the night volt-hours below 223 V were 0.2 V h over the fortnight (dev13: 98 %, 0.3 V
+  h). The plans' view of those nights was pessimistic.
+- Why: the forecast (ch6_v0fc.forecast) adds the offset of the last 15 minutes, today against the reference day,
+  undiminished to every target up to 48 h ahead. A morning that runs below the previous same-type day carries that
+  deficit into the night and the next day.
+
+Offline forecast skill with the offset decayed as exp(-lead / tau) (f3_fc_decay.py bbfcea042363de1b; the no-action
+voltage of the dev12 run, issues every 15 minutes, the lowest bus, the Saturday exclusion of 3ab). Mean absolute
+error in use (tau infinite) against tau = 2 h: night targets 0.67 against 0.45 V (1 to 4 h ahead), 1.01 against 0.50
+V (4 to 12 h), 0.97 against 0.50 V (12 to 24 h); daytime targets 0.91 against 0.84 V (up to 1 h), 1.00 against 0.94
+V (1 to 4 h), 1.27 against 0.95 V (12 to 24 h); evening targets 2.12 against 1.87 V (1 to 4 h). Medians stay within
+0.2 V of zero except daytime targets 24 to 48 h ahead (+0.35 V in use, +0.53 V with tau = 2 h). Tails against the
+back-offs (f3_fc_tail.py 507badbaae87f3b3; gate 1b's bands, pooled over buses): with tau = 2 h the 95th percentile
+of forecast less realised (the tail the lower back-off covers) and the 5th percentile (the upper back-off) are as
+narrow or narrower in 15 of the 16 cells; in one (1 to 4 h ahead, 06:00 to 12:00) the 95th percentile widens by 0.08
+V, from 1.80 to 1.88 V, against a lower back-off of 4.57 V there. tau = 2 h is chosen here on D, which is
+development data; it is provisional, and Part 1b fixes the forecast on its own calibration data.
+
+F-6 (finding). On the days that matter, the planner holds daytime energy against a night it forecasts short: the
+anchor offset carries the morning's deficit into the night, overnight charging then costs volt-hours in tier A, and
+energy keeps its value across the night. The real nights were not short.
+
+Proposed next, and built as dev14 (3ai): decay the anchor offset with lead (tau = 2 h), as an option. Run, fixed
+before it is made: DEV_C5_D7_EnvF_C5_dev14_hedge_decay, flexible, reserve on, services first, I1, --hedge on,
+--offset-decay 2, --plan-traj on (one change against dev13). Expected: S below 4,088 kWh; fewer than 51 weekday
+plans issued from 07:00 to 17:00 with same-day tier A while their planned energy stays above the lower limit all
+day; the plans' first-step net discharge from 07:00 to 17:00 at least 30 % of the delivered (dev13 0.30, dev12
+0.42); no minute below 216 V; cost at equal end state below $28,176 (dev11 + 1 %).
+
+## 3ai. Build CH6-R1.B1.dev14: anchor decay of the no-action forecast (29 Nov 2026; development)
+dev14 (off by default; with it off the forecast and every record are unchanged):
+- ch6_v0fc.py forecast(..., tau_h=None): with tau_h the anchor offset is weighted by exp(-lead / tau_h), lead in
+  hours from the issue to the target (0 drops it); the offset itself, the references and the plan steps are as before.
+- ch6_c5.py: cfg "offset_decay_h" passed to the forecast; the summary carries it.
+- run_ch6.py --offset-decay H (default none).
+- Tests: test_ch6_v0fc.py test_offset_decay (2 checks: tau_h None bit for bit as before; tau_h 0, 2 and 8 h weight
+  the offset as stated, to 1e-9 V, and the steps are formed as before); test_ch6_c5.py test_hedge (11 checks: a C5 run
+  with the decay, the summary, the refusal of a negative value).
+The run and its expectation are those fixed in 3ah, before this build.
+
 ## 4. Open design points
 - D-1. Tier B counts EV, load and PV energy lost but not storage losses. With a full battery under PV
   overvoltage the optimum cycles the battery to turn curtailed PV into losses (test T7: 71.3 kWh against
@@ -1294,6 +1372,8 @@ are for the open point of 3af: the plans at those minutes are re-solved offline 
 - D-3. Reported tier values are model values; they can exceed the recomputed physical value by the cap tolerance.
 - D-14. Forecasts of PV, load, EV demand and the no-action import are plain persistence in the development builds
   (3z); fixed in Part 1b.
+- D-16. The no-action forecast adds the anchor offset undiminished to every lead up to 48 h (3ah). An option to decay
+  it with lead is built in dev14 (tau chosen on D, provisional); Part 1b fixes the forecast on its own data.
 - D-15. The lower and target rows (form L2) credit the batteries with 62 % of M1's marginal voltage gain at the
   binding bus on D, 50 % above 600 kW of fleet discharge (3ab): the headroom chord is charged at a volt-var
   fraction of 1. A tighter safe-side form needs the fraction in the loss term, which is bilinear; options for

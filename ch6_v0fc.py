@@ -100,9 +100,11 @@ def steps_of(lead_min):
     return step, lead_min >= first
 
 
-def forecast(v0, minute0, t, last):
+def forecast(v0, minute0, t, last, tau_h=None):
     """Forecast issued at minute t from the no-action history v0 (N, B) whose first row is minute minute0, for
     every target minute t .. min(t + 2880, last + 1) - 1. Only rows of minutes <= t - 1 are read.
+    tau_h (dev13 build dev14; default None): the anchor offset is weighted by exp(-lead / tau_h), lead in hours from t
+    to the target (0 drops the offset); None adds it undiminished to every lead, as before.
     Returns dict with 'k' (targets with a forecast), 'minute' (N_k, B) minute values, 'lo' and 'hi' (N_k, B)
     the values of the plan step that holds each target, and 'offset' (B,). None if no anchor can be formed."""
     v0 = np.asarray(v0, float)
@@ -118,7 +120,12 @@ def forecast(v0, minute0, t, last):
     rk = ref_minutes(k, t, minute0)
     ok = rk >= 0
     k, rk = k[ok], rk[ok]
-    val = hist[rk - minute0] + offset[None, :]
+    if tau_h is None:
+        val = hist[rk - minute0] + offset[None, :]
+    else:
+        lead = (k - t) / 60.0
+        fac = np.zeros_like(lead) if float(tau_h) <= 0.0 else np.exp(-lead / float(tau_h))
+        val = hist[rk - minute0] + offset[None, :] * fac[:, None]
     step, tail = steps_of(k - t)
     lo, hi = np.empty_like(val), np.empty_like(val)
     for st in np.unique(step):

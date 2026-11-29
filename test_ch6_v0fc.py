@@ -157,6 +157,38 @@ def test_forecaster():
        "an anchor minute takes the same rule; none before the first minute")
 
 
+def test_offset_decay():
+    """dev14: tau_h None is the forecast as before, bit for bit; tau_h weights the anchor offset by exp(-lead / tau_h);
+    tau_h 0 drops it; the anchor offset itself and the plan steps are unchanged."""
+    rng = np.random.default_rng(7)
+    first, last = 1440, 21599
+    v0 = 224.0 + rng.normal(0, 1.5, (last - first + 1, 4)) + np.sin(np.arange(last - first + 1) / 311.0)[:, None]
+    good = True
+    for t in (2895, 4335, 9000, 15015, 20000):
+        a = F.forecast(v0[:t - first], first, t, last)
+        b = F.forecast(v0[:t - first], first, t, last, tau_h=None)
+        good &= all(np.array_equal(a[k_], b[k_]) for k_ in ("k", "minute", "lo", "hi", "offset"))
+    ok(good, "tau_h None: every array equal to the forecast without the argument")
+    worst = 0.0
+    for t in (2895, 9000, 15015):
+        a = F.forecast(v0[:t - first], first, t, last)
+        for tau in (0.0, 2.0, 8.0):
+            c = F.forecast(v0[:t - first], first, t, last, tau_h=tau)
+            lead = (c["k"] - t) / 60.0
+            fac = np.zeros_like(lead) if tau == 0 else np.exp(-lead / tau)
+            want = (a["minute"] - a["offset"][None, :]) + a["offset"][None, :] * fac[:, None]
+            worst = max(worst, float(np.abs(c["minute"] - want).max()))
+            good &= np.array_equal(c["k"], a["k"]) and np.array_equal(c["offset"], a["offset"])
+            st, tail = F.steps_of(c["k"] - t)
+            for sidx in np.unique(st)[:3].tolist() + np.unique(st)[-2:].tolist():
+                msk = st == sidx
+                if tail[msk][0]:
+                    good &= np.allclose(c["lo"][msk][0], c["minute"][msk].min(axis=0)) and np.allclose(c["hi"][msk][0], c["minute"][msk].max(axis=0))
+                else:
+                    good &= np.allclose(c["lo"][msk][0], c["minute"][msk].mean(axis=0))
+    ok(good and worst < 1e-9, "tau_h 0, 2 and 8 h: the offset weighted by exp(-lead / tau_h), worst %.1e V; steps formed as before" % worst)
+
+
 def test_reconstruct():
     tmp = tempfile.mkdtemp()
     try:
@@ -414,6 +446,7 @@ def test_gate1b():
 
 if __name__ == "__main__":
     test_forecaster()
+    test_offset_decay()
     test_reconstruct()
     test_tables_and_verdict()
     test_gate1b()

@@ -161,7 +161,8 @@ DEV_C5 = {"smoke7": ("7", "1", ["--smoke", "--period", "jan"]),
 
 def dev_c5(which, attempt_label, interface="I1", width_mult=1.0, reference="idle", tier_order="services_first",
            envelope=None, c4_only=False, voltage_rows=True, gains="measured", env_margin_kw=2.0,
-           evening_reserve=False, eve_omega_factor=1.5, plan_traj=False, hedge=False, hedge_min_lead=1.0, dump_at=None):
+           evening_reserve=False, eve_omega_factor=1.5, plan_traj=False, hedge=False, hedge_min_lead=1.0, dump_at=None,
+           offset_decay=None):
     """A development run of C5 (not a campaign run): C4 at 222 V with the planner above it from minute 0.
     Its files are named DEV_C5_<which>_<label>, never a campaign name, and nothing is overwritten.
     envelope: None, "flexible" or "tight" (ch6_envelope.py): the planner's envelope rows and the minute hook.
@@ -174,7 +175,8 @@ def dev_c5(which, attempt_label, interface="I1", width_mult=1.0, reference="idle
     plan_traj (dev12): every solved plan's whole horizon is written to <tag>_c5_traj.jsonl (diagnostic; no change of
     behaviour).
     hedge (dev13): the planner's hedged target tier AH (ch6_planner, ch6_c5), hedging steps at least hedge_min_lead hours
-    ahead. dump_at (dev13): minutes at which the planner's inputs are written as <tag>_plan_t<minute>.npz/.json."""
+    ahead. dump_at (dev13): minutes at which the planner's inputs are written as <tag>_plan_t<minute>.npz/.json.
+    offset_decay (dev14): hours; the no-action forecast's anchor offset decays as exp(-lead / offset_decay)."""
     import ch6_c5
     import ch6_kmap
     import ch6_import_gains
@@ -217,7 +219,8 @@ def dev_c5(which, attempt_label, interface="I1", width_mult=1.0, reference="idle
            "import_gain": dict(g_imp), "fail_dir": out_dir, "fail_prefix": tag,
            "evening_reserve": {"omega_factor": float(eve_omega_factor), "margin_kw": float(env_margin_kw)}
            if evening_reserve else None, "plan_trajectories": bool(plan_traj),
-           "hedge": {"min_lead_h": float(hedge_min_lead)} if hedge else None, "dump_at": list(dump_at or [])}
+           "hedge": {"min_lead_h": float(hedge_min_lead)} if hedge else None, "dump_at": list(dump_at or []),
+           "offset_decay_h": None if offset_decay is None else float(offset_decay)}
     import ch5_adapter
     base_load = run_ch5.load_module
     holder = {}
@@ -301,6 +304,8 @@ def main():
                     help="with --hedge on: hours ahead from which a step is hedged (default 1.0)")
     ap.add_argument("--dump-at", default="",
                     help="with --dev-c5: comma-separated minutes at which the planner's inputs are written (dev13)")
+    ap.add_argument("--offset-decay", type=float, default=None,
+                    help="with --dev-c5: hours over which the forecast's anchor offset decays (dev14; default: none)")
     ap.add_argument("--plan-traj", default="off", choices=("on", "off"),
                     help="with --dev-c5 (planner on): write every plan's whole horizon to <tag>_c5_traj.jsonl "
                          "(dev12; diagnostic, no change of behaviour; default off)")
@@ -312,7 +317,7 @@ def main():
         return dev_c5(a.dev_c5, a.label, a.interface, a.width, a.reference, a.tier_order, a.envelope, a.c4_only,
                       not a.no_voltage_rows, a.gains, a.env_margin, a.evening_reserve == "on", a.eve_omega_factor,
                       a.plan_traj == "on", a.hedge == "on", a.hedge_min_lead,
-                      [int(x) for x in a.dump_at.split(",") if x.strip()])
+                      [int(x) for x in a.dump_at.split(",") if x.strip()], a.offset_decay)
     if bool(a.run) == bool(a.check):
         ap.error("give exactly one of --run or --check")
     man = ch6_guard.verify()

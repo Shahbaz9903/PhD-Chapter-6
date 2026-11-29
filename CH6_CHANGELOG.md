@@ -245,3 +245,9 @@ Nothing is edited in place after a tag.
 - run_ch6.py: --hedge, --hedge-min-lead, --dump-at.
 - Tests: planner hedge checks (427 in all); C5 test_hedge.
 - Record 3ag (this build; the hedge starts 1 h ahead, decided before any run).
+
+## CH6-R1.B1.dev14 (29 Nov 2026, development): anchor decay of the no-action forecast
+- ch6_v0fc.py forecast(tau_h): the anchor offset weighted by exp(-lead / tau_h); default none, as before.
+- ch6_c5.py cfg "offset_decay_h"; run_ch6.py --offset-decay.
+- Tests: test_offset_decay; test_hedge extended.
+- Record 3ah (the dev13 run; the open point of 3af settled offline; finding F-6; open point D-16), 3ai (this build).

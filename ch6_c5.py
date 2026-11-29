@@ -76,6 +76,9 @@ lower back-off of the hard rows (gate 1b, alpha 0.05, by lead and time of day, c
 at least "min_lead_h" hours after the re-plan, and zero before. Near-term shortfalls are left to C4, which corrects on
 measurement; the hedge only decides what energy is kept for later.
 
+Anchor decay (cfg "offset_decay_h", dev14; default none): the no-action forecast weights its anchor offset by
+exp(-lead / offset_decay_h) (ch6_v0fc.forecast); none keeps the offset undiminished at every lead.
+
 Plan dumps (cfg "dump_at", dev13; default none): the planner's inputs at the listed minutes are written as for a failed
 solve (_dump_failure), for re-solving offline. Writing them changes nothing the controller does.
 """
@@ -177,6 +180,11 @@ class C5Runtime:
             if not (self.hedge["min_lead_h"] >= 0.0) or not cfg.get("voltage_rows", True):
                 raise ValueError("hedge: min_lead_h must be non-negative, and the voltage rows must be on")
         self.dump_at = set(int(x) for x in (cfg.get("dump_at") or []))
+        self.offset_decay_h = cfg.get("offset_decay_h")
+        if self.offset_decay_h is not None:
+            self.offset_decay_h = float(self.offset_decay_h)
+            if not self.offset_decay_h >= 0.0:
+                raise ValueError("offset_decay_h must be non-negative")
         self.reference = str(cfg.get("reference", "idle"))
         if self.reference not in ("idle", "tou"):
             raise ValueError("reference must be 'idle' or 'tou'")
@@ -459,7 +467,7 @@ class C5Runtime:
     def _replan(self, t, by):
         h = self.h
         rec = {"t": int(t), "ok": False, "reason": None}
-        fc = F.forecast(h["v0"][:t], 0, t, t + F.HORIZON_MIN - 1)
+        fc = F.forecast(h["v0"][:t], 0, t, t + F.HORIZON_MIN - 1, tau_h=self.offset_decay_h)
         if fc is None or len(fc["k"]) < F.HORIZON_MIN or not np.isfinite(fc["lo"]).all():
             rec["reason"] = "no forecast of the no-action voltage"
             self.plans.append(rec)
@@ -733,7 +741,8 @@ class C5Runtime:
                 "floor_energy_kwh": {k: float(v) for k, v in self.e_floor.items()},
                 "planned_ev_cut_now_kwh": float(sum(p.get("ev_cut_now_kw", 0.0) for p in ok) * STEP_MIN / 60.0),
                 "planned_shed_now_kwh": float(sum(p.get("shed_now_kw", 0.0) for p in ok) * STEP_MIN / 60.0),
-                "plan_trajectories": self.traj is not None, "hedge": self.hedge}
+                "plan_trajectories": self.traj is not None, "hedge": self.hedge,
+                "offset_decay_h": self.offset_decay_h}
 
     def write(self, path):
         with open(path, "w", encoding="utf-8", newline="\n") as f:
