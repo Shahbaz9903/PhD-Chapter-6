@@ -283,3 +283,8 @@ Nothing is edited in place after a tag.
 - run_ch6.py --price-gate, --price-gate-n-on.
 - Tests: planner prices against finite differences of tier A; test_price_gate.
 - Record 3an (the energy account on dev15; the decision; the dev16 run fixed before it is made), 3ao (this build).
+
+## Record only (30 Nov 2026): CH6_RECORD.md 3an (freeze rule), 3ap
+- The freeze rule for drop B1, added to 3an before the dev16 run's files were read.
+- 3ap: the dev16 price-gate run on D; all five items met, S 13 kWh below dev15 (a tie by the smallest effect);
+  by the freeze rule dev16 is carried into Part 1b and drop B1 is frozen for its design.

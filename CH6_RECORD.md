@@ -1643,6 +1643,14 @@ judged, as are the price-gated minutes per battery, the plans without prices and
 while items 1 and 2 fail, the energy kept in the morning did not reach the afternoon shortfalls (as under I3F); if
 item 3 fails, the prices or the values did not bind, and the gate file says which.
 
+Added 30 Nov 2026 at 12:46 AEDT (01:46 UTC), after the author reported the dev16 run complete and before any of its
+files was staged or read: the decision rule for freezing drop B1. dev16 (dev15 with the price gate) is the
+configuration carried into Part 1b if its run has S below 3,714 kWh, no minute below 216 V and cost at equal end
+state below $28,176 (items 1, 4 and 5 above); otherwise dev15 is. Items 2 and 3 explain the mechanism and do not
+decide. No further mechanism is built in drop B1 after this run; what remains goes to Part 1b (the forecast
+calibration, D-14 and D-16, and the provisional values D-17). The same text was placed in the project as
+claude/ch6_b1_freeze_rule_2026-11-30.md before the files were read, for its server timestamp.
+
 ## 3ao. Build CH6-R1.B1.dev16: the shadow-price gate (30 Nov 2026; development)
 dev16 (both options off by default; with them off every command and record is as in dev15, and the summary gains
 the keys "price_gate" and "prices_missing_plans"):
@@ -1662,6 +1670,54 @@ the keys "price_gate" and "prices_missing_plans"):
   once; gated when either test holds; C4's reading within the limit and the engine's otherwise; counts against the
   log; refusals) and one more check in test_gate (no prices without the option).
 The run and its expectation are those fixed in 3an, before this build.
+
+## 3ap. The dev16 price-gate run on D, and drop B1 frozen (30 Nov 2026; development)
+Run DEV_C5_D7_EnvF_C5_dev16_price, made on the PC with release CH6-R1.B1.dev16 as fixed in 3an (results file
+SHA-256 2cae946f58e85fda). 1,343 of 1,440 re-plans solved (97 without a forecast on the first day); every solved
+plan carried prices (none missing); no relaxed hard rows; no stopped plan. Median solve 2.28 s (the price solve a
+median 0.2 s of it), largest 3.54 s; wall 4,898 s. Read with b1report/f3_dev16_eval.py (a883350b4ac52fe9, as fixed
+in 3an), env_table_dev11.py (a2bd4083c8799814) and f3_dev16_read.py (8547f78b31a75c69).
+
+| run | S kWh | S 06:00 to 12:00, weekdays | S 12:00 to 17:00 | S 17:00 to 20:00 | fleet discharge 06:00 to 12:00 | lowest V | cost, equal end |
+|---|---|---|---|---|---|---|---|
+| dev15 | 3,714 | 188 | 2,848 | 579 | 8,893 | 219.8 | $28,113 |
+| dev16, price gate 1.0 / 5 min | 3,701 | 251 | 2,766 | 576 | 8,632 | 219.9 | $28,115 |
+
+The expectation of 3an:
+1. S below 3,714 kWh: met (3,701 kWh, -13 kWh, -0.4 %).
+2. S on weekdays from 12:00 to 17:00 below 2,848 kWh: met (2,766 kWh).
+3. The fleet's net discharge on weekdays from 06:00 to 12:00 below 8,893 kWh: met (8,632 kWh).
+4. No minute below 216 V: met (lowest 219.9 V; none below 218 V).
+5. Cost at equal end state below $28,176: met ($28,115).
+Morning S rose from 188 to 251 kWh, as allowed. By day the differences from dev15 are -18 to +14 kWh.
+
+All five items are met, and the effect is small: 13 kWh is well inside the smallest effect the study uses to score
+a fortnight (the larger of 5 % of the comparator's S and 10 kWh, here 186 kWh), so on D the two configurations are
+a tie by that measure. The reason is in the prices. Only 223 of the 1,343 plans priced any battery's stored energy
+above zero, and on weekdays 13 of the 120 plans issued from 06:00 to 09:00 and 58 of the 120 issued from 09:00 to
+12:00. Where a price was above zero its median was 0.020 to 0.022 V h per kWh for the six smaller batteries
+(SBRC's is zero in every plan, as in 3ak). Price-gated battery-minutes on weekdays: 26 from 06:00 to 09:00, 1,057
+from 09:00 to 12:00, 1,701 from 12:00 to 17:00 and 1,950 from 17:00 to 24:00. The full account of 3an asks for
+restraint before noon, but the plans price stored energy only when their forecast shows a later shortfall, and on
+most mornings it shows none (F-3, F-5). The gate acts on information the plan has; it cannot supply what the
+forecast lacks. The six smaller batteries were price-gated in 1.4 to 4.6 % of the tested minutes whose previous
+minute had a bus below 224 V (SBRC 2.3 %, besides its effectiveness gate). Commands above the gate's limit: 155
+battery-minutes, every one a minute in which the envelope's minute hook acted, inside the two envelope windows (by
+design, as in 3am).
+
+Decision, by the rule fixed at 12:46 AEDT before the files were read (end of 3an): items 1, 4 and 5 are met, so dev16
+is the configuration carried into Part 1b. The rule carried no margin, and with one at the smallest effect dev15
+would have been kept; the rule is applied as written. What the run shows about the price gate on D is that it
+costs nothing in safety or cost and gains little, because the prices are seldom above zero in the morning. Its
+value out of sample is not known; Part 1b can give it a mechanism arm (C5 with and without it) so that its
+contribution is measured on the evaluation fortnights rather than assumed.
+
+Drop B1 is frozen at CH6-R1.B1.dev16 for its design: no further mechanism is built (3an). The configuration
+carried into Part 1b: I1; the flexible envelope with its minute hook; the evening reserve; services first; the
+voltage rows of form L2; the hedge (gate 1b alpha 0.05, from 1 h ahead); the forecast's anchor offset decayed with
+tau = 2 h (D-16, provisional); the effectiveness gate (0.15, 5 minutes; D-17, provisional); the price gate (1.0,
+5 minutes). Part 1b fixes the provisional values on its own calibration data, discloses the departures from
+proposal v2 (I1 in place of I3F, 3ak; the gates), and sets the phase 2 run list.
 
 ## 4. Open design points
 - D-1. Tier B counts EV, load and PV energy lost but not storage losses. With a full battery under PV
