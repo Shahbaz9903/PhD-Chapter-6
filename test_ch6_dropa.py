@@ -268,7 +268,7 @@ def test_f0():
 def test_runs():
     R = ch6_runs.matrix()
     p1 = ch6_runs.phase1()
-    ok(len(R) == 160 and len(p1) == 69, "matrix 160, phase 1 69")
+    ok(len(R) == 178 and len(p1) == 69, "matrix 178 (registration Part 1b), phase 1 69")
     st = [ch6_runs.stage(r) for r in p1]
     ok([st.count(s) for s in ("gates", "c4r_W", "c4r_D", "sealed")] == [2, 4, 4, 59], "stage counts")
     ok(st == sorted(st, key=("gates", "c4r_W", "c4r_D", "sealed").index), "stages in order")
@@ -305,11 +305,19 @@ def test_runs():
     ok(rn["C4_D_uv222"][0] == "CH5R17_C4_pv1_src7_w2" and rn["C4_U1_uv220"] == ("CH5R17_C4_pv1_src7_w2_feb_uv220",)
        and rn["C4_D_uv222_age5"] == ("CH5R17_C4_pv1_src7_w2_age5",) and "CH5R16_C4_pv1_src7_w2_jun" in rn["C4_U4_uv222"],
        "reused names follow the Chapter 5 grammar")
-    try:
-        ch6_runs.ch5_args(by["CH6R1_C5_pv1_src7_D_uv222"], 222)
-        ok(False, "C5 is not a drop A arm")
-    except ValueError:
-        ok(True, "")
+    # registration Part 1b: planner runs are made with C4 below C5, so the planner arms take C4's driver arguments
+    ok(ch6_runs.ch5_args(by["CH6R1_C5_pv1_src7_D_uv222"], 222) ==
+       ["--controller", "C4", "--source", "7", "--pv-scale", "1", "--weeks", "2", "--period", "D"],
+       "C5 runs C4 below it with C4's driver arguments")
+    rm = ch6_runs.matrix()
+    ofo = [r for r in rm if r["arm"] not in ch6_runs.DROP_A_ARMS + ch6_runs.PLANNER_RUN_ARMS]
+    ok(sorted(r["arm"] for r in ofo) == ["C5_OFO", "OFO"], "only drop B2's feedback-optimisation arms are outside this build")
+    for r in ofo:
+        try:
+            ch6_runs.ch5_args(r, 222)
+            ok(False, "%s is not an arm this build makes" % r["arm"])
+        except ValueError:
+            ok(True, "")
 
 
 def test_vendored_and_periods():

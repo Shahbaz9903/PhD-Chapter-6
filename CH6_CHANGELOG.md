@@ -288,3 +288,20 @@ Nothing is edited in place after a tag.
 - The freeze rule for drop B1, added to 3an before the dev16 run's files were read.
 - 3ap: the dev16 price-gate run on D; all five items met, S 13 kWh below dev15 (a tie by the smallest effect);
   by the freeze rule dev16 is carried into Part 1b and drop B1 is frozen for its design.
+
+## CH6-R1.B1.dev18 (30 Nov 2026): phase 2 campaign code for registration Part 1b (development build)
+- Assembled first as dev17 (not committed) and revised after an independent review (record 3ar): PV scale in C5's
+  inverter model, the 25 MVA inverter check, twelve more smoke runs for gate 10, first scoring as verdict, gate 6 (a)
+  timing as verdict, disabled planner not complete, barred runs skipped, tools/manifest_diff.py.
+- docs/REGISTRATION_PART1B.md: draft of registration Part 1b (record 3aq, 3ar); not deposited.
+- ch6_c5.py: campaign options horizon (24 h, no tail), perfect (fc_perfect), planner_alone, k_factor, v_age_min,
+  v_noise_sd_v / v_noise_seed; write_hist; plan dumps also carry the planner's exact inputs (pickle) for gate 6 (a).
+  Every option off: unchanged behaviour (test_ch6_c5_p1b.test_defaults_unchanged).
+- ch6_c5_campaign.py (new): the frozen C5, settings 1 to 4 (battery gates x anchor decay), the phase 2 variants.
+- ch6_runs.py, ch6_fortnights.py: the 109 phase 2 runs of Part 1b (178 in all), phase 2 stages, gate windows G7B and SMOKE.
+- run_ch6.py: campaign path for C5, C5-NV and C4E; deposit times required (--part1b-deposited, --part2-deposited).
+- ch6_state.py, ch6_select.py (c5-setting, c5-target, c5nv-target), ch6_campaign.py (phase 2 stages).
+- ch6_gates_p2.py (new): gates 3, 6 (a), 6 (b), 7b, 10. ch6_calib_p1b.py (new): back-offs, gains at 9 and 25 MVA,
+  export limit at 25 MVA; check-gate1b reproduces gate 1b's tables. ch6_envelope.py: per_week 0 (no step-down).
+- Tests: test_ch6_c5_p1b.py and test_ch6_campaign.py (new); matrix tests updated.
+- Campaign runs still need a release build, which is made after the calibrations (Part 1b Section 9).

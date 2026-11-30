@@ -48,6 +48,19 @@ def _one(r, out_dir, tag, attempt, setting):
             return "no Chapter 6 record in the metadata"
         if r["arm"] == "C4R" and (c6.get("c4r") or {}).get("setting") != setting:
             return "C4R schedule record missing or of another setting"
+        if r["arm"] in ch6_runs.PLANNER_RUN_ARMS:
+            sp = os.path.join(out_dir, tag + "_c5_summary.json")
+            if not os.path.isfile(sp):
+                return "C5 summary missing"
+            try:
+                with open(sp, "r", encoding="utf-8") as f:
+                    dis = json.load(f).get("disabled")
+            except Exception:
+                return "C5 summary unreadable"
+            if dis and r["arm"] != "C4E":                 # registration Part 1b Section 3, validity
+                return "planner disabled: %s" % dis
+            if r["arm"] != "C4E" and (c6.get("c5") or {}).get("setting") != setting:
+                return "C5 record missing or of another setting"
         tw = meta.get("twin_check", {})
         if any(tw.get("fmu_dead", {"x": True}).values()) or tw.get("frozen_from", 0) is not None:
             return "building twin check failed or absent"
@@ -61,10 +74,13 @@ def latest(r, out_dir, selection):
     state says so and nothing is treated as complete."""
     setting = None
     try:
-        target = int(selection[r["arm"]]["target"]) if r["target"] == "sel" else int(r["target"])
+        target = int(selection[ch6_runs.sel_key(r["arm"])]["target"]) if r["target"] == "sel" else int(r["target"])
         if r["arm"] == "C4R":
             setting = (int(r["variant"][len("setting"):]) if r["variant"].startswith("setting")
                        else int(selection["C4R"]["setting"]))
+        elif r["arm"] in ("C5", "C5NV"):
+            import ch6_c5_campaign
+            setting = ch6_c5_campaign.run_setting(r, selection)
     except Exception:
         return "needs selection", None, 0
     tags = [ch6_runs.file_tag(r, target, k) for k in range(1, ch6_runs.MAX_ATTEMPTS + 1)]

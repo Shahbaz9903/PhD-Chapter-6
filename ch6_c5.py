@@ -106,7 +106,33 @@ the effectiveness gate, battery j's value of discharging now is eta times the su
 price (price above zero) for "n_on" consecutive minutes is gated until the test fails, with the same discharge limit
 as the effectiveness gate; with both options on, a battery is gated if either test holds. The gate file then also
 holds each battery's value, price and price-gate state, and the plan records hold the prices.
+
+Campaign options (dev17, registration Part 1b; each off by default, and with all of them off a run is as before):
+  "horizon" {"n_tail": 12 or 0}: the 48-hour horizon (96 steps of 15 minutes and 12 of 2 hours), or 24 hours of 96
+       steps of 15 minutes with no tail (mechanism arm h24_notail). The terminal reserve applies at the horizon's end.
+  "perfect" {"file": path}: the perfect forecast (mechanism arm fc_perfect). The file is the history record of
+       another run (write_hist); the no-action voltage, EV demand, responsive-load base, PV per bus and the no-action
+       import of each target minute are taken from it where it holds a finite value, and from the registered forecast
+       where it does not (past the record's end). The no-action voltage is stepped as the registered forecast is (a
+       15-minute step takes the mean, a 2-hour step the minimum and the maximum). The TOU reference stays persistence.
+  "planner_alone" True (mechanism arm planner_alone): from the switch-on minute C4's decision is replaced, in the
+       adapter's _apply, by one that takes no action of its own: battery targets equal to the schedule (the plan's
+       power after the engine's ramp and latch, or the TOU schedule with no plan), the EV limit and the demand-response
+       state that the plan's EV curtailment and shed of the current step imply (100 % and 0 with no plan), and both
+       buildings in their base HVAC mode. The adapter's SoC clip at injection still applies.
+  "pv_scale" (dev18): the run's PV scale; the PV inverters' ratings are multiplied by it, and a scale in force that
+       differs at the first minute disables the planner, as a wrong curve does.
+  "k_factor" (B, L) array: multiplies C5's copy of the matrix element by element (the robustness block's matrix
+       perturbations, built by ch6_c5_campaign from the factors C4's copy receives). Used by the reconstruction, the
+       planner's rows and the gates alike.
+  "v_age_min" a >= 1: C5 records as the voltages of minute t - 1 those the plant showed at minute t - a (the newest
+       available while fewer than a minutes have passed). "v_noise_sd_v" sd > 0 with "v_noise_seed": Gaussian noise of
+       that standard deviation (V) is added to every voltage C5 records, one draw per bus and minute in C5's bus order
+       from numpy default_rng(seed), a stream of C5's own.
+write_hist writes the history record (the reconstructed no-action voltage and the other forecast inputs, by minute).
 """
+import collections
+import dataclasses
 import json
 import os
 import time
@@ -148,6 +174,15 @@ class C5Runtime:
         self.buses = [str(b) for b in self.K["buses"]]
         self.levers = list(self.K["levers"])
         self.units, self.const = M.inverter_units(cfg["engine_path"], self.buses)
+        # dev18: the engine multiplies each PV system's kVA by its PV scale (inverter_units does not); the run's scale is
+        # given here and checked against the engine's at the first minute (the configuration sets it after loading)
+        self.pv_scale = float(cfg.get("pv_scale", 1.0))
+        if not self.pv_scale > 0.0:
+            raise ValueError("pv_scale must be positive")
+        if self.pv_scale != 1.0:
+            for u in self.units:
+                if u["kind"] == "pv":
+                    u["kvas"] = tuple(float(k) * self.pv_scale for k in u["kvas"])
         self.curve = tuple(float(x) for x in cfg["curve_v"])
         self.s = np.asarray(cfg["s"], float) * float(cfg.get("scale_s", 1.0))
         self.bats = [u for u in self.units if u["kind"] == "bess"]
@@ -277,6 +312,40 @@ class C5Runtime:
                   "corridor_outside_battery_minutes": 0}
         self.e_floor = {"ev_kwh": 0.0, "dr_kwh": 0.0}
         self._bind_seen = set()
+        # campaign options (dev17; module text)
+        hz = cfg.get("horizon") or {}
+        self.n_tail = int(hz.get("n_tail", F.N_TAIL))
+        if self.n_tail not in (F.N_TAIL, 0):
+            raise ValueError("horizon: n_tail must be %d (48 hours) or 0 (24 hours, no tail)" % F.N_TAIL)
+        self.horizon_min = F.STEP15 * F.N15 + F.STEP_TAIL * self.n_tail
+        self.perfect = None
+        pf = cfg.get("perfect")
+        if pf:
+            with np.load(pf["file"]) as z:
+                self.perfect = {k: np.asarray(z[k], float) for k in ("v0", "ev_unc", "base", "pv_bus", "noact_imp")}
+                if [str(x) for x in z["buses"]] != self.buses:
+                    raise ValueError("perfect forecast: the record's buses are not this run's")
+            if self.perfect["pv_bus"].shape[1] != len(self.pv_u):
+                raise ValueError("perfect forecast: the record's PV buses are not this run's")
+        self.planner_alone = bool(cfg.get("planner_alone", False))
+        if self.planner_alone and self.interface != "I1":
+            raise ValueError("planner_alone is defined for interface I1")
+        self.n["planner_alone_minutes"] = 0
+        kf = cfg.get("k_factor")
+        if kf is not None:
+            kf = np.asarray(kf, float)
+            if kf.shape != np.shape(self.K["K"]) or not np.isfinite(kf).all():
+                raise ValueError("k_factor must be a finite array of the matrix's shape")
+            self.K = dict(self.K)
+            self.K["K"] = np.asarray(self.K["K"], float) * kf
+        self.v_age = int(cfg.get("v_age_min", 1))
+        if self.v_age < 1:
+            raise ValueError("v_age_min must be at least 1")
+        self._tel = collections.deque(maxlen=self.v_age)
+        self.v_noise_sd = float(cfg.get("v_noise_sd_v", 0.0))
+        if self.v_noise_sd < 0:
+            raise ValueError("v_noise_sd_v must be >= 0")
+        self._rng = np.random.default_rng(int(cfg.get("v_noise_seed", 2))) if self.v_noise_sd > 0 else None
 
     # ------------------------------------------------------------------ installation
     def install(self, adapter_module):
@@ -326,6 +395,15 @@ class C5Runtime:
                 rt._floors(dec, minute, ev, resp_mgr)
                 return out
             adapter_module.Ch5Controller._apply = apply
+        if self.planner_alone:
+            orig_apply2 = adapter_module.Ch5Controller._apply
+            unit_of = adapter_module.UNIT_OF
+
+            def apply_alone(self_ad, dec, minute, bess_list, ev, resp_mgr, bg):
+                if minute >= rt.switch_on:
+                    dec = rt._alone(dec, bess_list, bg, unit_of)
+                return orig_apply2(self_ad, dec, minute, bess_list, ev, resp_mgr, bg)
+            adapter_module.Ch5Controller._apply = apply_alone
         return {"installed": True, "interface": self.interface, "reference": self.reference,
                 "tier_order": str(self.cfg.get("tier_order", "services_first")), "switch_on_min": self.switch_on, "m": self.m,
                 "voltage_rows": bool(self.cfg.get("voltage_rows", True)), "corridor_half_width_kwh":
@@ -475,6 +553,15 @@ class C5Runtime:
             self.n["dr_floor_minutes"] += 1
             self.e_floor["dr_kwh"] += (pl["dr_now"] - c4d) * self.dr_frac * float(resp_mgr.total_base_kW()) / 60.0
 
+    def _alone(self, dec, bess_list, bg, unit_of):
+        """planner_alone (module text): C4's decision replaced by one that takes no action of its own."""
+        pl = self.plan
+        ev_pct = 100.0 * (1.0 - pl["ev_frac_now"]) if pl is not None else 100.0
+        dr = float(pl["dr_now"]) if pl is not None else 0.0
+        self.n["planner_alone_minutes"] += 1
+        return dataclasses.replace(dec, bess_target_kw={unit_of[b.name]: float(bg[b.name]) for b in bess_list},
+                                   ev_limit_pct=float(ev_pct), resp_dr_frac=dr, sbrc_mode=3, ent1_mode=1)
+
     # ------------------------------------------------------------------ battery schedule
     def _battery_step(self, b, minute, dt_min, orig_tou):
         j = self.bat_names.index(b.name)
@@ -527,13 +614,23 @@ class C5Runtime:
             self.curve_engine = cv
             if max(abs(a - b) for a, b in zip(cv, self.curve)) > 1e-6:
                 self.disabled = "the curve in force (%s V) is not the model's (%s V)" % (cv, self.curve)
+            ps = float(getattr(self.cosim, "PV_SCALE", 1.0))
+            self.pv_scale_engine = ps
+            if abs(ps - self.pv_scale) > 1e-9 and not self.disabled:
+                self.disabled = "the PV scale in force (%g) is not the model's (%g)" % (ps, self.pv_scale)
         by = {b.name: b for b in bess_list}
         self.cur_minute = minute
         t1 = minute - 1
         if t1 >= 0:
             fv = ad.h.final_v
             if fv is not None:
-                self.h["v"][t1] = [BASE_V * float(fv.get(b, np.nan)) for b in self.buses]
+                v = np.array([BASE_V * float(fv.get(b, np.nan)) for b in self.buses])
+                if self.v_age > 1:                                     # telemetry age (dev17; module text)
+                    self._tel.append(v)
+                    v = self._tel[0] if len(self._tel) == self.v_age else v
+                if self._rng is not None:                              # voltage noise, C5's own stream
+                    v = v + self._rng.normal(0.0, self.v_noise_sd, size=len(v))
+                self.h["v"][t1] = v
             self.h["p"][t1] = [by[n].cmd_kw for n in self.bat_names]
             self.h["ev_act"][t1] = float(ev.actual_kw)
             self.h["shed"][t1] = float(resp_mgr.total_curtailed_kW())
@@ -619,9 +716,40 @@ class C5Runtime:
         return out
 
     def _steps(self, t):
-        k = np.arange(t, t + F.HORIZON_MIN)
+        k = np.arange(t, t + self.horizon_min)
         st, tail = F.steps_of(k - t)
         return k, st, tail
+
+    def _perfect(self, k, st, tail, V0, V0_hi, ev_fc, base, pvb, imp):
+        """fc_perfect: the recorded series at the target minutes k where finite; the registered forecast elsewhere."""
+        R = self.perfect
+        n = len(R["ev_unc"])
+        kk = k[k < n]
+        v = np.full((len(k), len(self.buses)), np.nan)
+        v[:len(kk)] = R["v0"][kk]
+        lo = np.full((int(st.max()) + 1, len(self.buses)), np.nan)
+        hi = lo.copy()
+        for i in np.unique(st):
+            m = st == i
+            if np.isfinite(v[m]).all():
+                if tail[m][0]:
+                    lo[i], hi[i] = v[m].min(axis=0), v[m].max(axis=0)
+                else:
+                    lo[i] = hi[i] = v[m].mean(axis=0)
+        okv = np.isfinite(lo).all(axis=1)
+        V0, V0_hi = V0.copy(), V0_hi.copy()
+        V0[:, okv], V0_hi[:, okv] = lo[okv].T, hi[okv].T
+        out = []
+        for key, cur in (("ev_unc", ev_fc), ("base", base), ("pv_bus", pvb), ("noact_imp", imp)):
+            x = np.full((len(k),) + R[key].shape[1:], np.nan)
+            x[:len(kk)] = R[key][kk]
+            a = np.asarray(cur, float).copy()
+            for i in np.unique(st):
+                m = st == i
+                if np.isfinite(x[m]).all():
+                    a[i] = x[m].mean(axis=0)
+            out.append(a)
+        return (V0, V0_hi) + tuple(out) + (int(okv.sum()),)
 
     def _agg(self, vals, st, how="mean"):
         K = int(st.max()) + 1
@@ -634,8 +762,8 @@ class C5Runtime:
     def _replan(self, t, by):
         h = self.h
         rec = {"t": int(t), "ok": False, "reason": None}
-        fc = F.forecast(h["v0"][:t], 0, t, t + F.HORIZON_MIN - 1, tau_h=self.offset_decay_h)
-        if fc is None or len(fc["k"]) < F.HORIZON_MIN or not np.isfinite(fc["lo"]).all():
+        fc = F.forecast(h["v0"][:t], 0, t, t + self.horizon_min - 1, tau_h=self.offset_decay_h)
+        if fc is None or len(fc["k"]) < self.horizon_min or not np.isfinite(fc["lo"]).all():
             rec["reason"] = "no forecast of the no-action voltage"
             self.plans.append(rec)
             self.plan = None
@@ -650,6 +778,9 @@ class C5Runtime:
         base = self._agg(self._persist(h["base"], t, k), st)
         pvb = self._agg(self._persist(h["pv_bus"], t, k), st)
         imp = self._agg(self._persist(h["noact_imp"], t, k), st)
+        if self.perfect is not None:                              # fc_perfect (dev17; module text)
+            V0, V0_hi, ev_fc, base, pvb, imp, rec["perfect_minutes"] = self._perfect(
+                k, st, tail, V0, V0_hi, ev_fc, base, pvb, imp)
         lead_h = (k - t) / 60.0
         tod_h = (k % F.DAY) / 60.0
         li = np.clip(np.searchsorted(self.lead_e, lead_h, side="right") - 1, 0, len(self.lead_e) - 2)
@@ -669,7 +800,8 @@ class C5Runtime:
         Q0, Q0_hi = (H0 * fv_lo).sum(axis=1), (H0 * fv_hi).sum(axis=1)
         dt = np.where(np.arange(Ksteps) < F.N15, STEP_MIN / 60.0, TAIL_STEP_MIN / 60.0)
         if self.planner is None:
-            self.planner = P.Planner(self._static(dt))
+            self._static_rec = self._static(dt)
+            self.planner = P.Planner(self._static_rec)
         bats = [by[n] for n in self.bat_names]
         price = np.array([self._price(int(t + 60 * (lead_h[st == i][0]))) for i in range(Ksteps)])
         e0 = np.array([b.soc_pct / 100.0 * b.kwh_rated for b in bats])
@@ -859,6 +991,11 @@ class C5Runtime:
             arrs = {k: np.asarray(v) for k, v in dyn.items() if np.asarray(v).dtype.kind in "fiub"}
             base = os.path.join(d_, "%s_%s_t%d" % (self.cfg.get("fail_prefix", "C5"), kind, int(t)))
             np.savez_compressed(base + ".npz", **arrs)
+            if kind == "plan":                                   # dev17, gate 6 (a): the exact inputs, for re-solving
+                import pickle
+                with open(base + ".pkl", "wb") as f:
+                    pickle.dump({"t": int(t), "static": getattr(self, "_static_rec", None), "dyn": dict(dyn)}, f,
+                                protocol=4)
             with open(base + ".json", "w") as f:
                 json.dump({"t": int(t), "stages": out.get("stages"), "stopped_at": out.get("stopped_at"),
                            "scalars": {k: v for k, v in dyn.items() if not hasattr(v, "__len__")},
@@ -916,12 +1053,35 @@ class C5Runtime:
                 "plan_trajectories": self.traj is not None, "hedge": self.hedge,
                 "offset_decay_h": self.offset_decay_h, "gate": self.gate, "price_gate": self.price_gate,
                 "gate_ramp_frac": self.g_ramp_frac, "gate_counts": self.g_count if self.gating else None,
-                "prices_missing_plans": sum(1 for p in self.plans if p.get("ok") and "mu_e0" in p and p["mu_e0"] is None)}
+                "prices_missing_plans": sum(1 for p in self.plans if p.get("ok") and "mu_e0" in p and p["mu_e0"] is None),
+                "horizon_min": self.horizon_min, "perfect_forecast": self.perfect is not None,
+                "pv_scale": self.pv_scale, "pv_scale_engine": getattr(self, "pv_scale_engine", None),
+                "replans_with_forecast": sum(1 for p in self.plans if p.get("ok") or not str(p.get("reason") or "").startswith(
+                    ("no forecast", "a forecast is missing"))),
+                "share_with_forecast_solved": self._share_solved(),
+                "planner_alone": self.planner_alone, "k_factor": self.cfg.get("k_factor") is not None,
+                "v_age_min": self.v_age, "v_noise_sd_v": self.v_noise_sd,
+                "v_noise_seed": int(self.cfg.get("v_noise_seed", 2)) if self.v_noise_sd > 0 else None,
+                "omega": float(self.cfg["omega"]) if "omega" in self.cfg else None}
+
+    def _share_solved(self):
+        """Share of the re-plans issued with a forecast (from the first one) that returned a plan."""
+        nofc = ("no forecast", "a forecast is missing")
+        i0 = next((i for i, p in enumerate(self.plans) if p.get("ok") or not str(p.get("reason") or "").startswith(nofc)), None)
+        if i0 is None:
+            return None
+        rest = self.plans[i0:]
+        return float(sum(1 for p in rest if p.get("ok")) / len(rest))
 
     def write(self, path):
         with open(path, "w", encoding="utf-8", newline="\n") as f:
             for p in self.plans:
                 f.write(json.dumps(p, default=float) + "\n")
+
+    def write_hist(self, path):
+        """History record (dev17): the series fc_perfect reads, by minute from 0, with the bus order."""
+        np.savez_compressed(path, v0=self.h["v0"], ev_unc=self.h["ev_unc"], base=self.h["base"],
+                            pv_bus=self.h["pv_bus"], noact_imp=self.h["noact_imp"], buses=np.array(self.buses))
 
     def write_traj(self, path):
         """dev12: the plan trajectories, one line per solved plan (nothing is written when they were not kept)."""

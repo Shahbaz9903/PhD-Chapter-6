@@ -15,8 +15,11 @@ PERT_R17 = ("ks0.7", "ks1.3", "kp0.3s1", "vn0.5", "vn1", "age2", "age5")
 PERT_NEW = ("ks0.5", "ks1.5")
 PERT = PERT_R17 + PERT_NEW
 HARSH = ("age5", "vn1")
-MECH = ("planner_alone", "beta0", "alpha001", "h24_notail", "no_reserve", "fc_perfect", "fc_ar1")
-IFACE = ("I1_track", "I2_floors", "I3_width0", "I3_width2")
+MECH = ("planner_alone", "beta0", "alpha001", "h24_notail", "no_reserve", "fc_perfect", "fc_ar1", "gates_toggled")
+IFACE = ("I2_floors", "I3_width1", "I3_width0", "I3_width2")     # registration Part 1b Section 8: I1 is C5's own
+BETA0_ALL = ("U3", "U4", "U5")                                    # gate 1b's response: beta = 0 in every fortnight
+SMOKE_VARIANTS = ("planner_alone", "I2_floors", "I3_width1", "h24_notail", "fc_perfect")
+SMOKE_PERTS = ("ks0.7", "age5", "vn1")
 
 
 def _r(block, phase, arm, window, target, src=7, pv=1, seed=42, variant="", pert="", core=True):
@@ -30,10 +33,20 @@ def matrix():
     R.append(_r("gates", 1, "C4", "D", 222, variant="gate7a_carryover"))
     R.append(_r("gates", 1, "C4", "D", 222, variant="gate8_passthrough", pert="age5"))
     R.append(_r("gates", 2, "C5", "G7B", 222, variant="gate7b_switch_on"))
-    R.append(_r("gates", 2, "C5", "D", 222, variant="determinism_repeat"))
+    R.append(_r("gates", 2, "C4", "G7B", 222, variant="gate7b_reference"))
+    R.append(_r("gates", 2, "C5", "W", 222, variant="setting1_repeat"))
     R.append(_r("gates", 2, "C5", "SMOKE", 222, variant="smoke"))
     R.append(_r("gates", 2, "C5", "SMOKE", 222, src=25, pv=9, variant="smoke"))
     R.append(_r("gates", 2, "C4R", "SMOKE", 222, variant="smoke"))
+    # gate 10 (registration Part 1b Section 14): one smoke run of each code path the other gate runs do not reach
+    for v in SMOKE_VARIANTS:
+        R.append(_r("gates", 2, "C5", "SMOKE", 222, variant=v))
+    for p in SMOKE_PERTS:
+        R.append(_r("gates", 2, "C5", "SMOKE", 222, variant="smoke", pert=p))
+    R.append(_r("gates", 2, "C5NV", "SMOKE", 222, variant="smoke"))
+    R.append(_r("gates", 2, "C4E", "SMOKE", 222, variant="env_flexible"))
+    R.append(_r("gates", 2, "C5", "SMOKE", 222, variant="env_flexible"))
+    R.append(_r("gates", 2, "C5", "SMOKE", 222, src=25, pv=9, variant="env_export"))
     # development: four settings on W at 222 V, then the kept setting at four targets on D
     for arm, ph in (("C4R", 1), ("C5", 2)):
         R += [_r("development", ph, arm, "W", 222, variant="setting%d" % i) for i in (1, 2, 3, 4)]
@@ -63,6 +76,7 @@ def matrix():
     R += [_r("ofo", 2, a, "U1", "sel_c5") for a in ("OFO", "C5_OFO")]
     # mechanism, U1 and U2
     R += [_r("mechanism", 2, "C5", u, "sel", variant=v) for u in ("U1", "U2") for v in MECH]
+    R += [_r("mechanism", 2, "C5", u, "sel", variant="beta0") for u in BETA0_ALL]
     # stiffer source and PV recovery
     R += [_r("source_pv", 2, "C5", "D", t, src=9) for t in (220, 222)]
     R += [_r("source_pv", 1, "C4R", "D", t, src=9) for t in (220, 222)]
@@ -160,12 +174,29 @@ def phase1(stage_name=None):
     return sorted(rows, key=lambda r: (order[stage(r)], ALL[r["window"]]["sim_days"], r["name"]))
 
 
+PLANNER_RUN_ARMS = ("C5", "C5NV", "C4E")      # made through C5's run-time layer (C4E: the envelope hook, no planner)
+
+
+def sel_key(arm):
+    """The arm whose selection a run's 'sel' target takes: C4E runs at C4's, the OFO arms at C5's."""
+    return {"C4E": "C4", "OFO": "C5", "C5_OFO": "C5"}.get(arm, arm)
+
+
+def driver_window(window):
+    """The Chapter 5 driver's window arguments: SMOKE is its smoke window (1 and 2 January, 2 January logged); G7B
+    logs W, as the switch-on gate needs (registration Part 1b Section 14)."""
+    if window == "SMOKE":
+        return ["--smoke", "--period", "jan"]
+    if window in ("W", "G7B"):
+        return ["--weeks", "1", "--period", "W"]
+    return ["--weeks", "2", "--period", window]
+
+
 def ch5_args(r, target):
-    """Arguments of the Chapter 5 driver for a drop A run at a resolved target (V)."""
-    if r["arm"] not in DROP_A_ARMS:
-        raise ValueError("%s is not a drop A arm" % r["arm"])
-    a = ["--controller", "C4", "--source", "%d" % r["src"], "--pv-scale", "%d" % r["pv"],
-         "--weeks", "1" if r["window"] == "W" else "2", "--period", r["window"]]
+    """Arguments of the Chapter 5 driver for a run at a resolved target (V); planner arms run C4 below C5."""
+    if r["arm"] not in DROP_A_ARMS + PLANNER_RUN_ARMS:
+        raise ValueError("%s is not an arm this build makes" % r["arm"])
+    a = ["--controller", "C4", "--source", "%d" % r["src"], "--pv-scale", "%d" % r["pv"]] + driver_window(r["window"])
     if int(target) != 222:                       # 222 V is the driver's default; omitted as in the R17 runs
         a += ["--uv-target", "%d" % int(target)]
     if r["seed"] != 42:
@@ -173,6 +204,42 @@ def ch5_args(r, target):
     if r["pert"]:
         a += _PERT_ARGS[r["pert"]]
     return a
+
+
+def pert_args(r):
+    return list(_PERT_ARGS[r["pert"]]) if r["pert"] else []
+
+
+STAGES2 = ("p2_gates", "p2_gates_perfect", "c5_W", "p2_gates_repeat", "c5_D", "c5nv_D", "primary", "seeds", "c5nv",
+           "robustness", "interface", "mechanism", "mechanism_perfect", "source_pv", "envelope", "b2")
+PART1B_STAGES = ("p2_gates", "p2_gates_perfect", "c5_W", "p2_gates_repeat", "c5_D", "c5nv_D")   # before Part 2
+
+
+def stage2(r):
+    """Stage of a phase 2 run (registration Part 1b Section 17)."""
+    if r["phase"] != 2:
+        return None
+    b = r["block"]
+    if b == "gates":
+        if r["variant"] == "fc_perfect":
+            return "p2_gates_perfect"                   # reads the record of the 7 MVA smoke run
+        return "p2_gates_repeat" if r["variant"] == "setting1_repeat" else "p2_gates"
+    if b == "development":
+        return "c5_W" if r["window"] == "W" else "c5_D"
+    if b == "c5nv" and r["window"] == "D":
+        return "c5nv_D"
+    if b == "ofo" or r["variant"] == "fc_ar1":
+        return "b2"
+    if r["variant"] == "fc_perfect":
+        return "mechanism_perfect"
+    return b
+
+
+def phase2(stage_name=None):
+    """Phase 2 runs in running order: by stage, then shortest simulation first."""
+    from ch6_fortnights import ALL
+    rows = [r for r in matrix() if stage2(r) and (stage_name is None or stage2(r) == stage_name)]
+    return sorted(rows, key=lambda r: (STAGES2.index(stage2(r)), ALL[r["window"]]["sim_days"], r["name"]))
 
 
 MAX_ATTEMPTS = 3
@@ -186,8 +253,8 @@ def file_tag(r, target, attempt=1):
     return r["name"].replace("_uvsel", "_uv%d" % int(target)) + ("" if int(attempt) == 1 else "_a%d" % int(attempt))
 
 
-EXPECTED = {"gates": 7, "development": 16, "primary": 55, "seeds": 6, "c5nv": 9, "robustness": 26,
-            "interface": 8, "ofo": 2, "mechanism": 14, "source_pv": 9, "envelope": 8}
+EXPECTED = {"gates": 20, "development": 16, "primary": 55, "seeds": 6, "c5nv": 9, "robustness": 26,
+            "interface": 8, "ofo": 2, "mechanism": 19, "source_pv": 9, "envelope": 8}     # Part 1b Section 17
 
 if __name__ == "__main__":
     R = matrix()

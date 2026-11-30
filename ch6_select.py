@@ -3,6 +3,9 @@
     python ch6_select.py c4-target       C4's target, from the Chapter 5 C4 runs of D (218 to 224 V)
     python ch6_select.py c4r-setting     C4R's setting, from its four runs of the tuning week W at 222 V
     python ch6_select.py c4r-target      C4R's target, from its four runs of D at the kept setting
+    python ch6_select.py c5-setting      C5's setting, from its four runs of W at 222 V (registration Part 1b)
+    python ch6_select.py c5-target       C5's target, from its four runs of D at the kept setting
+    python ch6_select.py c5nv-target     C5-NV's target, from its four runs of D (the kept setting, no voltage rows)
 
 Each command prints the table it used and adds one entry to CH6R1_selection.json in the results folder.
 An entry is written once: a second call recomputes it and must find the same answer, otherwise it stops.
@@ -105,8 +108,54 @@ def c4r_target(out_dir, sel):
     return "C4R", out
 
 
+def c5_setting(out_dir, sel):
+    """Registration Part 1b Section 4: C5's four settings on W at 222 V, by the rule C4R's setting follows."""
+    rows = []
+    for r in ch6_runs.phase2("c5_W"):
+        k = kpi(out_dir, _complete_tag(r, out_dir, sel), "W")
+        k["setting"] = int(r["variant"][len("setting"):])
+        rows.append(k)
+    rows.sort(key=lambda x: x["setting"])
+    if [x["setting"] for x in rows] != [1, 2, 3, 4]:
+        raise SystemExit("[select] ABORT: C5's four W runs are not all there")
+    _table(rows, "setting")
+    return "C5", {"setting": ch6_rules.select_setting(rows), "setting_rows": rows}
+
+
+def _planner_target(out_dir, sel, arm, stage):
+    if "setting" not in sel.get("C5", {}):
+        raise SystemExit("[select] ABORT: run 'python ch6_select.py c5-setting' first")
+    rows = []
+    for r in ch6_runs.phase2(stage):
+        tag = _complete_tag(r, out_dir, sel)
+        with open(os.path.join(out_dir, tag + "_meta.json"), "r", encoding="utf-8") as f:
+            used = json.load(f)["ch6"]["c5"]["setting"]
+        if used != sel["C5"]["setting"]:
+            raise SystemExit("[select] ABORT: %s was run with setting %s, not the kept setting %s"
+                             % (tag, used, sel["C5"]["setting"]))
+        k = kpi(out_dir, tag, "D")
+        k["target"] = int(r["target"])
+        rows.append(k)
+    if sorted(x["target"] for x in rows) != list(ch6_runs.TARGETS):
+        raise SystemExit("[select] ABORT: %s's four runs of D are not all there" % arm)
+    _table(rows, "target")
+    res = ch6_rules.select_target(rows)
+    out = dict(sel.get(arm, {})) if arm == "C5" else {"setting": sel["C5"]["setting"]}
+    out.update({"target": res["target"], "safe_on_D": res["safe_on_D"], "target_rows": rows})
+    return arm, out
+
+
+def c5_target(out_dir, sel):
+    return _planner_target(out_dir, sel, "C5", "c5_D")
+
+
+def c5nv_target(out_dir, sel):
+    return _planner_target(out_dir, sel, "C5NV", "c5nv_D")
+
+
 COMMANDS = {"c4-target": (c4_target, ("target", "safe_on_D")), "c4r-setting": (c4r_setting, ("setting",)),
-            "c4r-target": (c4r_target, ("target", "safe_on_D"))}
+            "c4r-target": (c4r_target, ("target", "safe_on_D")), "c5-setting": (c5_setting, ("setting",)),
+            "c5-target": (c5_target, ("target", "safe_on_D")), "c5nv-target": (c5nv_target, ("target", "safe_on_D"))}
 
 
 def main(argv=None, out_dir=None):
@@ -125,7 +174,8 @@ def main(argv=None, out_dir=None):
             print("[select] STOP: %s %s is recorded as %s but now computes as %s. Nothing was written."
                   % (arm, k, old[k], entry[k]))
             return 1
-    rows_key = "setting_rows" if argv[0] == "c4r-setting" else ("target_rows" if argv[0] == "c4r-target" else "rows")
+    rows_key = ("setting_rows" if argv[0] in ("c4r-setting", "c5-setting")
+                else ("target_rows" if argv[0] in ("c4r-target", "c5-target", "c5nv-target") else "rows"))
     if all(k in old for k in keys):
         if not _same_rows(old.get(rows_key, []), entry.get(rows_key, [])):
             print("[select] STOP: %s is recorded from other result files than the ones found now. Nothing was written."

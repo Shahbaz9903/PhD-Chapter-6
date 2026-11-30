@@ -1719,6 +1719,130 @@ tau = 2 h (D-16, provisional); the effectiveness gate (0.15, 5 minutes; D-17, pr
 5 minutes). Part 1b fixes the provisional values on its own calibration data, discloses the departures from
 proposal v2 (I1 in place of I3F, 3ak; the gates), and sets the phase 2 run list.
 
+## 3aq. The author's decisions for Part 1b (30 Nov 2026, 19:15 AEDT)
+Asked at about 19:14 and answered before any Part 1b text or code was written.
+1. C5's four candidate settings, tried on W at 222 V in the primary cell and selected by the rule Part 1a Section 6
+   gives C4R (fewest minutes below 216 V, then least S; an exact tie goes to the lower setting number): the battery
+   gates of dev15 and dev16 (effectiveness 0.15 over 5 minutes, price 1.0 over 5 minutes) on or off, crossed with the
+   forecast's anchor decay (tau = 2 h) on or off. Part 1b fixes the order of the four. With the decay off, C5 plans
+   with the forecaster of the fourth addendum, which the author kept for the main comparison on 25 Nov (3o); dev14 to
+   dev16 ran with the decay as a development option (3ah, 3ai), so the two stood in conflict, and the selection on W
+   now decides between them on data no planner run has seen. These candidates replace the proposal's (power-change
+   penalty rho0 or 10 rho0, terminal reserve F0 or 0.5 F0), a deviation to disclose; rho stays 0 and the terminal
+   reserve stays as built in dev5.
+2. Drop B2: the AR(1)-degraded forecast and the feedback-optimisation corrector are built while phase 2 runs; Part 3 is
+   deposited before their runs; they are the first runs cut if time runs short (proposal v2, Section 10).
+
+Consequences, taken from the record and not new choices:
+- The primary, seed, C5-NV, robustness, interface, mechanism and source blocks run C5 without the envelope, because the
+  comparators' runs (phase 1) were made without one. The evening reserve needs the envelope and is therefore off there.
+  The envelope block runs C5 with the envelope, its minute hook and the evening reserve. The W candidates are run
+  without the envelope, since the selected one serves the primary block. No development run of C5 without the
+  envelope has been made since dev8 (3t); the W runs are the first of that configuration.
+- Gate 1b's response (3n) puts the mechanism arm beta = 0 in every evaluation fortnight: the matrix's beta0 runs in U1
+  and U2 are joined by runs in U3, U4 and U5.
+- The back-offs C5 plans with are calibrated a second time (C-54) for each of the two forecasters on the calibration
+  plant of C-55, by a method Part 1b fixes, before the W runs.
+
+## 3ar. Registration Part 1b drafted; build CH6-R1.B1.dev18 (30 Nov 2026; not deposited, no run made)
+docs/REGISTRATION_PART1B.md is drafted for the author to check and deposit. It fixes what Part 1a Section 12 left to it:
+C5 as frozen, its four candidates on W (3aq) and their selection, C5-NV, the forecasts and the ladder, the second
+back-off calibration, the interfaces and corridor width, the mechanism arms, the stiffer-source, PV and envelope
+blocks, drop B2 and the HVAC arm, the secondary cost rule, the pass marks of gates 3, 5, 6, 7b and 10, the 109 runs of
+phase 2 and the order of work, and the deviations from proposal v2. Choices made in drafting it, each stated there:
+- C-57. Primary C5 has no envelope (3aq). C5-NV keeps the effectiveness gate (it acts on C4's capability from the
+  measured operating point); the price gate cannot act without tier A.
+- C-58. Gate 7b's window is W, logged, with the planner switched on at minute 30,240, against a C4 run on the same
+  window (one run added); its pass mark covers minutes 21,600 to 30,239. The record's C-11 ("smoke runs log 1 to 2
+  January") is corrected: the Chapter 5 driver's smoke window simulates 1 and 2 January and logs 2 January.
+- C-59. Gate 6 (b), the closed-loop determinism check, repeats C5's W run at setting 1 instead of a run on D, so it
+  comes before the selection; gate 6 (a) re-solves the planner's exact inputs, written as pickles at every re-plan of
+  the smoke runs' second day.
+- C-60. Under the perturbations C5 takes the matrix C4 receives (the factors of run_ch5.perturbed_k), reads telemetry
+  of the same age, and adds noise of the same size from its own stream (seed 2); the volt-var coefficients are not
+  perturbed.
+- C-61. The perfect forecast reads the history record of the primary C5 run of the same fortnight at its selected
+  target; the TOU reference stays persistence.
+- C-62. The export limit at 25 MVA comes from CH5R16_C4_pv9_src25_w2 (95th percentile of export, rounded down to
+  100 kW). Checked on the PC on 30 Nov by staging metadata only: CH5R16_C4_pv9_src25_w2 and _feb exist and are
+  complete; CH5R16_C1_pv9_src25_w2 and CH5R17P_C1_pv9_src25_w2 do not exist. Gate 3's files CH5R17_C4xH_pv1_src7_w2,
+  CH5R17_C4xH_pv1_src7_w2_feb and CH5R18_C4xH_pv1_src7_w2_jun exist (metadata staged; no results file opened).
+- C-63. Cost rule: a 1 % smallest effect on cost corrected to the comparator's change in stored energy.
+- C-64. The interface block runs I2 and I3 at widths 1, 0 and 2; I1 is the primary run.
+
+Build CH6-R1.B1.dev18 (development; campaign runs refuse a development build). It was first assembled as dev17, which
+was not committed: its commit was stopped when the independent review below came back, and the fixes went in first.
+- ch6_c5.py: options "horizon" (24 h, no tail), "perfect" (fc_perfect), "planner_alone", "k_factor", "v_age_min",
+  "v_noise_sd_v" and "v_noise_seed"; write_hist (the history record); plan dumps also write the planner's exact inputs
+  as a pickle. With every option off a run is unchanged (tested).
+- ch6_c5_campaign.py (new): C5 as frozen, the four settings, the variants of phase 2, as the runtime's configuration.
+- ch6_runs.py: the phase 2 matrix of Part 1b (109 runs, 97 before the review added twelve smoke runs), stage2,
+  phase2, driver_window, sel_key; ch6_fortnights.py: the gate windows G7B (W logged, switch-on 30,240) and SMOKE
+  (2 January logged).
+- run_ch6.py: the campaign path for C5, C5-NV and C4E (campaign_c5), with --part1b-deposited and --part2-deposited.
+- ch6_state.py: a planner run is complete only with its C5 summary and the setting it should have; ch6_select.py:
+  c5-setting, c5-target, c5nv-target; ch6_campaign.py: the phase 2 stages and the gates each needs.
+- ch6_gates_p2.py (new): gates 3, 6 (a), 6 (b), 7b and 10. ch6_calib_p1b.py (new): the calibrations of Part 1b
+  Section 9. ch6_envelope.py: an envelope with no step-down (per_week 0).
+- Check made before Part 1b was final: ch6_calib_p1b's residual code, given gate 1b's inputs, reproduces gate 1b's
+  registered tables (largest difference 0.00 V), through gate 1b's forecaster and through the decay path with tau
+  infinite, on the staged files of CH5R17_C4_pv1_src7_w2_uv220 and the C1 run. The engine and vr_config_week.py used
+  have the SHA-256 the Chapter 5 manifest registers.
+  No second-calibration table, gain or export limit has been computed.
+- Tests: test_ch6_c5_p1b.py (new, stand-in engine: defaults unchanged, closed-loop leakage, 24-hour horizon, history
+  and perfect forecast, planner alone, telemetry age and noise, matrix factor); test_ch6_campaign.py (new: a
+  configuration for every planner and hook run of phase 2, accepted by the runtime; back-offs; state; selections;
+  gate helpers; gate 3; calibration helpers); matrix tests updated to 178 runs (69 in phase 1, 109 in phase 2).
+
+Independent review of the draft and the dev17 code (30 Nov 2026, a separate agent that had not seen the work; it read
+the code, the record, Parts 0 and 1a, ran test_ch6_campaign.py and opened no sealed file). Verdict: not ready to
+deposit. Each finding was checked against the code or the record before it was acted on; all were confirmed.
+- Blocking. (B1) C5 modelled the PV inverters at their PV x1 ratings in every run: ch6_vmodel.inverter_units says it is
+  valid at PV scale 1 only, and the engine multiplies each PV system's kVA by PV_SCALE, which run_ch5 sets after the
+  engine module (and C5) is loaded. At 25 MVA, PV x9 the PV reactive headroom would have been wrong. Fixed: cfg
+  "pv_scale" multiplies the PV ratings and is checked against the engine's PV_SCALE at the first minute (a mismatch
+  disables the planner); a fourth calibration file, the inverter check at 25 MVA (gate 1c's guard marks on
+  CH5R16_C4_pv9_src25_w2), must pass before any C5 or C5-NV run there. The code path was exercised on the open 7 MVA
+  run CH5R17_C4_pv1_src7_w2_uv220 (median 0.14 kvar, 95th percentile 2.58 kvar; no 25 MVA number computed). (B2) The
+  cut order could cut beta0 in U2 against Part 0's response to gate 1b; beta0 in all five fortnights is now never cut.
+- High. (H1) Section 1 called gate 1a passed; the erratum to the second addendum reads it as failed with the matrix as
+  measured. Corrected. (H2) The deposited build could not make the runs and B1 was unpinned: Part 1b now registers that
+  release B1 is dev18 plus the four calibration files and VERSION, checked by tools/manifest_diff.py with the result
+  and B1's manifest SHA-256 recorded before its first run; the cost-rule and tightening-validation code (not yet
+  written) is fingerprinted in Part 2. (H3) The AR(1) forecast is now specified in Part 1b (index, coefficient, scale,
+  where it enters, seed); OFO's design is declared deferred to Part 3 as a deviation from Part 1a Section 12. (H4)
+  RQ2, RQ6 and the D runs of RQ5 are in-sample for C5; Section 16 says so, and Section 1 now lists C4's and C4R's
+  results on D, which make "RQ1 not testable" likely.
+- Medium, all acted on: gate 10 now counts from the first re-plan issued with a forecast and checks finiteness on the
+  quantities of Part 1a Section 4 only; gate 6 (a) needs at least 90 states per run, timing is its verdict and identity
+  is reported beside it, its 30-minute response is a new build with gates repeated; the first scored attempt of every
+  phase 2 gate is the verdict (enforced); the second calibration's use of M1 in place of L2 and the validation in
+  measured-voltage space (as the fourth addendum says) are stated; a run with a disabled planner is not complete;
+  gate 10 gains twelve smoke runs, one per code path the other gate runs do not reach (planner_alone, I2, I3,
+  h24_notail, fc_perfect, the matrix factor, telemetry age, noise, C5-NV, C4E, the flexible envelope, the export
+  envelope); the cost rule's basis, the known development results, the setting rule's lack of a tie band, the price
+  ratio's untuned value, the RQ3 rule written out with the I3 tightening confound, gate 3 as the HVAC arm dropped on
+  Chapter 5 evidence, the export envelope's lack of a step-down and the refusal of a zero export limit, the R16 baseline
+  at 25 MVA, and C5's reconstruction under telemetry age are all stated.
+- Low, acted on: the counts of runs on D, F-6's location and seasons, which tiers keep a partial plan, PC hours (283 by
+  script), terms defined, the order of work, the mechanism arms' side behaviours, C4E's metadata (no setting), the
+  config docstring, check-gate1b now also runs the decay path with tau infinite, metadata checks for the gains and
+  export runs, the forecasts' stepping, the envelope's ramp and knowledge, gate 7b's switch-on, no further development
+  runs after the deposit, C5 side files written in a finally block, two contrasts in the wording. Left for drop B2: the
+  OFO target "sel_c5" resolves to a file tag that ch6_state cannot read.
+
+Commit of dev18. The commit hook stopped it twice, each time on a test expectation, with the code under test
+unchanged. First, test_ch6_c5_p1b required every solved plan to use the perfect-forecast record; the plan at minute
+4,305 reaches minute 4,319, past the record's last finite minute (4,318), and correctly falls back to the registered
+forecast. The test now checks plans whose first step ends inside the record and checks the fallback for the later
+ones. Second, test_ch6_dropa still required ch5_args to refuse C5, as in drop A; dev18 makes planner runs with C4 below
+C5, so the planner arms take C4's driver arguments. The test now checks those arguments and that only drop B2's
+arms (OFO, C5_OFO) are refused.
+
+What waits for the deposit of Part 1b: the calibrations of Section 9 (staging three Chapter 5 results files from the
+PC), release CH6-R1.B1 carrying them, gate 5 on that release, the gate runs (7b, 10), gate 6 (a) on the PC, then
+phase 2a.
+
 ## 4. Open design points
 - D-1. Tier B counts EV, load and PV energy lost but not storage losses. With a full battery under PV
   overvoltage the optimum cycles the battery to turn curtailed PV into losses (test T7: 71.3 kWh against
@@ -1778,8 +1902,8 @@ proposal v2 (I1 in place of I3F, 3ak; the gates), and sets the phase 2 run list.
 | Voltage model M1, gate 1c | Built in B1.dev2; scored on the PC after the third addendum to Part 0 is on OSF |
 | Gate 1b, no-action voltage forecast, back-offs | Scored 25 Nov: FAIL (0 to 1 h band); beta = 0 arm in every evaluation fortnight |
 | Interface layer (I1, I2, I3, I3F), C5-NV, envelope, evening reserve | Built in drop B1 (dev4 to dev11), development runs on D; registered in Part 1b |
-| Gates 3, 5, 6, 7b, 10 | Part 1b, then the PC |
-| Registration Part 1b | Before any run with a planner and before any sealed run is opened |
+| Gates 3, 5, 6, 7b, 10 | Pass marks drafted in Part 1b (3ar); scripts in dev17 (ch6_gates_p2.py); scored after the deposit |
+| Registration Part 1b | Drafted 30 Nov (3ar); to be deposited before any campaign run with a planner, any calibration it governs and any sealed run is opened |
 | Final run names | Done in dev3 (C-19) |
 | Gates 1, 2, 4 | Logged Chapter 5 runs of D (C1 and C4 at 7 MVA) |
 

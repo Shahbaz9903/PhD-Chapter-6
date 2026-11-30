@@ -80,7 +80,8 @@ class Envelope:
         ex = params.get("export_kw")
         self.exp = np.full(n_int, EXPORT_NONE_KW if ex is None else float(ex))
         sd = params["stepdown"]
-        self.days = stepdown_days(params, year_days)
+        # per_week 0 (dev17): no step-down, as at the 25 MVA cell's export-only envelope (registration Part 1b)
+        self.days = stepdown_days(params, year_days) if int(sd.get("per_week", 1)) > 0 else []
         self.events = []                                       # (start minute, end minute)
         nr = int(sd["ramp_intervals"])
         for d in self.days:

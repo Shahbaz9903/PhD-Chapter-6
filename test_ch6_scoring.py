@@ -172,20 +172,30 @@ rb = blk("robustness")
 ok({r["pert"] for r in rb if r["arm"] == "C5" and r["window"] == "D"} == nine and {r["pert"] for r in rb if r["arm"] == "C4R" and r["window"] == "D"} == nine, "nine perturbations for C5 and C4R on D")
 ok({r["pert"] for r in rb if r["arm"] == "C4" and r["window"] == "D"} == {"ks0.5", "ks1.5"} and all(r["target"] == 222 for r in rb if r["window"] == "D"), "C4: two new perturbations; common 222 V target")
 ok({(r["arm"], r["pert"]) for r in rb if r["window"] == "U1"} == {(a, p) for a in ("C5", "C4R", "C4") for p in ("age5", "vn1")} and all(r["target"] == "sel" for r in rb if r["window"] == "U1"), "two harshest at selected settings in U1")
-ok({(r["window"], r["variant"]) for r in blk("interface")} == {(u, v) for u in ("U1", "U2") for v in ("I1_track", "I2_floors", "I3_width0", "I3_width2")}, "interface runs")
-ok({(r["window"], r["variant"]) for r in blk("mechanism")} == {(u, v) for u in ("U1", "U2") for v in ("planner_alone", "beta0", "alpha001", "h24_notail", "no_reserve", "fc_perfect", "fc_ar1")}, "mechanism runs")
+# registration Part 1b Sections 8, 11 and 17: I1 is C5's own interface (its runs are the primary runs); gates_toggled
+# added; beta = 0 in every evaluation fortnight (gate 1b's response)
+ok({(r["window"], r["variant"]) for r in blk("interface")} == {(u, v) for u in ("U1", "U2") for v in ("I2_floors", "I3_width1", "I3_width0", "I3_width2")}, "interface runs")
+ok({(r["window"], r["variant"]) for r in blk("mechanism")} == {(u, v) for u in ("U1", "U2") for v in ("planner_alone", "beta0", "alpha001", "h24_notail", "no_reserve", "fc_perfect", "fc_ar1", "gates_toggled")} | {(u, "beta0") for u in ("U3", "U4", "U5")}, "mechanism runs")
+ok({(r["arm"], r["src"], r["window"], r["variant"], r["pert"]) for r in blk("gates") if r["phase"] == 2} ==
+   {("C5", 7, "G7B", "gate7b_switch_on", ""), ("C4", 7, "G7B", "gate7b_reference", ""), ("C5", 7, "W", "setting1_repeat", ""),
+    ("C5", 7, "SMOKE", "smoke", ""), ("C5", 25, "SMOKE", "smoke", ""), ("C4R", 7, "SMOKE", "smoke", "")}
+   | {("C5", 7, "SMOKE", v, "") for v in ("planner_alone", "I2_floors", "I3_width1", "h24_notail", "fc_perfect", "env_flexible")}
+   | {("C5", 7, "SMOKE", "smoke", p) for p in ("ks0.7", "age5", "vn1")}
+   | {("C5NV", 7, "SMOKE", "smoke", ""), ("C4E", 7, "SMOKE", "env_flexible", ""), ("C5", 25, "SMOKE", "env_export", "")}
+   and sum(1 for r in blk("gates") if r["phase"] == 2) == 18, "phase 2 gate runs (Part 1b Section 14: 2 + 15 + 1)")
 ok({(r["arm"], r["src"], r["pv"], r["window"], r["target"]) for r in blk("source_pv")} ==
    {("C5", 9, 1, "D", 220), ("C5", 9, 1, "D", 222), ("C4R", 9, 1, "D", 220), ("C4R", 9, 1, "D", 222), ("C4", 9, 1, "D", 220),
     ("C5", 25, 9, "D", 222), ("C5", 25, 9, "U1", 222), ("C4R", 25, 9, "D", 222), ("C4R", 25, 9, "U1", 222)}, "stiffer source and PV runs; no 11 MVA")
 ok({(r["arm"], r["window"], r["target"]) for r in blk("c5nv")} == {("C5NV", "D", t) for t in (218, 220, 222, 224)} | {("C5NV", u, "sel") for u in F.EVALUATION}, "C5-NV runs")
 ok({(r["arm"], r["src"], r["variant"]) for r in blk("envelope")} == {(a, 7, v) for a in ("C5", "C5NV", "C4E") for v in ("env_flexible", "env_tight")} | {("C5", 25, "env_export"), ("C4E", 25, "env_export")}, "envelope runs")
 ok(all(r["src"] == 7 and r["pv"] == 1 for r in M if r["block"] not in ("source_pv", "envelope", "gates")), "everything else at 7 MVA, PV x1")
-# re-plans by Section 10 row (numbers typed from the proposal's table)
+# re-plans by Section 10 row (numbers typed from the proposal's table; gates and mechanism as in Part 1b Section 17)
 rp = lambda sel: sum(RUNS.replans(r) for r in M if sel(r))
-ok(rp(lambda r: r["block"] == "gates") == 1920 and rp(lambda r: r["block"] == "development") == 8832, "re-plans: gates 1,920; development 8,832")
+ok(rp(lambda r: r["block"] == "gates") == 96 + 768 + 13 * 192 and rp(lambda r: r["block"] == "development") == 8832, "re-plans: gates 3,360; development 8,832")
+ok(rp(lambda r: r["block"] == "mechanism") == 19 * 1440, "re-plans: mechanism 27,360")
 ok(rp(lambda r: r["block"] == "primary") == 28800 and rp(lambda r: r["block"] == "c5nv") == 12960 and rp(lambda r: r["block"] == "robustness") == 15840, "re-plans: primary, C5-NV, robustness")
-ok(rp(lambda r: True) == 117312, "117,312 re-plans in the core")
+ok(rp(lambda r: True) == 117312 - 1920 + 3360 - 20160 + 27360, "125,952 re-plans in the core (Part 1b)")
 ok(len(RUNS.reused()) == 17, "seventeen reused Chapter 5 runs listed")
-ok(len(M) == 160 and len({r["name"] for r in M}) == 160, "160 core runs with unique names")
-ok(sum(1 for r in M if r["phase"] == 1) == 69 and sum(1 for r in M if r["phase"] == 2) == 91, "phase split")
+ok(len(M) == 178 and len({r["name"] for r in M}) == 178, "178 core runs with unique names")
+ok(sum(1 for r in M if r["phase"] == 1) == 69 and sum(1 for r in M if r["phase"] == 2) == 109, "phase split (Part 1b: 109 in phase 2)")
 print("test_ch6_scoring: %d checks passed" % n_ok)

@@ -17,9 +17,10 @@ _DEF = {
     "U4": (date(2023, 6, 19), 14, "evaluation", "Chapter 5 winter test"),
     "U5": (date(2023, 8, 14), 14, "evaluation", "never"),
 }
-# gate windows (never analysed): smoke runs log 1 to 2 January; the switch-on gate stops one day after
-# the planner switches on for U1, at the start of U1
-_GATE = {"SMOKE": (0, 2880, 0), "G7B": (30240, 31680, 30240)}      # start, end, switch-on
+# gate windows (never analysed), registration Part 1b Section 14: the smoke runs simulate 1 and 2 January and log 2
+# January (the Chapter 5 driver's smoke window), the planner on from minute 0; the switch-on gate logs W (16 to 22
+# January) and stops at the start of U1, with the planner switched on at minute 30,240, as for U1
+_GATE = {"SMOKE": (1440, 2880, 0), "G7B": (21600, 31680, 30240)}      # start, end, switch-on
 EVALUATION = ("U1", "U2", "U3", "U4", "U5")
 UNSEEN = ("U2", "U3", "U5")
 

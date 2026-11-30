@@ -272,6 +272,141 @@ def dev_c5(which, attempt_label, interface="I1", width_mult=1.0, reference="idle
     return rc
 
 
+def _write_c5_files(holder, out_dir, tag, r, c5meta, t0):
+    """The C5 side files of a campaign run: plans, gate log, history record, summary, envelope hook log."""
+    rt = holder.get("rt")
+    if rt is None:
+        return
+    rt.write(os.path.join(out_dir, tag + "_c5_plans.jsonl"))
+    if rt.gating:
+        rt.write_gate(os.path.join(out_dir, tag + "_c5_gate.jsonl"))
+    if r["arm"] != "C4E":
+        rt.write_hist(os.path.join(out_dir, tag + "_c5_hist.npz"))
+    summ = rt.summary()
+    summ.update(holder.get("rec", {}))
+    summ.update({"wall_seconds": time.time() - t0, "arm": r["arm"], "c5": c5meta})
+    if holder.get("hook") is not None:
+        summ["envelope_hook_counts"] = holder["hook"].summary()
+        holder["hook"].write_log(os.path.join(out_dir, tag + "_envelope_hook.jsonl"))
+    with open(os.path.join(out_dir, tag + "_c5_summary.json"), "w", encoding="utf-8") as f:
+        json.dump(summ, f, indent=1, default=str)
+
+
+def campaign_c5(r, a, man):
+    """A registered run of a planner arm (C5, C5-NV) or of C4E (registration Part 1b), made by a release build.
+    C5's configuration comes from ch6_c5_campaign; the planner switches on 24 hours before the logged window.
+    Runs of the stages before Part 2 need --part1b-deposited, the others --part2-deposited, each with the time
+    the author gave for that deposit; drop B2's runs are refused by this build."""
+    import datetime
+    import ch6_c5
+    import ch6_c5_campaign as CC
+    import ch6_kmap
+    import ch6_state
+    stg = ch6_runs.stage2(r)
+    need = "part1b" if stg in ch6_runs.PART1B_STAGES else "part2"
+    when = a.part1b_deposited if need == "part1b" else a.part2_deposited
+    if not when:
+        print("[ch6] ABORT: %s is a run of stage %s and needs --%s-deposited with the deposit's time"
+              % (r["name"], stg, need))
+        return 2
+    ch5_guard, run_ch5 = load_ch5()
+    eng = ch5_guard.input_path("g2b_engine.py", ch5_guard.load_manifest())
+    out_dir = os.path.join(os.path.dirname(str(eng)), "OpenDSS_CSV_Exports", "results")
+    selection = read_selection(out_dir)
+    try:
+        target = int(selection[ch6_runs.sel_key(r["arm"])]["target"]) if r["target"] == "sel" else int(r["target"])
+        setting = CC.run_setting(r, selection) if r["arm"] != "C4E" else CC.SETTING_FOR_GATE_RUNS
+    except Exception as e:
+        print("[ch6] ABORT: %s needs a selection that is not written yet (%s); run ch6_select.py first" % (r["name"], e))
+        return 2
+    tag = ch6_runs.file_tag(r, target, a.attempt)
+    st_now, _, att_now = ch6_state.latest(r, out_dir, selection)
+    if a.attempt == 1 and st_now != "missing":
+        print("[ch6] ABORT: %s already has files (attempt %d: %s); nothing is overwritten" % (r["name"], att_now, st_now))
+        return 2
+    if a.attempt > 1 and not (att_now == a.attempt - 1 and st_now not in ("missing", "complete")
+                              and not ch6_state.is_broken(st_now)):
+        print("[ch6] ABORT: attempt %d is made only after attempt %d has left files and did not end complete "
+              "(now: attempt %d, %s)" % (a.attempt, a.attempt - 1, att_now, st_now))
+        return 2
+    perfect_file = None
+    if r["variant"] == "fc_perfect":
+        prim = ch6_runs.by_name().get("CH6R1_C5_pv%d_src%d_%s_uv%d%s" % (r["pv"], r["src"], r["window"], target,
+                                                                         "_smoke" if r["window"] == "SMOKE" else ""))
+        pst, ptag, _ = ch6_state.latest(prim, out_dir, selection) if prim else ("missing", None, 0)
+        if pst != "complete":
+            print("[ch6] ABORT: fc_perfect needs the complete primary run of %s at %d V (%s)" % (r["window"], target, pst))
+            return 2
+        perfect_file = os.path.join(out_dir, ptag + "_c5_hist.npz")
+    with open(os.path.join(ROOT, "ch6_vmodel_R1.json"), "r", encoding="utf-8") as f:
+        model = json.load(f)
+    k7 = ch6_kmap.load(ch6_kmap.k_file(7, 1))["K"]
+    kc = ch6_kmap.load(ch6_kmap.k_file(int(r["src"]), int(r["pv"])))["K"]
+    scale = float(abs(kc).mean() / abs(k7).mean())
+    pert = ch6_runs.pert_args(r)
+    try:
+        cfg, env, c5meta = CC.config(r, target, setting, engine_path=str(eng), s=model["s_v_per_kvar"],
+                                     curve_v=model["curve_v"], scale_s=scale, out_dir=out_dir, tag=tag, pert_args=pert,
+                                     perturbed_k=run_ch5.perturbed_k, perfect_file=perfect_file)
+    except (ValueError, LookupError, FileNotFoundError) as e:
+        print("[ch6] ABORT: %s" % e)
+        return 2
+    import ch5_adapter
+    base_load = run_ch5.load_module
+    holder = {}
+
+    def load_module(name, path):
+        mod = base_load(name, path)
+        if name == "g2b_engine":
+            if os.path.normcase(os.path.abspath(mod.OUTPUT_DIR)) != os.path.normcase(os.path.abspath(out_dir)):
+                print("[ch6] ABORT: the engine writes to %s, not %s" % (mod.OUTPUT_DIR, out_dir))
+                raise SystemExit(2)
+            rt = ch6_c5.C5Runtime(mod, cfg)
+            holder["rt"] = rt
+            holder["rec"] = rt.install(ch5_adapter)
+            if env is not None:
+                import ch6_envelope
+                hk = ch6_envelope.EnvelopeHook(mod, rt.env, gains=cfg["import_gain"], margin_kw=float(env["margin_kw"]))
+                holder["hook"] = hk
+                holder["rec"]["envelope_hook"] = hk.install(ch5_adapter)
+            print("[ch6] C5 installed: arm %s, setting %d (%s), variant %s, switch-on minute %d, m = %.1f V"
+                  % (r["arm"], setting, json.dumps(CC.SETTINGS[setting]), r["variant"] or "none",
+                     cfg["switch_on_min"], rt.m))
+        return mod
+    run_ch5.load_module = load_module
+    run_ch5.run_tag = lambda *x, **k: tag
+    argv = ch6_runs.ch5_args(r, target)
+    print("[ch6] %s: %s at %d V, window %s (minutes %d to %d), files %s"
+          % (man["version"], r["arm"], target, r["window"], ALL[r["window"]]["start_min"],
+             ALL[r["window"]]["end_min"] - 1, tag))
+    sys.argv = [os.path.join(R18, "run_ch5.py")] + argv
+    t_before = datetime.datetime.now().isoformat(timespec="seconds")
+    t0 = time.time()
+    rc = None
+    try:
+        rc = run_ch5.main()
+    finally:                                         # the C5 files are written even if the driver raises
+        _write_c5_files(holder, out_dir, tag, r, c5meta, t0)
+    rt = holder.get("rt")
+    cosim = sys.modules.get("g2b_engine")
+    if cosim is None or rc not in (0, 1):
+        return rc
+    mpath = os.path.join(cosim.OUTPUT_DIR, tag + "_meta.json")
+    if os.path.isfile(mpath) and rt is not None:
+        with open(mpath, "r", encoding="utf-8") as f:
+            meta = json.load(f)
+        if meta.get("run") == tag and "ch6" not in meta and str(meta.get("started", "")) >= t_before:
+            meta["ch6"] = {"version": man["version"], "git_commit": man["git_commit"],
+                           "manifest_sha256": ch6_guard.sha256(os.path.join(ROOT, ch6_guard.MANIFEST)),
+                           "matrix_name": r["name"], "arm": r["arm"], "block": r["block"], "window": r["window"],
+                           "target_v": target, "stage": ch6_runs.stage2(r), "attempt": a.attempt,
+                           "c5": c5meta, "ch5_args": argv, "deposit_given": {need: when},
+                           "selection_used": {k: selection.get(k) for k in ("C4", "C4R", "C5", "C5NV") if k in selection}}
+            with open(mpath, "wb") as f:
+                f.write((json.dumps(meta, indent=1, default=str) + "\n").encode("utf-8"))
+    return rc
+
+
 def main():
     ap = argparse.ArgumentParser(description="Chapter 6 run driver (drop A)")
     ap.add_argument("--run", help="a run name of the registered matrix (python ch6_campaign.py list)")
@@ -325,6 +460,10 @@ def main():
     ap.add_argument("--plan-traj", default="off", choices=("on", "off"),
                     help="with --dev-c5 (planner on): write every plan's whole horizon to <tag>_c5_traj.jsonl "
                          "(dev12; diagnostic, no change of behaviour; default off)")
+    ap.add_argument("--part1b-deposited", default=None,
+                    help="the time the author gave for the OSF deposit of registration Part 1b (planner runs before Part 2)")
+    ap.add_argument("--part2-deposited", default=None,
+                    help="the time the author gave for the OSF deposit of registration Part 2 (planner runs after it)")
     a = ap.parse_args()
     if a.dev_c5:
         if a.run or a.check:
@@ -349,11 +488,16 @@ def main():
         print("[ch6] ABORT: %s is not a run of the registered matrix" % a.run)
         return 2
     r = runs[a.run]
+    if r["arm"] in ch6_runs.PLANNER_RUN_ARMS:
+        return campaign_c5(r, a, man)
     if r["arm"] not in ch6_runs.DROP_A_ARMS:
-        print("[ch6] ABORT: arm %s needs the planner release (drop B)" % r["arm"])
+        print("[ch6] ABORT: arm %s belongs to drop B2, which this build does not hold" % r["arm"])
         return 2
-    if r["window"] not in _LABEL:
-        print("[ch6] ABORT: window %s is not a drop A window" % r["window"])
+    if r["window"] not in _LABEL and r["window"] not in ("G7B", "SMOKE"):
+        print("[ch6] ABORT: window %s is not a window of this build" % r["window"])
+        return 2
+    if r["phase"] == 2 and not a.part1b_deposited:
+        print("[ch6] ABORT: %s is a phase 2 run and needs --part1b-deposited with the deposit's time" % r["name"])
         return 2
     ch5_guard, run_ch5 = load_ch5()
     eng = ch5_guard.input_path("g2b_engine.py", ch5_guard.load_manifest())
@@ -424,7 +568,7 @@ def main():
             meta["ch6"] = {"version": man["version"], "git_commit": man["git_commit"],
                            "manifest_sha256": ch6_guard.sha256(os.path.join(ROOT, ch6_guard.MANIFEST)),
                            "matrix_name": r["name"], "arm": r["arm"], "block": r["block"],
-                           "window": r["window"], "target_v": target, "stage": ch6_runs.stage(r),
+                           "window": r["window"], "target_v": target, "stage": ch6_runs.stage(r) or ch6_runs.stage2(r),
                            "attempt": a.attempt,
                            "c4r": c4r_rec, "ch5_args": argv,
                            "selection_used": {k: selection.get(k) for k in ("C4", "C4R") if k in selection}}

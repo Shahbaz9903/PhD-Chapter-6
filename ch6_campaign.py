@@ -12,6 +12,9 @@ campaign stops at the first run that does not end "complete" (a failed building 
 INVALID), and when a file named STOP_CH6 exists in this folder. Nothing is deleted or overwritten: with
 --retry such a run is made again under a new name (suffix _a2, then _a3) and its earlier files stay.
 Stages after "gates" start only when gates 7a and 8 have been scored PASS (ch6_gates.py).
+Phase 2 (registration Part 1b): stages p2_gates, c5_W, p2_gates_repeat, c5_D, c5nv_D (with --part1b-deposited TIME),
+then primary, seeds, c5nv, robustness, interface, mechanism, mechanism_perfect, source_pv, envelope (with
+--part2-deposited TIME as well); each needs the gates NEEDS2 lists scored PASS (ch6_gates_p2.py).
 This script computes no KPI: runs of stage "sealed" are checked for completion and twin health only.
 """
 import argparse
@@ -24,6 +27,10 @@ import time
 ROOT = os.path.dirname(os.path.abspath(__file__))
 STOP_FILE = os.path.join(ROOT, "STOP_CH6")
 STAGES = ("gates", "c4r_W", "c4r_D", "sealed")
+# phase 2 (registration Part 1b Section 17): stages, and the gates that must be recorded before each
+NEEDS2 = {"p2_gates": ("7a", "8"), "p2_gates_perfect": ("7a", "8"), "c5_W": ("7a", "8", "7b", "10", "6a"), "p2_gates_repeat": ("7a", "8", "7b", "10", "6a"),
+          "c5_D": ("7a", "8", "7b", "10", "6a"), "c5nv_D": ("7a", "8", "7b", "10", "6a")}
+SCORED2 = {"c5_D": ("6b",), "c5nv_D": ("6b",)}        # gate 6 (b) scored, whatever its result (its response lets runs go on)
 
 import ch6_guard                                    # noqa: E402
 import ch6_runs                                     # noqa: E402
@@ -44,23 +51,57 @@ def cmd_list(out_dir):
     sel = run_ch6.read_selection(out_dir)
     n = {}
     print("%-58s %-7s %5s  %s" % ("run", "stage", "days", "state"))
-    for r in ch6_runs.phase1():
+    for r in ch6_runs.phase1() + ch6_runs.phase2():
         st, tag = state(r, out_dir, sel)
         n[st] = n.get(st, 0) + 1
-        print("%-58s %-7s %5d  %s" % (r["name"], ch6_runs.stage(r), ALL[r["window"]]["sim_days"], st))
+        print("%-58s %-7s %5d  %s" % (r["name"], ch6_runs.stage(r) or ch6_runs.stage2(r), ALL[r["window"]]["sim_days"], st))
     print("\n" + ", ".join("%d %s" % (v, k) for k, v in sorted(n.items())))
     print("results folder: %s" % out_dir)
     return 0
 
 
-def cmd_run(out_dir, stage, max_runs, retry=False):
-    if stage != "gates" and not gates_passed(out_dir):
+def _scored(out_dir, gates):
+    try:
+        with open(os.path.join(out_dir, GATE_RECORD), "r", encoding="utf-8") as f:
+            have = {e["gate"] for e in json.load(f) if e.get("result") in ("PASS", "FAIL")}
+        return all(g in have for g in gates)
+    except Exception:
+        return False
+
+
+def cmd_run(out_dir, stage, max_runs, retry=False, part1b=None, part2=None):
+    phase2 = stage in ch6_runs.STAGES2
+    if phase2:
+        need = NEEDS2.get(stage, ("7a", "8", "7b", "10", "6a"))
+        if not gates_passed(out_dir, need):
+            print("[campaign] STOP: gates %s must be scored PASS before stage %s (registration Part 1b Section 17)"
+                  % (", ".join(need), stage))
+            return 1
+        if not _scored(out_dir, SCORED2.get(stage, ())):
+            print("[campaign] STOP: gate 6 (b) must be scored before stage %s" % stage)
+            return 1
+        if stage in ch6_runs.PART1B_STAGES and not part1b:
+            print("[campaign] STOP: stage %s needs --part1b-deposited with the time of that deposit" % stage)
+            return 1
+        if stage not in ch6_runs.PART1B_STAGES and not part2:
+            print("[campaign] STOP: stage %s comes after Part 2 and needs --part2-deposited with its time" % stage)
+            return 1
+        if stage == "b2":
+            print("[campaign] STOP: drop B2 is not in this build")
+            return 1
+    elif stage != "gates" and not gates_passed(out_dir):
         print("[campaign] STOP: gates 7a and 8 must both be scored PASS before stage %s "
               "(python ch6_gates.py 7a, then python ch6_gates.py 8)" % stage)
         return 1
-    todo = ch6_runs.phase1(stage)
+    todo = ch6_runs.phase2(stage) if phase2 else ch6_runs.phase1(stage)
     made = 0
     for r in todo:
+        if phase2:
+            import ch6_c5_campaign
+            why = ch6_c5_campaign.barred(r)
+            if why:
+                print("[campaign] %s is not made: %s (registration Part 1b Section 9)" % (r["name"], why))
+                continue
         sel = run_ch6.read_selection(out_dir)
         st, tag, attempt = latest(r, out_dir, sel)
         if st == "complete":
@@ -80,7 +121,7 @@ def cmd_run(out_dir, stage, max_runs, retry=False):
                 print("[campaign] STOP: %s did not end complete in %d attempts" % (r["name"], attempt))
                 return 1
             attempt += 1
-            target = int(sel[r["arm"]]["target"]) if r["target"] == "sel" else int(r["target"])
+            target = int(sel[ch6_runs.sel_key(r["arm"])]["target"]) if r["target"] == "sel" else int(r["target"])
             tag = ch6_runs.file_tag(r, target, attempt)
         if os.path.exists(STOP_FILE):
             print("[campaign] STOP_CH6 found: stopping before %s" % r["name"])
@@ -100,8 +141,12 @@ def cmd_run(out_dir, stage, max_runs, retry=False):
                   % (tag, MAX_LAUNCHES, os.path.join(out_dir, tag + "_console")))
             return 1
         with open(log, "x", encoding="utf-8", errors="replace") as fh:
-            rc = subprocess.call([sys.executable, os.path.join(ROOT, "run_ch6.py"), "--run", r["name"],
-                                  "--attempt", "%d" % attempt], cwd=ROOT, stdout=fh, stderr=subprocess.STDOUT)
+            cmd = [sys.executable, os.path.join(ROOT, "run_ch6.py"), "--run", r["name"], "--attempt", "%d" % attempt]
+            if phase2 and part1b:
+                cmd += ["--part1b-deposited", part1b]
+            if phase2 and part2:
+                cmd += ["--part2-deposited", part2]
+            rc = subprocess.call(cmd, cwd=ROOT, stdout=fh, stderr=subprocess.STDOUT)
         st, tag_now, _ = latest(r, out_dir, run_ch6.read_selection(out_dir))
         mins = (time.time() - t0) / 60.0
         if rc != 0 or st != "complete" or tag_now != tag or not twin_ok(out_dir, tag):
@@ -118,7 +163,9 @@ def cmd_run(out_dir, stage, max_runs, retry=False):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("command", choices=("list", "run"))
-    ap.add_argument("--stage", choices=STAGES)
+    ap.add_argument("--stage", choices=STAGES + ch6_runs.STAGES2)
+    ap.add_argument("--part1b-deposited", default=None, help="phase 2: the time the author gave for the Part 1b deposit")
+    ap.add_argument("--part2-deposited", default=None, help="phase 2 after Part 2: the time of the Part 2 deposit")
     ap.add_argument("--max", type=int, default=None)
     ap.add_argument("--retry", action="store_true",
                     help="make again, under a new name, a run whose latest attempt did not end complete")
@@ -136,7 +183,7 @@ def main():
         print("[campaign] ABORT: %s is a development build; campaign runs are made with a release build only"
               % man.get("version"))
         return 2
-    return cmd_run(out_dir, a.stage, a.max, a.retry)
+    return cmd_run(out_dir, a.stage, a.max, a.retry, a.part1b_deposited, a.part2_deposited)
 
 
 if __name__ == "__main__":
