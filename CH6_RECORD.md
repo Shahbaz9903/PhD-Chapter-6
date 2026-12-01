@@ -1870,6 +1870,17 @@ comparator runs were made without the envelope, so the main comparison under the
 runs with the envelope, or C5 reported as carrying a constraint the comparators did not). No code is written until the
 author approves the design.
 
+## 3at. The integrated C5 design approved (2 Dec 2026)
+docs/C5_INTEGRATED_DESIGN.md was given to the author with four open decisions; his answers, before any code:
+(1) the envelope as a block in all five evaluation fortnights with C5, C4E and a new comparator C4R-E, with Part 1a's
+primary comparison left like for like without the envelope; (2) the comfort tier T after the voltage target and the
+hedge, before cost; (3) the planned HVAC event as a floor C4 may deepen; (4) pre-cooling only where measured rows exist.
+Read after the answers: the workbook Fb_Lookup_Table_v5.xlsx (staged from Downloads\Ch4_Fb_v5, SHA-256 equal to the
+Chapter 5 manifest's 114d510abf9d88db...) holds SBRC summer rows for modes 1 and 2 (setpoint 2 and 1 K below the
+Chapter 3 baseline, mode 3), so pre-cooling is in for SBRC in summer, as a load increase; none for Enterprise 1. The
+design states that a pre-cool followed by a shed cannot be valued with the surface. Next: the checks P1, P2 and T1 and
+the build, each check's pass mark written here before it is scored.
+
 ## 4. Open design points
 - D-1. Tier B counts EV, load and PV energy lost but not storage losses. With a full battery under PV
   overvoltage the optimum cycles the battery to turn curtailed PV into losses (test T7: 71.3 kWh against
