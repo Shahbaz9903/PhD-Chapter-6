@@ -1843,6 +1843,33 @@ What waits for the deposit of Part 1b: the calibrations of Section 9 (staging th
 PC), release CH6-R1.B1 carrying them, gate 5 on that release, the gate runs (7b, 10), gate 6 (a) on the PC, then
 phase 2a.
 
+## 3as. The author's decision: C5 to become a fully integrated G2B controller before Part 1b (2 Dec 2026, 08:09 AEDT)
+The author asked how C5 is a fully integrated grid-to-building controller, and stated that he had repeatedly asked to
+confirm that it is one. As frozen at dev16 and drafted in Part 1b it is not: its plan reaches C4 as battery power only
+(I1); HVAC events were moved to a gated arm and are not built; the planner has no PV lever (3q); the DNSP envelope runs
+in one block only (3aq). Each of these was recorded as a deviation when it was made, but their combined effect on the
+scope the author set on 25 Nov (3q: "an integrated G2B controller that optimises a range of variables, not voltages
+alone") was not stated to him before Part 1b was drafted. That omission is Claude's.
+
+Answers given by the author, before any design text or code for them was written:
+1. Route: C5 is rebuilt as the integrated controller first; Part 1b is deposited after, with the integrated C5 as the
+   main arm. The dev16 freeze (3an, 3ap) is lifted for this mechanism only; the lifting is a deviation of record, made
+   before any evaluation data exist (the 59 sealed runs stay sealed; no planner run has been made outside D and 1 to 2
+   January).
+2. HVAC and thermal comfort: through the Chapter 4 flexibility surface, consumed by the planner (as in the October
+   design), limited to the seasons the surface covers (F-6).
+3. Grid services: the DNSP connection-point envelope in the main runs (import limit with the unannounced step-down at
+   7 MVA; export limit at 25 MVA).
+4. PV: a curtailment cap set by the planner through a run-time hook; the inverters' volt-var and volt-watt (Layer 1)
+   unchanged.
+
+Consequences, stated now and settled in the design to come: the draft of Part 1b (3ar) is to be revised; drop B1 gains
+new development builds after dev18; new gates (the surface in the planner, the PV hook, re-plan time with HVAC
+decisions) and new registered quantities (comfort, PV curtailed, envelope compliance) are needed; the sealed
+comparator runs were made without the envelope, so the main comparison under the envelope needs a decision (comparator
+runs with the envelope, or C5 reported as carrying a constraint the comparators did not). No code is written until the
+author approves the design.
+
 ## 4. Open design points
 - D-1. Tier B counts EV, load and PV energy lost but not storage losses. With a full battery under PV
   overvoltage the optimum cycles the battery to turn curtailed PV into losses (test T7: 71.3 kWh against
