@@ -305,3 +305,20 @@ Nothing is edited in place after a tag.
   export limit at 25 MVA; check-gate1b reproduces gate 1b's tables. ch6_envelope.py: per_week 0 (no step-down).
 - Tests: test_ch6_c5_p1b.py and test_ch6_campaign.py (new); matrix tests updated.
 - Campaign runs still need a release build, which is made after the calibrations (Part 1b Section 9).
+
+## Record only (2 Dec 2026): CH6_RECORD.md 3as, 3at; docs/C5_INTEGRATED_DESIGN.md
+- 3as: the author's decision to make C5 a fully integrated G2B controller before Part 1b is deposited.
+- 3at and docs/C5_INTEGRATED_DESIGN.md: the integrated design, approved with four decisions.
+
+## CH6-R1.B1.dev19 (2 Dec 2026, development): the PV output cap
+- ch6_pvcap.py (new): the PV cap hook on PVInterpolator.get_all_pu and get_all_kw (modes plan, identity, test).
+- ch6_c5.py cfg "pv_cap" (and "pv_k", "import_gain_pv"): available and delivered PV recorded; with mode plan, PV
+  columns (the battery column at each PV bus) and the forecast available PV in the planner, and the plan's curtailment
+  of the current step handed over as a cap per PV bus; the withheld PV in the reconstruction, the gates' operating
+  point and the no-action import. Off by default: unchanged behaviour.
+- ch6_planner.py: PV import gain in the feeder-head row (import_gain "pv", default 1.0).
+- ch6_import_gains.pv_gain (0.966 from the registered fit). ch6_kpi.g2b: comfort degree-hours and PV removed.
+- ch6_pvprobe.py (new): the PV probe and the P2 scorer. ch6_p1.py (new): the P1 scorer.
+- run_ch6.py --pv-cap, --dev-pvprobe.
+- Tests: test_ch6_pvcap.py (new).
+- Record 3au (this build; the pass marks of P1 and P2, fixed before either is run); design Section 6 corrected.

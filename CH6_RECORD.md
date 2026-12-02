@@ -1881,6 +1881,72 @@ Chapter 3 baseline, mode 3), so pre-cooling is in for SBRC in summer, as a load 
 design states that a pre-cool followed by a shed cannot be valued with the surface. Next: the checks P1, P2 and T1 and
 the build, each check's pass mark written here before it is scored.
 
+## 3au. Build CH6-R1.B1.dev19: the PV output cap; checks P1 and P2 fixed before they are scored (2 Dec 2026; development)
+dev19 builds the PV lever of the integrated C5 (docs/C5_INTEGRATED_DESIGN.md Section 2.3). HVAC through the surface,
+the HVAC floor and the comfort tier are dev20. With the new option off, every command, plan and record is as in dev18
+(test_ch6_pvcap.test_identity_and_defaults); the summary gains the keys "pv_cap" and "planned_pv_cut_now_kwh".
+- ch6_pvcap.py (new): the hook. It replaces PVInterpolator.get_all_pu and get_all_kw in the run's process, the two
+  methods through which the engine reads the available PV before the controller acts, so the irradiance written, the
+  batteries' self-consumption signals, the inverters' volt-var headroom and the volt-watt all see the capped power.
+  One cap per PV bus (11, 12, 17); where a bus's available PV exceeds its cap, its systems are scaled by one factor so
+  the bus delivers the cap; elsewhere the engine's values pass unchanged. A cap set in minute t acts from minute t + 1.
+  Modes plan, identity (P1 (a)) and test (P1 (b)). Rows per capped minute; energy removed per bus.
+- ch6_c5.py cfg "pv_cap": C5 records per PV bus the available PV ("pv_bus", the forecast's input as before) and the
+  delivered PV ("pv_del"). With mode plan the planner gets one PV column per PV bus, the measured column of the battery
+  at that bus (the mean of MikeCodd and SciSpace at bus 12), the curtailment bounded by the forecast available PV, in
+  tier B and in the feeder-head balance; for each bus whose current-step curtailment is at least 0.5 kW, the cap is
+  the forecast available PV less the curtailment. With any mode the withheld PV is a lever in the reconstruction of
+  the no-action voltage, in the gates' operating point and in the no-action import. cfg "pv_k" replaces a bus's column
+  by a measured one.
+- ch6_planner.py: the PV import gain g_pv in the feeder-head row (static import_gain "pv"; 1.0 before, and unused
+  without PV columns). ch6_import_gains.pv_gain: 0.966, minus the coefficient of pv_total_kw in the registered fit
+  (CH5R17_C4_pv1_src7_w2, SHA-256 a214c530...), rounded as the other gains are.
+- ch6_kpi.g2b: comfort per building (degree-hours outside 21 to 26 degC, 08:00 to 18:00, the engine's own band and
+  hours, checked against g2b_engine.py's text by the test), PV removed by the volt-watt and by the cap.
+- ch6_pvprobe.py (new): the PV probe and the P2 scorer. ch6_p1.py (new): the P1 scorer. run_ch6.py --pv-cap
+  {off, plan, identity, test} and --dev-pvprobe {7, 9, 25}.
+- Tests: test_ch6_pvcap.py (new; 210 checks).
+
+Limits of the lever as built, stated before any run: M1 has no volt-watt; the PV units' reactive headroom in the
+planner is that of the uncapped forecast (a cap only raises it); the cap is in kW from a persistence forecast, so on a
+day sunnier than the forecast it withholds more than the plan's curtailment (logged as energy removed); the one-minute
+lag between the cap's decision and its effect.
+
+Correction to the design text. Section 6 of the design said that under a cap the PV output is "the lower of the cap
+and the volt-watt output". The engine's volt-watt scales the irradiance it is given, so with the hook the PV written
+is min(cap, available) times (1 - vw). The pass mark of P1 below is written for what the engine does; Section 6 of
+the design is corrected to match.
+
+Pass marks, fixed here before either check is run or scored.
+
+P1, the hook on the plant. Three development runs of dev19 at 25 MVA, PV x9 on the smoke window (the cell where PV is
+large): R (--dev-c5 smoke25 --label p1_ref, no hook), I (--label p1_id --pv-cap identity), T (--label p1_test --pv-cap
+test: every PV bus capped at half its rating from 10:00 to 14:00 each day). Scored by ch6_p1.py.
+- (a) I's results file is R's byte for byte (SHA-256), and I's plan records equal R's apart from solve times.
+- (b1) In every row of T's hook log each capped bus delivers the lower of its cap and its available PV (to 1e-5 kW).
+- (b2) In every minute of T's results file the engine's PV columns (pv_bus17_kw, pv_bus12_kw, pv_total_kw) equal the
+  hook's delivered PV where the hook has a row (to 1e-4 kW), and R's values bit for bit where it has none.
+- (b3) In every minute the cap binds, each binding bus's solved PV (side log final_pv_bus<b>_solved_kw of the next
+  row, which holds that minute's final solve) is at most its delivered PV times 1.005 plus 0.1 kW. The ratio of solved
+  to delivered PV is reported, not judged.
+P1 passes if all four hold. If it fails, the hook is not used in any planner run until the cause is found and a new
+build passes P1 on new runs; the failed result stays recorded.
+
+P2, the PV columns. One probe run per cell used in Part 1b, at 7 MVA PV x1, 9 MVA PV x1 and 25 MVA PV x9
+(--dev-pvprobe 7, 9, 25): controller C0, --probe-every 5, the smoke window, as Chapter 5 Block E measured the
+registered matrices, with each PV bus probed after the adapter's probe in every probe minute in which the bus has at
+least 1 kW of PV (+/- 50 kW of the bus's PV, lowered no further than zero; dP the solved change). Scored by
+ch6_pvprobe.py with the registered estimator (median of dV/dP over samples with |dP| >= 10 kW, both directions)
+against the column C5 uses for that bus at that cell, by Chapter 5's Gate 4 rule: own-bus term within 5 %, every
+cross term within 0.05 times the own-bus term (absolute), at least 30 samples on every bus.
+- A bus and cell that pass: C5 uses the battery column there, as built.
+- A bus and cell that fail: C5 uses the measured PV column from that probe run there (cfg "pv_k", from
+  ch6_pvprobe.measured_columns), recorded as a deviation with the probe log's SHA-256. The battery column is not
+  tried again on other data. With fewer than 30 samples the bus is not scored and the PV lever is not used at that
+  cell until a longer probe run is fixed here and made.
+Neither check uses any evaluation data or any sealed run. The planner runs with the PV lever on D (Section 6 of the
+design) wait for both.
+
 ## 4. Open design points
 - D-1. Tier B counts EV, load and PV energy lost but not storage losses. With a full battery under PV
   overvoltage the optimum cycles the battery to turn curtailed PV into losses (test T7: 71.3 kWh against

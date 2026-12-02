@@ -1,6 +1,7 @@
 # C5 as an integrated grid-to-building controller: design for approval
 
-Status: approved by the author on 2 December 2026 (decisions in Section 10). Nothing here is built or run yet. It answers the author's decisions of 2 December
+Status: approved by the author on 2 December 2026 (decisions in Section 10). The PV lever is built in dev19 (CH6_RECORD.md
+3au; checks P1 and P2 not yet run); nothing else here is built or run yet. It answers the author's decisions of 2 December
 (CH6_RECORD.md 3as): C5 is rebuilt as an integrated grid-to-building (G2B) controller before registration Part 1b is
 deposited; HVAC and thermal comfort through the Chapter 4 flexibility surface; the DNSP connection-point envelope in
 the main runs; a PV curtailment cap set by the planner through a run-time hook, with the inverters' Layer 1 unchanged.
@@ -24,7 +25,7 @@ correcting every minute from measured voltage.
 | EV curtailment | kW per step, at most 80 % of the forecast | matrix column `ev` | floor on C4's EV limit (I2) | built (I2), not in the main arm |
 | Load shed | kW per step, at most the responsive fraction | matrix column `resp_dr` | floor on C4's demand-response state (I2) | built (I2), not in the main arm |
 | HVAC events, SBRC and Enterprise 1 | binary event starts by mode and duration | matrix columns `sbrc_hvac`, `ent1_hvac` | floor on C4's HVAC mode | new |
-| PV output cap | kW cap per PV system per step | a PV column per PV bus (Section 2.3) | run-time cap on available PV | new |
+| PV output cap | kW cap per PV bus per step | a PV column per PV bus (Section 2.3) | run-time cap on available PV | built (dev19), checks P1 and P2 pending |
 
 ### 2.1 HVAC through the Chapter 4 surface
 
@@ -118,10 +119,15 @@ removed), and every rule of Part 0 and Part 1a.
 Each has its pass mark written in CH6_RECORD.md before it is scored; a failed check stays failed.
 
 - P1, PV hook identity: with the cap at the available power, a run is identical byte for byte to the run without the
-  hook; with a cap, PV output equals the lower of the cap and the volt-watt output, minute by minute.
-- P2, PV column: the proposed column against the voltage change in minutes when PV output stepped on its own
-  (volt-watt events in CH5R16_C4_pv9_src25_w2, as F-7 read the other levers), or a short probe run if too few such
-  minutes exist.
+  hook; with a cap, the PV the engine is given is the lower of the cap and the available PV, minute by minute, and the
+  volt-watt then scales that capped power (so the PV written is min(cap, available) times (1 - vw); corrected in
+  3au from "the lower of the cap and the volt-watt output"). Pass marks in 3au.
+- P2, PV column: measured by a PV probe run per cell (7 MVA PV x1, 9 MVA PV x1, 25 MVA PV x9), as Chapter 5 Block E
+  measured the matrices, and judged by Gate 4's rule against the battery column; a bus that fails takes its measured
+  column. Log regression on volt-watt events was not used: the PV systems follow the same sun (two share one profile
+  file), so their outputs are expected to be nearly collinear in the logs, which would leave the three buses' columns
+  poorly separated.
+  Pass marks in 3au.
 - S1, surface in the plan: the planner's event predictions logged against delivered HVAC power on the development
   runs (the October design's contribution 2: each event's prediction against its delivery).
 - T1, re-plan time with HVAC event binaries: offline, on states dumped from dev16, before any run; then gate 6 as

@@ -55,7 +55,8 @@ Interfaces (cfg "interface"; the plan, the corrector and everything else are the
   width sensitivity. With width_mult 0 the corridor is an SoC reference.
 
   PV curtailment is not passed to C4: C4 has no PV actuator (PV is curtailed only by the inverters' volt-watt
-  response) and the registered matrix has no PV lever, so the planner's PV curtailment variables stay at zero.
+  response) and the registered matrix has no PV lever, so without the PV cap below the planner's PV curtailment
+  variables stay at zero.
 
 With no plan (before switch-on, or a failed solve) every interface leaves C4's decisions and capabilities as the
 engine and adapter give them, so a C5 run equals a C4 run up to switch-on (gate 7b).
@@ -130,6 +131,28 @@ Campaign options (dev17, registration Part 1b; each off by default, and with all
        that standard deviation (V) is added to every voltage C5 records, one draw per bus and minute in C5's bus order
        from numpy default_rng(seed), a stream of C5's own.
 write_hist writes the history record (the reconstructed no-action voltage and the other forecast inputs, by minute).
+
+PV output cap (cfg "pv_cap", dev19; default off; docs/C5_INTEGRATED_DESIGN.md Section 2.3, CH6_RECORD.md 3au). The hook
+of ch6_pvcap.py is installed before C5's own PV reader, so C5 records, per PV bus and minute, the available PV (the
+engine's profile: "pv_bus", the forecast's input and the no-action reference) and the PV the plant was given
+("pv_del", capped, before the volt-watt). cfg pv_cap {"mode": "plan" | "identity" | "test", "min_kw" (0.5),
+"window_h", "frac" (test)}; with mode "plan" the PV cap is a planner lever:
+  - the planner's PV columns Kpv (one per PV bus, 11, 12 and 17) are the measured column of the battery at that bus
+    (the mean of MikeCodd and SciSpace at bus 12), unless cfg "pv_k" gives a measured PV column; a PV kW and a battery
+    kW are both net injection at the bus. Checked by P2 before any planner run uses it;
+  - the curtailment cpv of each PV bus is bounded by its forecast available PV (same-day-type persistence, the mean
+    over the step), costs energy in tier B beside EV and shed, and enters the feeder-head balance with cfg
+    "import_gain_pv" (ch6_import_gains.pv_gain: 0.966 at 7 MVA, PV x1);
+  - the PV units' reactive headroom in the planner stays that of the uncapped forecast (the lowest headroom: a cap
+    only raises it); a limit of the model, as the volt-watt is (M1 has no volt-watt);
+  - hand-over: for every PV bus whose current-step curtailment is at least min_kw, the cap is the forecast available
+    PV less the curtailment (kW). C5 sets it in each minute the plan is in force, and the hook applies it from the
+    next minute's PV read (the engine reads PV before the controller acts). With no plan there is no cap.
+With any mode the cap's withheld PV (available less delivered) is a lever in the reconstruction of the no-action
+voltage and in the gates' operating point (minus Kpv times the withheld kW), the plant's PV headroom is taken at the
+delivered power and the no-action headroom at the available power, and the no-action import removes the withheld PV
+times the PV gain. Where the cap does not bind, the withheld PV is exactly zero and every number is as without the
+hook (mode "identity" checks this on the plant: P1 (a)).
 """
 import collections
 import dataclasses
@@ -203,6 +226,23 @@ class C5Runtime:
                   "base": np.full(n, nan), "grid": np.full(n, nan), "v0": np.full((n, B), nan),
                   "pv_bus": np.full((n, len(self.pv_u)), nan), "noact_imp": np.full(n, nan)}
         self.pv_last = None
+        # PV output cap (dev19; module text): "pv_bus" holds the AVAILABLE PV per PV bus (the forecast's input and the
+        # no-action reference), "pv_del" what the plant was given after the cap (before the volt-watt)
+        self.h["pv_del"] = self.h["pv_bus"] if not cfg.get("pv_cap") else np.full((n, len(self.pv_u)), nan)
+        self.pvcap_cfg = dict(cfg["pv_cap"]) if cfg.get("pv_cap") else None
+        self.pvcap = None
+        self.pv_lever = self.pvcap_cfg is not None and self.pvcap_cfg.get("mode") == "plan"
+        if self.pvcap_cfg is not None:
+            import ch6_pvcap
+            if self.pvcap_cfg.get("mode") not in ch6_pvcap.MODES:
+                raise ValueError("pv_cap: mode must be one of %s" % (ch6_pvcap.MODES,))
+            self.pv_min_kw = float(self.pvcap_cfg.get("min_kw", 0.5))
+            if not self.pv_min_kw >= 0.0:
+                raise ValueError("pv_cap: min_kw must be >= 0")
+            self.g_pv = float(cfg.get("import_gain_pv", 1.0))
+            if not 0.0 < self.g_pv <= 1.5:
+                raise ValueError("import_gain_pv must lie in (0, 1.5]")
+        self.n_pv = {"cap_set_minutes": 0}
         self.shadow = {}
         self.plan = None
         self.plans = []
@@ -346,10 +386,21 @@ class C5Runtime:
         if self.v_noise_sd < 0:
             raise ValueError("v_noise_sd_v must be >= 0")
         self._rng = np.random.default_rng(int(cfg.get("v_noise_seed", 2))) if self.v_noise_sd > 0 else None
+        if self.pvcap_cfg is not None:                    # after k_factor: the PV columns come from C5's copy of the matrix
+            self.Kpv, self.kpv_src = self._pv_columns(cfg.get("pv_k"))
 
     # ------------------------------------------------------------------ installation
     def install(self, adapter_module):
         cos, rt = self.cosim, self
+        pv_rec = None
+        if self.pvcap_cfg is not None:                     # installed first: C5's reader below sees the capped power
+            import ch6_pvcap
+            pc = self.pvcap_cfg
+            self.pvcap = ch6_pvcap.PVCap(cos, pc["mode"], window_h=pc.get("window_h"), frac=pc.get("frac"))
+            pv_rec = self.pvcap.install()
+            if [self.units[i]["bus"] for i in self.pv_u] != [b for b in self.pvcap.buses]:
+                raise ValueError("the PV buses of the model (%s) are not the engine's (%s)"
+                                 % ([self.units[i]["bus"] for i in self.pv_u], self.pvcap.buses))
         orig_tou = cos.BESSController.tou_step
         orig_call = adapter_module.Ch5Controller.__call__
         orig_pv = cos.PVInterpolator.get_all_kw
@@ -404,7 +455,8 @@ class C5Runtime:
                     dec = rt._alone(dec, bess_list, bg, unit_of)
                 return orig_apply2(self_ad, dec, minute, bess_list, ev, resp_mgr, bg)
             adapter_module.Ch5Controller._apply = apply_alone
-        return {"installed": True, "interface": self.interface, "reference": self.reference,
+        return {"installed": True, "interface": self.interface, "reference": self.reference, "pv_cap": pv_rec,
+                "pv_lever": self.pv_lever, "pv_columns": getattr(self, "kpv_src", None),
                 "tier_order": str(self.cfg.get("tier_order", "services_first")), "switch_on_min": self.switch_on, "m": self.m,
                 "voltage_rows": bool(self.cfg.get("voltage_rows", True)), "corridor_half_width_kwh":
                 [float(x) for x in self.w] if self.corridor else None, "tube_tighten": self.tighten,
@@ -459,7 +511,8 @@ class C5Runtime:
             self.g_ramp_frac = float(cond.cfg.bess_ramp_frac) if cond is not None else 0.10
         if (self.plan is None or self.cur_minute < self.switch_on or self.override_now or t1 < 0
                 or not (np.isfinite(h["v0"][t1]).all() and np.isfinite(h["v"][t1]).all() and np.isfinite(h["p"][t1]).all()
-                        and np.isfinite(h["pv_bus"][t1]).all() and np.isfinite(h["ev_act"][t1]) and np.isfinite(h["shed"][t1]))):
+                        and np.isfinite(h["pv_bus"][t1]).all() and np.isfinite(h["pv_del"][t1]).all()
+                        and np.isfinite(h["ev_act"][t1]) and np.isfinite(h["shed"][t1]))):
             self.g_run[:] = 0
             self.gp_run[:] = 0
             return
@@ -475,8 +528,13 @@ class C5Runtime:
         dev = np.full(n, h["ev_unc"][t1] - h["ev_act"][t1])
         shed = np.full(n, h["shed"][t1])
         pvb = np.repeat(h["pv_bus"][t1][None, :], n, axis=0)
-        H, H0 = self._headroom(P2, pvb), self._headroom(np.repeat(pt[None, :], n, axis=0), pvb)
-        V = M.predict(np.repeat(h["v0"][t1][None, :], n, axis=0), self._w(P2 - pt[None, :], dev, shed), H, H0,
+        wv = self._w(P2 - pt[None, :], dev, shed)
+        pvd = pvb
+        if self.pvcap is not None:                       # dev19: at the operating point, with the cap's withheld PV
+            pvd = np.repeat(h["pv_del"][t1][None, :], n, axis=0)
+            wv = wv - (pvb - pvd) @ self.Kpv.T
+        H, H0 = self._headroom(P2, pvd), self._headroom(np.repeat(pt[None, :], n, axis=0), pvb)
+        V = M.predict(np.repeat(h["v0"][t1][None, :], n, axis=0), wv, H, H0,
                       self.units, self.s, self.curve)[0]
         Gall = (V[1:, :] - V[0, :][None, :]) / dp[:, None]          # (J, B): each battery's M1 gain at every bus
         rec = {"t": int(self.cur_minute), "bus": self.buses[b_low]}
@@ -638,7 +696,11 @@ class C5Runtime:
         self.h["ev_unc"][minute] = float(ev.get_uncontrolled_power(minute))
         self.h["base"][minute] = float(resp_mgr.total_base_kW())
         if self.pv_last is not None:
-            self.h["pv_bus"][minute] = self._pv_by_bus(self.pv_last)
+            if self.pvcap is not None:                            # available (the engine's own) and delivered (capped)
+                self.h["pv_bus"][minute] = self._pv_by_bus(self.pvcap.avail_kw)
+                self.h["pv_del"][minute] = self._pv_by_bus(self.pv_last)
+            else:
+                self.h["pv_bus"][minute] = self._pv_by_bus(self.pv_last)
         dss = getattr(ad.h, "dss", None)
         if dss is not None:
             self.h["grid"][minute] = float(dss.get_total_power_kw())
@@ -650,6 +712,11 @@ class C5Runtime:
                 self._replan(minute, by)
         elif self.plan is not None and minute >= self.plan["t"] + STEP_MIN:
             self.plan = None                                           # a plan is used for its first step only
+        if self.pv_lever:                                              # in force from the next minute's PV read
+            caps = self.plan.get("pv_caps", {}) if self.plan is not None else {}
+            self.pvcap.set_caps(caps)
+            if caps:
+                self.n_pv["cap_set_minutes"] += 1
         self.override_now = False
         if self.corridor and self.plan is not None and t1 >= 0 and np.isfinite(self.h["v"][t1]).all():
             v = self.h["v"][t1]
@@ -660,6 +727,34 @@ class C5Runtime:
                 self.n["override_minutes"] += 1
         if self.gating:
             self._gate_update(ad, t1)
+
+    def _pv_columns(self, pv_k):
+        """(B, P) volts per kW of net injection for the PV units (dev19). Default: each PV bus takes the measured column
+        of the battery at that bus (the mean where several share it), an assumption checked by P2 (CH6_RECORD.md 3au);
+        pv_k {bus: [B values in the matrix's bus order]} replaces it for the buses it names (measured PV columns)."""
+        Km = np.asarray(self.K["K"], float)
+        cols, src = [], {}
+        pv_k = {str(b): v for b, v in (pv_k or {}).items()}
+        for i in self.pv_u:
+            bus = self.units[i]["bus"]
+            if bus in pv_k:
+                c = np.asarray(pv_k[bus], float).reshape(-1)
+                if c.shape != (len(self.buses),) or not np.isfinite(c).all():
+                    raise ValueError("pv_k: bus %s needs %d finite values" % (bus, len(self.buses)))
+                src[bus] = "measured (pv_k)"
+            else:
+                js = [k for k, j in enumerate(self.jb) if self.units[j]["bus"] == bus]
+                if not js:
+                    raise ValueError("no battery at PV bus %s: give its column in pv_k" % bus)
+                c = Km[:, [self.kb_cols[k] for k in js]].mean(axis=1)
+                src[bus] = "battery column: " + ", ".join(self.bat_names[k] for k in js)
+            cols.append(c)
+        return np.column_stack(cols), src
+
+    def _pv_removed(self, t):
+        """kW per PV unit removed by the cap in minute t (zero, exactly, without the hook or with a cap that does not
+        bind)."""
+        return self.h["pv_bus"][t] - self.h["pv_del"][t]
 
     def _pv_by_bus(self, pv_kw_now):
         out = []
@@ -696,7 +791,13 @@ class C5Runtime:
         shed = np.array([h["shed"][t]])
         w = self._w(p - pt, dev, shed)
         pvb = h["pv_bus"][t][None, :]
-        H, H0 = self._headroom(p, pvb), self._headroom(pt, pvb)
+        pvd = pvb
+        if self.pvcap is not None:                       # dev19: the cap's withheld PV is a lever like the others
+            if not np.isfinite(h["pv_del"][t]).all():
+                return
+            pvd = h["pv_del"][t][None, :]
+            w = w - (pvb - pvd) @ self.Kpv.T
+        H, H0 = self._headroom(p, pvd), self._headroom(pt, pvb)
         h["v0"][t] = F.reconstruct(h["v"][t][None, :], w, H, H0, self.units, self.s, self.curve)[0]
         # The feeder-head power read at minute t is the engine's pre-solve: minute t's loads and PV with the battery,
         # EV and demand-response commands of minute t - 1 (written after the controller call of t - 1). The no-action
@@ -706,6 +807,12 @@ class C5Runtime:
             gb, ge, gd = self.g_imp
             h["noact_imp"][t] = (h["grid"][t] + gb * float(h["p"][t - 1].sum() - pt.sum())
                                  + ge * (h["ev_unc"][t] - h["ev_act"][t - 1]) + gd * h["shed"][t - 1])
+            if self.pvcap is not None:                   # dev19: minute t's pre-solve already holds minute t's cap
+                rem = self._pv_removed(t)
+                if np.isfinite(rem).all():
+                    h["noact_imp"][t] = h["noact_imp"][t] - self.g_pv * float(rem.sum())
+                else:
+                    h["noact_imp"][t] = np.nan
 
     def _persist(self, x, t, k):
         """Same-day-type persistence of history x (minutes from 0) for target minutes k, issued at t."""
@@ -824,6 +931,8 @@ class C5Runtime:
                "omega": float(self.cfg.get("omega", self.cosim.TOU_PEAK_C / 100.0)), "rho": 0.0,
                "Q0": Q0, "Q0_hi": Q0_hi, "H_pv": np.maximum(H0[:, self.pv_u].T, 0.0),
                "form_abs": L.upper_form(V0_hi.T, self.curve)}
+        if self.pv_lever:                                     # dev19: the forecast available PV bounds the curtailment
+            dyn["pv_fc"] = np.maximum(np.asarray(pvb, float).T, 0.0)
         if self.env is not None:                                  # the tightest known 5-minute value in each step
             ki, ke = self.env.known(t, k)
             dyn["imp_env"] = self._agg(ki, st, "min")
@@ -874,6 +983,14 @@ class C5Runtime:
         ev_frac = min(P.EV_MAX_FRAC, max(0.0, cev0 / ev0)) if ev0 > 1e-9 else 0.0
         dr_now = min(1.0, max(0.0, r0 / (self.dr_frac * ld0))) if ld0 > 1e-9 else 0.0
         rec.update({"ev_cut_now_kw": cev0, "shed_now_kw": r0, "ev_frac_now": ev_frac, "dr_now": dr_now})
+        pv_caps = {}
+        if self.pv_lever:                 # dev19: a cap on each PV bus whose current-step curtailment reaches min_kw
+            cpv0 = np.asarray(out["cpv"], float).reshape(len(self.pv_u), Ksteps)[:, 0]
+            for i, u in enumerate(self.pv_u):
+                if cpv0[i] >= self.pv_min_kw:
+                    pv_caps[self.units[u]["bus"]] = max(0.0, float(dyn["pv_fc"][i, 0] - cpv0[i]))
+            rec.update({"pv_cut_now_kw": [float(x) for x in cpv0], "pv_fc_now_kw": [float(x) for x in dyn["pv_fc"][:, 0]],
+                        "pv_caps_kw": pv_caps})
         if self.eve is not None and out.get("sev") is not None:
             rec["eve_short_max_kwh"] = float(np.max(out["sev"]))
         if self.traj is not None:
@@ -887,6 +1004,7 @@ class C5Runtime:
             rec["mu_check"] = out.get("mu_check")
         self.plans.append(rec)
         self.plan = {"t": int(t), "p_now": out["p"][:, 0].copy(), "ev_frac_now": ev_frac, "dr_now": dr_now,
+                     "pv_caps": pv_caps,
                      "blo_now": float(np.asarray(dyn["beta_lo"])[:, 0].max()),
                      "bhi_now": float(np.asarray(dyn["beta_hi"])[:, 0].max())}
 
@@ -918,6 +1036,8 @@ class C5Runtime:
         if out.get("sev") is not None:
             rec["sev"] = r_(out["sev"], 2)
             rec["eve_req"] = r_(dyn.get("eve_req"), 2) if dyn.get("eve_req") is not None else None
+        if self.pv_lever:
+            rec["cpv"] = r_(np.asarray(out["cpv"], float).reshape(-1, Ksteps), 2)
         if out.get("sH") is not None:
             rec["A_H"] = r_((np.asarray(out["sH"], float).reshape(-1, Ksteps) * dt[None, :]).sum(axis=0), 4)
             rec["beta_hedge"] = r_(np.asarray(dyn["beta_hedge"], float)[0], 3)
@@ -1020,7 +1140,7 @@ class C5Runtime:
         tw = self.w if self.tighten else 0.0
         st = {"dt": dt, "eta": 0.95, "pmax": pmax, "emin": (smin + E_MARGIN_PCT) / 100.0 * kwh + tw,
               "emax": (smax - E_MARGIN_PCT) / 100.0 * kwh - tw, "Kb": Km[:, self.kb_cols], "Kev": Km[:, self.i_ev],
-              "Kdr": Km[:, [self.i_dr]], "Kpv": np.zeros((len(self.buses), 0)),
+              "Kdr": Km[:, [self.i_dr]], "Kpv": self.Kpv if self.pv_lever else np.zeros((len(self.buses), 0)),
               "pv_buses": [self.buses.index(b) for b in sorted({self.units[i]["bus"] for i in self.pv_u})],
               "voltage_rows": bool(self.cfg.get("voltage_rows", True)),
               "simultaneous": str(self.cfg.get("simultaneous", "allow")),
@@ -1028,6 +1148,8 @@ class C5Runtime:
               "envelope": self.env is not None, "evening_reserve": self.eve is not None,
               "hedge": self.hedge is not None, "shadow_prices": self.price_gate is not None,
               "import_gain": dict(zip(("bess", "ev", "dr"), self.g_imp))}
+        if self.pv_lever:
+            st["import_gain"]["pv"] = self.g_pv
         if st["voltage_rows"]:
             st["reactive"] = {"s": self.s, "unit_bus": [u["bus_index"] for u in self.units], "bat_unit": self.jb,
                               "curve": self.curve, "Hz": Hz, "Hmin": Hmin, "kappa": kap}
@@ -1062,7 +1184,11 @@ class C5Runtime:
                 "planner_alone": self.planner_alone, "k_factor": self.cfg.get("k_factor") is not None,
                 "v_age_min": self.v_age, "v_noise_sd_v": self.v_noise_sd,
                 "v_noise_seed": int(self.cfg.get("v_noise_seed", 2)) if self.v_noise_sd > 0 else None,
-                "omega": float(self.cfg["omega"]) if "omega" in self.cfg else None}
+                "omega": float(self.cfg["omega"]) if "omega" in self.cfg else None,
+                "pv_cap": None if self.pvcap is None else dict(self.pvcap.summary(), lever=self.pv_lever,
+                                                                 columns=self.kpv_src, import_gain_pv=self.g_pv,
+                                                                 min_kw=self.pv_min_kw, counts=dict(self.n_pv)),
+                "planned_pv_cut_now_kwh": float(sum(sum(p.get("pv_cut_now_kw", [])) for p in ok) * STEP_MIN / 60.0)}
 
     def _share_solved(self):
         """Share of the re-plans issued with a forecast (from the first one) that returned a plan."""

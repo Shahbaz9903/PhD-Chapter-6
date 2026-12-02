@@ -11,6 +11,16 @@ Added for Chapter 6:
   VM216, VM218 = volt-minutes of the lowest bus below 216 V / 218 V: sum max(0, limit - min_b V)
   L            = lowest one-minute voltage over the nine buses [V]
 The lowest-bus form of VM is this file's choice and is fixed in registration Part 1.
+
+Added for the integrated C5 (dev19; CH6_RECORD.md 3au, docs/C5_INTEGRATED_DESIGN.md Section 7), function g2b:
+  comfort      degree-hours outside the engine's comfort band in occupied hours, per building:
+               sum over occupied minutes of max(0, T_LOW - T) + max(0, T - T_HIGH), / 60  [K h]
+               (zone temperatures sbrc_t_zone, ent1_t_zone; band and hours as g2b_engine.py defines them:
+               T_COMFORT_LOW 21, T_COMFORT_HIGH 26 degC, CAMPUS_OCC_START_H 8 to CAMPUS_OCC_END_H 18, every day;
+               minutes with no zone temperature are counted and left out)
+  PV removed   by the inverters' volt-watt: sum pv_curtail_kw / 60 [kWh] (the engine's log, on the capped power);
+               by the cap: from the cap hook's rows (ch6_pvcap), available less delivered, / 60 [kWh]
+Envelope compliance is ch6_envelope.compliance.
 """
 import numpy as np
 
@@ -43,3 +53,43 @@ def primary(df, start_min, end_min):
         "VM218": float(np.maximum(0.0, 218.0 - vmin).sum()),
         "L": float(vmin.min()), "minutes": int(len(m)),
     }
+
+
+COMFORT = {"T_COMFORT_LOW": 21.0, "T_COMFORT_HIGH": 26.0, "CAMPUS_OCC_START_H": 8, "CAMPUS_OCC_END_H": 18}
+ZONES = (("SBRC", "sbrc_t_zone"), ("Ent1", "ent1_t_zone"))
+
+
+def g2b(df, start_min, end_min, pvcap_rows=None, comfort=None):
+    """Grid-to-building quantities of the integrated C5 over [start_min, end_min) (dev19; module text).
+    comfort: the engine's band and hours (default COMFORT; a test checks them against g2b_engine.py's text).
+    pvcap_rows: the cap hook's rows (dicts with minute, avail, deliv) or None when the run had no cap."""
+    c = dict(COMFORT if comfort is None else comfort)
+    w = df[(df["minute"] >= start_min) & (df["minute"] < end_min)]
+    m = w["minute"].to_numpy()
+    if len(m) != end_min - start_min or not np.array_equal(m, np.arange(start_min, end_min)):
+        raise ValueError("window [%d, %d) is not complete and contiguous (%d rows)" % (start_min, end_min, len(m)))
+    hod = (m % 1440) / 60.0
+    occ = (hod >= c["CAMPUS_OCC_START_H"]) & (hod < c["CAMPUS_OCC_END_H"])
+    out = {"occupied_minutes": int(occ.sum())}
+    for name, col in ZONES:
+        if col not in w.columns:
+            out["comfort_%s" % name] = None
+            continue
+        t = w[col].to_numpy(float)[occ]
+        fin = np.isfinite(t)
+        tt = t[fin]
+        exc = np.maximum(0.0, c["T_COMFORT_LOW"] - tt) + np.maximum(0.0, tt - c["T_COMFORT_HIGH"])
+        out["comfort_%s" % name] = {"degree_hours": float(exc.sum() / 60.0), "minutes_outside": int((exc > 0).sum()),
+                                    "minutes_missing": int((~fin).sum())}
+    if "pv_curtail_kw" not in w.columns:
+        raise ValueError("missing column pv_curtail_kw")
+    vw = w["pv_curtail_kw"].to_numpy(float)
+    if not np.isfinite(vw).all():
+        raise ValueError("non-finite pv_curtail_kw inside the window")
+    out["pv_removed_voltwatt_kwh"] = float(vw.sum() / 60.0)
+    if pvcap_rows is None:
+        out["pv_removed_cap_kwh"] = None
+    else:
+        out["pv_removed_cap_kwh"] = float(sum(sum(r["avail"][b] - r["deliv"][b] for b in r["avail"])
+                                              for r in pvcap_rows if start_min <= int(r["minute"]) < end_min) / 60.0)
+    return out

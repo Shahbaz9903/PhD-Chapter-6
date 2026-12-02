@@ -53,6 +53,18 @@ def load(path=None):
     return {k: float(g[k]) for k in ("bess", "ev", "dr")}, reg
 
 
+def pv_gain(path=None):
+    """dev19 (the PV output cap): kW of feeder import per kW of PV output withheld. Taken from the same registered fit:
+    minus the coefficient of pv_total_kw, which the fit carries as an exogenous term beside the three levers, rounded
+    to 3 decimals as the gains are. A PV kW and a battery kW are both net injection; the fit gives 0.966 for each at
+    7 MVA, PV x1."""
+    reg = json.load(open(path or GAINS_FILE))
+    g = round(-float(reg["stats"]["coefficients"]["pv_total_kw"]), 3)
+    if not 0.3 <= g <= 1.2:
+        raise ValueError("the PV gain %s is outside the plausible range" % g)
+    return g
+
+
 if __name__ == "__main__":
     import pandas as pd
     path = sys.argv[1]

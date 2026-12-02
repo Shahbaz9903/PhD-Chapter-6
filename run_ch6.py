@@ -162,7 +162,7 @@ DEV_C5 = {"smoke7": ("7", "1", ["--smoke", "--period", "jan"]),
 def dev_c5(which, attempt_label, interface="I1", width_mult=1.0, reference="idle", tier_order="services_first",
            envelope=None, c4_only=False, voltage_rows=True, gains="measured", env_margin_kw=2.0,
            evening_reserve=False, eve_omega_factor=1.5, plan_traj=False, hedge=False, hedge_min_lead=1.0, dump_at=None,
-           offset_decay=None, gate_ratio=None, gate_n_on=5, price_gate=None, price_gate_n_on=5):
+           offset_decay=None, gate_ratio=None, gate_n_on=5, price_gate=None, price_gate_n_on=5, pv_cap="off"):
     """A development run of C5 (not a campaign run): C4 at 222 V with the planner above it from minute 0.
     Its files are named DEV_C5_<which>_<label>, never a campaign name, and nothing is overwritten.
     envelope: None, "flexible" or "tight" (ch6_envelope.py): the planner's envelope rows and the minute hook.
@@ -179,7 +179,11 @@ def dev_c5(which, attempt_label, interface="I1", width_mult=1.0, reference="idle
     offset_decay (dev14): hours; the no-action forecast's anchor offset decays as exp(-lead / offset_decay).
     gate_ratio (dev15): the effectiveness gate on C4's battery capability (ch6_c5), with gate_n_on consecutive minutes;
     the gate's per-minute record is written to <tag>_c5_gate.jsonl.
-    price_gate (dev16): the shadow-price gate with that ratio and price_gate_n_on consecutive minutes (ch6_c5)."""
+    price_gate (dev16): the shadow-price gate with that ratio and price_gate_n_on consecutive minutes (ch6_c5).
+    pv_cap (dev19; ch6_pvcap.py, CH6_RECORD.md 3au): "off"; "plan" (the PV output cap as a planner lever, PV import gain
+    from ch6_import_gains.pv_gain with measured gains); "identity" (check P1 (a): every bus capped at its available
+    power); "test" (check P1 (b): every PV bus capped at half its rating from 10:00 to 14:00 every day). The hook's rows
+    are written to <tag>_pvcap.jsonl."""
     import ch6_c5
     import ch6_kmap
     import ch6_import_gains
@@ -189,11 +193,16 @@ def dev_c5(which, attempt_label, interface="I1", width_mult=1.0, reference="idle
     if evening_reserve and (not envelope or c4_only or not 0.0 < float(eve_omega_factor) <= 10.0):
         print("[ch6] ABORT: the evening reserve needs an envelope and the planner, and a factor in (0, 10]")
         return 2
+    if pv_cap not in ("off", "plan", "identity", "test") or (pv_cap == "plan" and c4_only):
+        print("[ch6] ABORT: pv_cap must be off, plan, identity or test, and plan needs the planner")
+        return 2
     if gains == "measured":
         g_imp, g_reg = ch6_import_gains.load()
         g_rec = {"gains": g_imp, "fitted_on": g_reg.get("fitted_on"), "sha256": g_reg.get("sha256")}
+        g_pv = ch6_import_gains.pv_gain()
     else:
         g_imp, g_rec = {"bess": 1.0, "ev": 1.0, "dr": 1.0}, {"gains": "unit"}
+        g_pv = 1.0
     src, pv, extra = DEV_C5[which]
     ch5_guard, run_ch5 = load_ch5()
     man5 = ch5_guard.load_manifest()
@@ -226,6 +235,11 @@ def dev_c5(which, attempt_label, interface="I1", width_mult=1.0, reference="idle
            "offset_decay_h": None if offset_decay is None else float(offset_decay),
            "gate": None if gate_ratio is None else {"ratio": float(gate_ratio), "n_on": int(gate_n_on)},
            "price_gate": None if price_gate is None else {"ratio": float(price_gate), "n_on": int(price_gate_n_on)}}
+    if pv_cap != "off":
+        cfg["pv_cap"] = {"mode": pv_cap}
+        if pv_cap == "test":
+            cfg["pv_cap"].update({"window_h": [10.0, 14.0], "frac": 0.5})
+        cfg["import_gain_pv"] = g_pv
     import ch5_adapter
     base_load = run_ch5.load_module
     holder = {}
@@ -243,9 +257,9 @@ def dev_c5(which, attempt_label, interface="I1", width_mult=1.0, reference="idle
                 holder["rec"]["envelope_hook"] = hk.install(ch5_adapter)
                 print("[ch6] DEV envelope installed: %s" % json.dumps(holder["rec"]["envelope_hook"]))
             print("[ch6] DEV C5 installed: interface %s, width x%g, reference %s, tiers %s, switch-on minute %s, "
-                  "m = %.1f V, s scaled by %.3f, import gains %s, evening reserve %s"
+                  "m = %.1f V, s scaled by %.3f, import gains %s, evening reserve %s, PV cap %s"
                   % (interface, float(width_mult), reference, tier_order, cfg["switch_on_min"], rt.m, scale,
-                     json.dumps(g_imp), json.dumps(cfg["evening_reserve"])))
+                     json.dumps(g_imp), json.dumps(cfg["evening_reserve"]), json.dumps(cfg.get("pv_cap"))))
         return mod
     run_ch5.load_module = load_module
     run_ch5.run_tag = lambda *x, **k: tag
@@ -257,6 +271,8 @@ def dev_c5(which, attempt_label, interface="I1", width_mult=1.0, reference="idle
         rt.write(os.path.join(out_dir, tag + "_c5_plans.jsonl"))
         rt.write_traj(os.path.join(out_dir, tag + "_c5_traj.jsonl"))
         rt.write_gate(os.path.join(out_dir, tag + "_c5_gate.jsonl"))
+        if rt.pvcap is not None:
+            rt.pvcap.write(os.path.join(out_dir, tag + "_pvcap.jsonl"))
         summ = rt.summary()
         summ.update(holder.get("rec", {}))
         summ["wall_seconds"] = time.time() - t0
@@ -269,6 +285,44 @@ def dev_c5(which, attempt_label, interface="I1", width_mult=1.0, reference="idle
         with open(os.path.join(out_dir, tag + "_c5_summary.json"), "w", encoding="utf-8") as f:
             json.dump(summ, f, indent=1, default=str)
         print("[ch6] DEV C5 summary: %s" % json.dumps(summ, default=str))
+    return rc
+
+
+PV_PROBE_CELLS = {"7": "1", "9": "1", "25": "9"}
+
+
+def dev_pvprobe(src, attempt_label):
+    """Check P2 (dev19; ch6_pvprobe.py, CH6_RECORD.md 3au): a probe run of controller C0 at a cell, on the smoke window
+    with --probe-every 5, as Chapter 5 Block E measured the registered matrices, with the PV probe after the adapter's
+    probe in every probe minute. Files DEV_PVPROBE_src<S>_pv<P>_<label>_*; nothing is overwritten. Score with
+    python ch6_pvprobe.py <probelog> ... --out <verdict.json>."""
+    import ch6_pvprobe
+    pv = PV_PROBE_CELLS[str(src)]
+    ch5_guard, run_ch5 = load_ch5()
+    man5 = ch5_guard.load_manifest()
+    eng = str(ch5_guard.input_path("g2b_engine.py", man5))
+    out_dir = os.path.join(os.path.dirname(eng), "OpenDSS_CSV_Exports", "results")
+    tag = "DEV_PVPROBE_src%s_pv%s_%s" % (src, pv, attempt_label)
+    if any(f.startswith(tag) for f in os.listdir(out_dir)):
+        print("[ch6] ABORT: files named %s exist; nothing is overwritten (give another --label)" % tag)
+        return 2
+    import ch5_adapter
+    base_load = run_ch5.load_module
+    probe = ch6_pvprobe.PVProbe()
+
+    def load_module(name, path):
+        mod = base_load(name, path)
+        if name == "g2b_engine":
+            rec = probe.install(mod, ch5_adapter)
+            print("[ch6] DEV PV probe installed: %s" % json.dumps(rec))
+        return mod
+    run_ch5.load_module = load_module
+    run_ch5.run_tag = lambda *x, **k: tag
+    sys.argv = [os.path.join(R18, "run_ch5.py"), "--controller", "C0", "--source", str(src), "--pv-scale", pv,
+                "--probe-every", "5", "--smoke"]
+    rc = run_ch5.main()
+    print("[ch6] DEV PV probe: %d PV probe rows written with the adapter's probe log; %d probe minutes without PV state"
+          % (probe.n_rows, probe.n_skipped))
     return rc
 
 
@@ -460,11 +514,21 @@ def main():
     ap.add_argument("--plan-traj", default="off", choices=("on", "off"),
                     help="with --dev-c5 (planner on): write every plan's whole horizon to <tag>_c5_traj.jsonl "
                          "(dev12; diagnostic, no change of behaviour; default off)")
+    ap.add_argument("--pv-cap", default="off", choices=("off", "plan", "identity", "test"),
+                    help="with --dev-c5: the PV output cap (dev19): plan = a planner lever; identity and test = checks "
+                         "P1 (a) and P1 (b) (default off)")
+    ap.add_argument("--dev-pvprobe", choices=sorted(PV_PROBE_CELLS),
+                    help="check P2 (dev19): the PV probe run of controller C0 at source 7, 9 or 25 MVA")
     ap.add_argument("--part1b-deposited", default=None,
                     help="the time the author gave for the OSF deposit of registration Part 1b (planner runs before Part 2)")
     ap.add_argument("--part2-deposited", default=None,
                     help="the time the author gave for the OSF deposit of registration Part 2 (planner runs after it)")
     a = ap.parse_args()
+    if a.dev_pvprobe:
+        if a.run or a.check or a.dev_c5:
+            ap.error("--dev-pvprobe is given alone")
+        ch6_guard.verify()
+        return dev_pvprobe(a.dev_pvprobe, a.label)
     if a.dev_c5:
         if a.run or a.check:
             ap.error("--dev-c5 is given alone")
@@ -473,7 +537,7 @@ def main():
                       not a.no_voltage_rows, a.gains, a.env_margin, a.evening_reserve == "on", a.eve_omega_factor,
                       a.plan_traj == "on", a.hedge == "on", a.hedge_min_lead,
                       [int(x) for x in a.dump_at.split(",") if x.strip()], a.offset_decay, a.gate_ratio, a.gate_n_on,
-                      a.price_gate, a.price_gate_n_on)
+                      a.price_gate, a.price_gate_n_on, a.pv_cap)
     if bool(a.run) == bool(a.check):
         ap.error("give exactly one of --run or --check")
     man = ch6_guard.verify()
