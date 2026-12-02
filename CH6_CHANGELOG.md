@@ -322,3 +322,8 @@ Nothing is edited in place after a tag.
 - run_ch6.py --pv-cap, --dev-pvprobe.
 - Tests: test_ch6_pvcap.py (new).
 - Record 3au (this build; the pass marks of P1 and P2, fixed before either is run); design Section 6 corrected.
+
+## Record only (3 Dec 2026): CH6_RECORD.md 3av
+- 3av: run R of P1 made; C5's planner is off at 25 MVA, PV x9 in development runs (cfg "pv_scale" not passed by
+  run_ch6.dev_c5), so the plan clause of P1 (a) is met trivially; P1 (c), an identity pair at 7 MVA where the planner
+  runs, added with its pass mark before either run is made.

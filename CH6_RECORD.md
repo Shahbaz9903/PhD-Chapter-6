@@ -1947,6 +1947,32 @@ cross term within 0.05 times the own-bus term (absolute), at least 30 samples on
 Neither check uses any evaluation data or any sealed run. The planner runs with the PV lever on D (Section 6 of the
 design) wait for both.
 
+## 3av. P1 run R: C5's planner is off at 25 MVA, PV x9 in development runs; check P1 (c) added at 7 MVA before it is run (3 Dec 2026; development)
+Run R of P1 (DEV_C5_smoke25_p1_ref, build dev19, made on the author's PC on 3 Dec 2026) completed: 1440 result rows
+with no missing value, results SHA-256 7ce284cd8b3f9e8647cf03afb2f4b51456a16a8ce487c42c1e929ae46948b8b9, 192 plan
+records. All 192 re-plans failed with the one reason "the PV scale in force (9) is not the model's (1)", and C4 acted
+alone in all 2880 minutes. run_ch6.dev_c5 does not pass cfg "pv_scale", so at PV x9 the guard added after the review
+of 30 Nov (B1) disables the planner at the first minute. The campaign runner passes the cell's scale
+(ch6_c5_campaign.py), and Part 1b Section 9 places the inverter check at 25 MVA, which a C5 run there needs, after the
+deposit. This was not foreseen when the pass marks of P1 were written in 3au.
+
+Effect on P1. The identity and test caps are set by the hook, without the planner, so the first clause of (a) and
+checks b1, b2 and b3 test the hook on the plant as intended. The second clause of (a), that I's plan records equal R's
+apart from solve times, is met trivially (every record holds the same failure) and says nothing about the planner with
+the hook installed. The pass marks of 3au stand unchanged and P1 is scored as written.
+
+P1 (c), added here before either of its runs is made. Two development runs of dev19 at 7 MVA, PV x1 on the smoke
+window, where the planner runs: R7 (--dev-c5 smoke7 --label p1_ref7) and I7 (--dev-c5 smoke7 --label p1_id7
+--pv-cap identity). Scored with ch6_p1.p1a after setting ch6_p1.TAGS["R"] = "DEV_C5_smoke7_p1_ref7" and
+ch6_p1.TAGS["I"] = "DEV_C5_smoke7_p1_id7".
+- Pass: I7's results file is R7's byte for byte (SHA-256), and I7's plan records equal R7's apart from solve times.
+- Void, recorded as void, if R7 has no solved re-plan.
+- If (c) fails, the rule of 3au for a failed P1 applies: the hook is not used in any planner run until the cause is
+  found and a new build passes on new runs; the failed result stays recorded.
+The planner runs with the PV lever (design Section 6) need a cell where the planner runs. At 25 MVA, PV x9 that needs
+cfg "pv_scale" in the development runner and the inverter check at 25 MVA; this is settled when the runs of dev20 are
+planned, and no run is chosen here.
+
 ## 4. Open design points
 - D-1. Tier B counts EV, load and PV energy lost but not storage losses. With a full battery under PV
   overvoltage the optimum cycles the battery to turn curtailed PV into losses (test T7: 71.3 kWh against
