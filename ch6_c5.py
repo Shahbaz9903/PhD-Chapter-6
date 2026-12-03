@@ -153,6 +153,22 @@ voltage and in the gates' operating point (minus Kpv times the withheld kW), the
 delivered power and the no-action headroom at the available power, and the no-action import removes the withheld PV
 times the PV gain. Where the cap does not bind, the withheld PV is exactly zero and every number is as without the
 hook (mode "identity" checks this on the plant: P1 (a)).
+
+HVAC events (cfg "hvac", dev20; default off; CH6_RECORD.md 3ay, 3az; ch6_hvac.py). cfg hvac {"surface": the path of
+Fb_Lookup_Table_v5.xlsx, "surface_sha256", "profiles" (default ch6_hvac_payback_R1.json), "profiles_sha256",
+"gap_min" (240), "import_gain" (default ch6_import_gains.building_gains())}. With it:
+  - C5 records each minute the twins' zone temperature and HVAC power and feeds its own analog forecaster of
+    Enterprise 1's reference demand (ch6_hvac.HVACLever.observe);
+  - every re-plan offers the planner the HVAC events the version-5 surface admits at the forecast state (the latest
+    clean same-day-type reference window), each with its in-event change and measured payback on three sides, and the
+    known change of executed episodes (ch6_planner static "hvac", tier T);
+  - an event of the plan's current step is executed after C4's decision in that minute if the surface admits it again
+    at the measured state; for its duration the building's mode is the plan's unless C4's is deeper in the same
+    direction (wrapper on the adapter's _apply, installed last);
+  - every episode off a building's base mode (the plan's or C4's) has a predicted load change; its mid side is removed
+    from the reconstructed no-action voltage, the gates' operating point and the no-action import (net injection is
+    minus the load change, with the matrix columns sbrc_hvac and ent1_hvac and the building import gains).
+Without the key every command, plan and record is as in dev19.
 """
 import collections
 import dataclasses
@@ -388,6 +404,14 @@ class C5Runtime:
         self._rng = np.random.default_rng(int(cfg.get("v_noise_seed", 2))) if self.v_noise_sd > 0 else None
         if self.pvcap_cfg is not None:                    # after k_factor: the PV columns come from C5's copy of the matrix
             self.Kpv, self.kpv_src = self._pv_columns(cfg.get("pv_k"))
+        self.hv = None
+        self._ad = None
+        if cfg.get("hvac"):                               # dev20 (module text); after k_factor, as the PV columns
+            import ch6_hvac
+            import ch6_import_gains
+            hc = dict(cfg["hvac"]) if isinstance(cfg["hvac"], dict) else {}
+            gb = hc.get("import_gain") or ch6_import_gains.building_gains()
+            self.hv = ch6_hvac.HVACLever(hc, self.K, int(cfg["stop_min"]) + 1, gb)
 
     # ------------------------------------------------------------------ installation
     def install(self, adapter_module):
@@ -455,9 +479,18 @@ class C5Runtime:
                     dec = rt._alone(dec, bess_list, bg, unit_of)
                 return orig_apply2(self_ad, dec, minute, bess_list, ev, resp_mgr, bg)
             adapter_module.Ch5Controller._apply = apply_alone
+        if self.hv is not None:                            # dev20: installed last, so it sees the decision as applied
+            orig_apply3 = adapter_module.Ch5Controller._apply
+
+            def apply_hvac(self_ad, dec, minute, bess_list, ev, resp_mgr, bg):
+                out = orig_apply3(self_ad, dec, minute, bess_list, ev, resp_mgr, bg)
+                return rt.hv.apply(self_ad, dec if out is None else out, minute)
+            adapter_module.Ch5Controller._apply = apply_hvac
         return {"installed": True, "interface": self.interface, "reference": self.reference, "pv_cap": pv_rec,
                 "pv_lever": self.pv_lever, "pv_columns": getattr(self, "kpv_src", None),
                 "tier_order": str(self.cfg.get("tier_order", "services_first")), "switch_on_min": self.switch_on, "m": self.m,
+                "hvac": None if self.hv is None else {"gap_min": self.hv.gap, "import_gain": self.hv.gi,
+                                                      "types": len(self.hv.types)},
                 "voltage_rows": bool(self.cfg.get("voltage_rows", True)), "corridor_half_width_kwh":
                 [float(x) for x in self.w] if self.corridor else None, "tube_tighten": self.tighten,
                 "dr_fraction": self.dr_frac}
@@ -533,6 +566,8 @@ class C5Runtime:
         if self.pvcap is not None:                       # dev19: at the operating point, with the cap's withheld PV
             pvd = np.repeat(h["pv_del"][t1][None, :], n, axis=0)
             wv = wv - (pvb - pvd) @ self.Kpv.T
+        if self.hv is not None:                          # dev20: and with the predicted HVAC change
+            wv = wv - (self.hv.w_mid(t1) @ self.hv.Kh.T)[None, :]
         H, H0 = self._headroom(P2, pvd), self._headroom(np.repeat(pt[None, :], n, axis=0), pvb)
         V = M.predict(np.repeat(h["v0"][t1][None, :], n, axis=0), wv, H, H0,
                       self.units, self.s, self.curve)[0]
@@ -678,6 +713,9 @@ class C5Runtime:
                 self.disabled = "the PV scale in force (%g) is not the model's (%g)" % (ps, self.pv_scale)
         by = {b.name: b for b in bess_list}
         self.cur_minute = minute
+        if self.hv is not None:                                        # dev20: the twins' outputs of this minute
+            self._ad = ad
+            self.hv.observe(ad, minute)
         t1 = minute - 1
         if t1 >= 0:
             fv = ad.h.final_v
@@ -797,6 +835,8 @@ class C5Runtime:
                 return
             pvd = h["pv_del"][t][None, :]
             w = w - (pvb - pvd) @ self.Kpv.T
+        if self.hv is not None:                          # dev20: the predicted HVAC change is a lever like the others
+            w = w - (self.hv.w_mid(t) @ self.hv.Kh.T)[None, :]
         H, H0 = self._headroom(p, pvd), self._headroom(pt, pvb)
         h["v0"][t] = F.reconstruct(h["v"][t][None, :], w, H, H0, self.units, self.s, self.curve)[0]
         # The feeder-head power read at minute t is the engine's pre-solve: minute t's loads and PV with the battery,
@@ -813,6 +853,8 @@ class C5Runtime:
                     h["noact_imp"][t] = h["noact_imp"][t] - self.g_pv * float(rem.sum())
                 else:
                     h["noact_imp"][t] = np.nan
+            if self.hv is not None:                      # dev20: minute t's pre-solve holds minute t's building loads
+                h["noact_imp"][t] = h["noact_imp"][t] - float(np.dot(self.hv.gi, self.hv.w_mid(t)))
 
     def _persist(self, x, t, k):
         """Same-day-type persistence of history x (minutes from 0) for target minutes k, issued at t."""
@@ -869,6 +911,8 @@ class C5Runtime:
     def _replan(self, t, by):
         h = self.h
         rec = {"t": int(t), "ok": False, "reason": None}
+        if self.hv is not None:
+            self.hv.pending = []                                      # an event starts only from this re-plan
         fc = F.forecast(h["v0"][:t], 0, t, t + self.horizon_min - 1, tau_h=self.offset_decay_h)
         if fc is None or len(fc["k"]) < self.horizon_min or not np.isfinite(fc["lo"]).all():
             rec["reason"] = "no forecast of the no-action voltage"
@@ -950,6 +994,13 @@ class C5Runtime:
             bh = np.where(lead0 >= self.hedge["min_lead_h"] - 1e-9, np.asarray(blo, float).reshape(-1), 0.0)
             dyn["beta_hedge"] = np.broadcast_to(bh[None, :], (len(self.buses), Ksteps))
             rec["beta_hedge_max"] = float(bh.max())
+        if self.hv is not None:                                   # dev20: the HVAC candidates and executed episodes
+            import ch6_hvac
+            th = time.perf_counter()
+            hd_, info_ = self.hv.plan_inputs(self._ad, t, ch6_hvac.step_edges(dt))
+            dyn.update(hd_)
+            rec.update(info_)
+            rec["hvac_seconds"] = time.perf_counter() - th
         t0 = time.perf_counter()
         try:
             out = self.planner.solve(dyn, time_budget=float(self.cfg.get("time_budget_s", 60.0)))
@@ -993,6 +1044,8 @@ class C5Runtime:
                         "pv_caps_kw": pv_caps})
         if self.eve is not None and out.get("sev") is not None:
             rec["eve_short_max_kwh"] = float(np.max(out["sev"]))
+        if self.hv is not None:
+            rec.update(self.hv.take(t, out))
         if self.traj is not None:
             self.traj.append(self._trajectory(t, dyn, out, V0, dt, H0))
         if t in self.dump_at:
@@ -1150,6 +1203,8 @@ class C5Runtime:
               "import_gain": dict(zip(("bess", "ev", "dr"), self.g_imp))}
         if self.pv_lever:
             st["import_gain"]["pv"] = self.g_pv
+        if self.hv is not None:
+            st["hvac"] = self.hv.static()
         if st["voltage_rows"]:
             st["reactive"] = {"s": self.s, "unit_bus": [u["bus_index"] for u in self.units], "bat_unit": self.jb,
                               "curve": self.curve, "Hz": Hz, "Hmin": Hmin, "kappa": kap}
@@ -1185,6 +1240,7 @@ class C5Runtime:
                 "v_age_min": self.v_age, "v_noise_sd_v": self.v_noise_sd,
                 "v_noise_seed": int(self.cfg.get("v_noise_seed", 2)) if self.v_noise_sd > 0 else None,
                 "omega": float(self.cfg["omega"]) if "omega" in self.cfg else None,
+                "hvac": None if self.hv is None else self.hv.summary(),
                 "pv_cap": None if self.pvcap is None else dict(self.pvcap.summary(), lever=self.pv_lever,
                                                                  columns=self.kpv_src, import_gain_pv=self.g_pv,
                                                                  min_kw=self.pv_min_kw, counts=dict(self.n_pv)),
@@ -1208,6 +1264,11 @@ class C5Runtime:
         """History record (dev17): the series fc_perfect reads, by minute from 0, with the bus order."""
         np.savez_compressed(path, v0=self.h["v0"], ev_unc=self.h["ev_unc"], base=self.h["base"],
                             pv_bus=self.h["pv_bus"], noact_imp=self.h["noact_imp"], buses=np.array(self.buses))
+
+    def write_hvac(self, path):
+        """dev20: the HVAC lever's execution queries and episodes, one JSON line each (nothing without the option)."""
+        if self.hv is not None:
+            self.hv.write(path)
 
     def write_traj(self, path):
         """dev12: the plan trajectories, one line per solved plan (nothing is written when they were not kept)."""

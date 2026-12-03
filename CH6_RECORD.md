@@ -2182,6 +2182,100 @@ Gate 6 stays as registered and measures the PC.
 After T1 and the tests: development runs on D with expectations written first (3at, design Section 6), check S1
 (each event's prediction against its delivery, read from those runs), then the independent review.
 
+## 3az. Build CH6-R1.B1.dev20: HVAC events, the HVAC floor and tier T as specified in 3ay; two corrections found while building (3 Dec 2026; development)
+dev20 builds what 3ay specifies. With the option off every command, plan and record is as in dev19. No check of 3ay
+had been run when this was written; T1 is run on this build and reported in its own entry.
+- ch6_hvac_profiles.py (new) and ch6_hvac_payback_R1.json (new; SHA-256 302c3594...992f, written in
+  ch6_hvac_profiles.DATA_SHA256): built from Fb_Lookup_Table_v5.xlsx (114d510a...ba91) and event_traces_v1.csv
+  (064c8840...a5c9): 22 cells, 81 events (SBRC 73; Enterprise 1 8 after weekend rows and duplicate outcomes are
+  removed). Each event's 16 bins reproduce its E_rebound_kWh within 0.00053 kWh.
+- ch6_hvac.py (new): the 18 candidate types (SBRC 15, Enterprise 1 3), the occupancy and season rules, the floor rule,
+  the minute profiles of a candidate on three sides and their averaging into plan steps, and HVACLever, the lever at
+  run time (record, forecast state, queries, candidates, execution, floors, episodes, projection of open episodes).
+  Candidate queries are cached by building, mode, duration, reference minute, season and day type; the inputs of a
+  reference window never change once recorded.
+- ch6_planner.py, static "hvac": the event binaries, the three load variables per building and step with their
+  defining rows, the exclusivity rows of the duration plus the gap, the building loads in the voltage rows (up side in
+  the lower rows, down side in the upper rows) and in the feeder-head row (mid side), tier T after AH and before C,
+  T kept by a later tier that fails, as A, AH and C are. With shadow prices the event binaries are held at tier A's
+  choice in the dual LP. Without the key the model is unchanged.
+- ch6_c5.py cfg "hvac": the lever installed after every other wrapper of the adapter's _apply; the record, the plan's
+  candidates and executed episodes at each re-plan, the predicted mid change removed in the reconstruction of the
+  no-action voltage, in the gates' operating point and in the no-action import. Plan records gain hvac_candidates
+  (counts by code), hvac_events and hvac_seconds; tiers gain T; the summary gains "hvac"; write_hvac writes
+  <tag>_c5_hvac.jsonl.
+- ch6_import_gains.building_gains: 0.769 (SBRC) and 0.738 (Enterprise 1), the coefficients of sbrc_bldg_kw and
+  ent1_bldg_kw in the registered fit, rounded as the other gains.
+- run_ch6.py --hvac on|off (with --dev-c5; refused with --c4-only).
+- Tests: test_ch6_hvac.py (new; 93 checks).
+
+Corrections to 3ay, found while building and before any check was run:
+1. Chapter 6's C4 is controller C4 of CH5-R18, which holds the version-4 surface (fb_query.py on
+   Fb_Lookup_Table_v4.xlsx), queries Enterprise 1 with the live HVAC power and has no forecaster; version 5 and the
+   analog forecaster belong to the Chapter 5 kinds C4v5 and C4OPTv5 only (ch5_R18/run_ch5.py). 3ay said the planner
+   uses "the surface object C4 itself holds" and, at execution, "C4's analog forecast ... from C4's own forecaster".
+   As built, C5 loads the version-5 surface itself (the registered input through ch5_guard, its SHA-256 checked, as
+   the design text says) and runs its own analog forecaster (ent1_forecast.AnalogReferenceForecast, R18's default
+   configuration), fed every minute with Enterprise 1's power and zone temperature; an observation that follows a
+   decision holding Enterprise 1 off its base mode (C4's or the plan's) is marked engaged, as C4v5 marks its own.
+   The SBRC queries of versions 4 and 5 differ only in rule R3.
+2. 3ay's answer 3 removes the predicted HVAC change from the reconstructed no-action voltage. The no-action import,
+   reconstructed in the same place and persisted into the planner's import forecast (so into the envelope rows and
+   cost), has the same change removed (the mid side times the building import gains); otherwise the import forecast
+   would carry the events of the reference day. Also stated now: a candidate's reference window must lie wholly in
+   the record (end at or before t - 1).
+
+One-off identity check against dev19 (HEAD 7b1769b) with the option off, on the stand-in co-simulation of the C5
+tests: interfaces I1 and I2, the hedge, and the PV cap in plan mode (b1report/offcmp.py, SHA-256 4ffc5441db064b5d): bit for bit in all four (commands, plan records apart from solve times, the
+reconstructed no-action voltage and import; the summary equal apart from the new key "hvac", None). The planner without
+the key against dev19's on twelve synthetic campus problems (three configurations): identical plans, tiers and model
+sizes.
+
+## 3ba. Check T1 not passed: the re-plan with the worst-case HVAC block exceeds the budget in 12 of 14 solves; dev20 is not used in any run (3 Dec 2026; development)
+T1 was run on build dev20 (the code of 3az) as fixed in 3ay, offline in this workspace with no other job running:
+b1report/t1_hvac_timing.py (SHA-256 00ce017d73dae687), verdict file t1.json (274d58906656dfa0). The two configurations
+and the seven dumped states of 3ay; 510 to 570 event binaries offered per state.
+
+| state (minute) | dump run | (i) as dumped: s, stages solved | (ii) no envelope: s, stages solved | without HVAC, s (i / ii) |
+|---|---|---|---|---|
+| 3495 (Tue 3 Jan 10:15) | dev13 | 18.3, all (no event chosen) | 22.2, all (no event chosen) | 4.5 / 4.2 |
+| 16395 (Thu 12 Jan 09:15) | dev13 | 60.6, stopped at A | 60.1, stopped at A | 3.8 / 3.8 |
+| 17820 (Fri 13 Jan 09:00) | dev13 | 60.1, stopped at T | 60.2, stopped at T | 1.3 / 1.1 |
+| 18060 (Fri 13 Jan 13:00) | dev13 | 60.1, stopped at AH | 61.1, stopped at AH | 2.3 / 1.9 |
+| 16395 (Thu 12 Jan 09:15) | dev14 | 61.6, stopped at AH | 60.6, stopped at AH | 2.6 / 3.2 |
+| 16500 (Thu 12 Jan 11:00) | dev14 | 60.4, stopped at A | 60.1, stopped at AH | 2.7 / 2.5 |
+| 17865 (Fri 13 Jan 09:45) | dev14 | 60.7, stopped at AH | 60.4, stopped at AH | 2.7 / 2.4 |
+
+Verdict by the pass mark of 3ay (every tier including T solved, at most 30 s, in both configurations and all seven
+states): NOT PASSED. 2 of 14 solves pass; median 60.3 s, largest 61.6 s. By the rule of 3ay, dev20 is not used in any
+run; a reduced candidate set is built and judged by a new check written here before it is run. The build stays
+committed as the base for that work; no release of dev20 is made for the PC.
+
+Reported, not judged:
+- Without the HVAC block the same states solve in 1.1 to 4.5 s. Every stop is a time-limit stop (status 1) in a tier
+  after B; tier B always solved.
+- Where a later tier stops, the plan kept is that of the last tier solved (3w), and its events are whatever that
+  tier's solution happened to hold: tier T, which would remove events not needed by the tiers above it, was never
+  reached in 12 of 14 solves, yet 2 to 5 events were chosen in each. In a run such a plan would start an event of
+  the current step that no tier needs. Any reduced design must not let a stopped cascade start events chosen before
+  tier T (to be fixed with the new check).
+- Diagnosis (b1report/t1_diag.py, c124f1b00f7fc706): the dev13 state at minute 16395, configuration (ii), re-solved
+  with a 1,200 s budget completes, every stage at the root node (one node, gap 0): B 1.7 s, A 60.8 s, AH 57.5 s, T 4.5 s,
+  C 38.4 s, 164 s in all, one event chosen. The time goes into the MIP solver's root processing of the event binaries,
+  not into branching. With the event variables relaxed to [0, 1] (t1_diag_lp.py, e1bc12674a3ff3f8) the same cascade
+  takes 9.8 s and 3 of 570 event variables end fractional.
+- Exploration (development: from here the seven T1 states are a development set, and any new check is judged on
+  other states). (a) Starts on the hour only and durations 60 and 120 minutes (112 to 114 binaries;
+  t1_explore.py, 7951a265c0257508), three states in (ii): 18.7 s, 87.4 s, and 300 s stopped at T. Fewer binaries do not
+  make the exact cascade fast enough. (b) A relax-and-fix prototype on a scratch copy of the planner (t1_explore_rf.py,
+  54154f604119961f; scratch planner 8abc3ffccce2530c): the cascade with the event variables relaxed to [0, 1]; the
+  events with value at least 0.5, taken in order of value within the gap rule; the cascade again with those events
+  fixed. All 14 solves took 6.1 to 15.6 s; 12 completed; in the two states where no event was taken the second
+  pass stopped at T with solver status 4 (with the events fixed, T is a constant and its second solve is redundant).
+  In the one state also solved exactly (16395 dev13, (ii)) both chose the same event. In the states with an event, the
+  largest distance of a relaxed event value from 0 or 1 was 0.23 to 0.49, so the 0.5 rounding decides some events at
+  the margin.
+
 ## 4. Open design points
 - D-1. Tier B counts EV, load and PV energy lost but not storage losses. With a full battery under PV
   overvoltage the optimum cycles the battery to turn curtailed PV into losses (test T7: 71.3 kWh against

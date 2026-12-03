@@ -162,7 +162,8 @@ DEV_C5 = {"smoke7": ("7", "1", ["--smoke", "--period", "jan"]),
 def dev_c5(which, attempt_label, interface="I1", width_mult=1.0, reference="idle", tier_order="services_first",
            envelope=None, c4_only=False, voltage_rows=True, gains="measured", env_margin_kw=2.0,
            evening_reserve=False, eve_omega_factor=1.5, plan_traj=False, hedge=False, hedge_min_lead=1.0, dump_at=None,
-           offset_decay=None, gate_ratio=None, gate_n_on=5, price_gate=None, price_gate_n_on=5, pv_cap="off"):
+           offset_decay=None, gate_ratio=None, gate_n_on=5, price_gate=None, price_gate_n_on=5, pv_cap="off",
+           hvac=False):
     """A development run of C5 (not a campaign run): C4 at 222 V with the planner above it from minute 0.
     Its files are named DEV_C5_<which>_<label>, never a campaign name, and nothing is overwritten.
     envelope: None, "flexible" or "tight" (ch6_envelope.py): the planner's envelope rows and the minute hook.
@@ -183,7 +184,10 @@ def dev_c5(which, attempt_label, interface="I1", width_mult=1.0, reference="idle
     pv_cap (dev19; ch6_pvcap.py, CH6_RECORD.md 3au): "off"; "plan" (the PV output cap as a planner lever, PV import gain
     from ch6_import_gains.pv_gain with measured gains); "identity" (check P1 (a): every bus capped at its available
     power); "test" (check P1 (b): every PV bus capped at half its rating from 10:00 to 14:00 every day). The hook's rows
-    are written to <tag>_pvcap.jsonl."""
+    are written to <tag>_pvcap.jsonl.
+    hvac (dev20; ch6_hvac.py, CH6_RECORD.md 3ay and 3az): HVAC events through the version-5 surface (the registered
+    input Fb_Lookup_Table_v5.xlsx), the measured payback profiles (ch6_hvac_payback_R1.json) and tier T; needs the
+    planner. Execution queries and episodes are written to <tag>_c5_hvac.jsonl."""
     import ch6_c5
     import ch6_kmap
     import ch6_import_gains
@@ -195,6 +199,9 @@ def dev_c5(which, attempt_label, interface="I1", width_mult=1.0, reference="idle
         return 2
     if pv_cap not in ("off", "plan", "identity", "test") or (pv_cap == "plan" and c4_only):
         print("[ch6] ABORT: pv_cap must be off, plan, identity or test, and plan needs the planner")
+        return 2
+    if hvac and c4_only:
+        print("[ch6] ABORT: the HVAC lever needs the planner")
         return 2
     if gains == "measured":
         g_imp, g_reg = ch6_import_gains.load()
@@ -240,6 +247,13 @@ def dev_c5(which, attempt_label, interface="I1", width_mult=1.0, reference="idle
         if pv_cap == "test":
             cfg["pv_cap"].update({"window_h": [10.0, 14.0], "frac": 0.5})
         cfg["import_gain_pv"] = g_pv
+    if hvac:
+        import ch6_hvac_profiles
+        cfg["hvac"] = {"surface": str(ch5_guard.input_path("Fb_Lookup_Table_v5.xlsx", man5)),
+                       "surface_sha256": man5["inputs"]["Fb_Lookup_Table_v5.xlsx"]["sha256"],
+                       "profiles": ch6_hvac_profiles.DATA_FILE, "profiles_sha256": ch6_hvac_profiles.DATA_SHA256}
+        if gains == "unit":
+            cfg["hvac"]["import_gain"] = [1.0, 1.0]
     import ch5_adapter
     base_load = run_ch5.load_module
     holder = {}
@@ -257,9 +271,10 @@ def dev_c5(which, attempt_label, interface="I1", width_mult=1.0, reference="idle
                 holder["rec"]["envelope_hook"] = hk.install(ch5_adapter)
                 print("[ch6] DEV envelope installed: %s" % json.dumps(holder["rec"]["envelope_hook"]))
             print("[ch6] DEV C5 installed: interface %s, width x%g, reference %s, tiers %s, switch-on minute %s, "
-                  "m = %.1f V, s scaled by %.3f, import gains %s, evening reserve %s, PV cap %s"
+                  "m = %.1f V, s scaled by %.3f, import gains %s, evening reserve %s, PV cap %s, HVAC %s"
                   % (interface, float(width_mult), reference, tier_order, cfg["switch_on_min"], rt.m, scale,
-                     json.dumps(g_imp), json.dumps(cfg["evening_reserve"]), json.dumps(cfg.get("pv_cap"))))
+                     json.dumps(g_imp), json.dumps(cfg["evening_reserve"]), json.dumps(cfg.get("pv_cap")),
+                     json.dumps(holder["rec"].get("hvac"))))
         return mod
     run_ch5.load_module = load_module
     run_ch5.run_tag = lambda *x, **k: tag
@@ -273,6 +288,8 @@ def dev_c5(which, attempt_label, interface="I1", width_mult=1.0, reference="idle
         rt.write_gate(os.path.join(out_dir, tag + "_c5_gate.jsonl"))
         if rt.pvcap is not None:
             rt.pvcap.write(os.path.join(out_dir, tag + "_pvcap.jsonl"))
+        if rt.hv is not None:
+            rt.write_hvac(os.path.join(out_dir, tag + "_c5_hvac.jsonl"))
         summ = rt.summary()
         summ.update(holder.get("rec", {}))
         summ["wall_seconds"] = time.time() - t0
@@ -517,6 +534,9 @@ def main():
     ap.add_argument("--pv-cap", default="off", choices=("off", "plan", "identity", "test"),
                     help="with --dev-c5: the PV output cap (dev19): plan = a planner lever; identity and test = checks "
                          "P1 (a) and P1 (b) (default off)")
+    ap.add_argument("--hvac", default="off", choices=("on", "off"),
+                    help="with --dev-c5 (planner on): HVAC events through the version-5 surface and tier T (dev20; "
+                         "default off)")
     ap.add_argument("--dev-pvprobe", choices=sorted(PV_PROBE_CELLS),
                     help="check P2 (dev19): the PV probe run of controller C0 at source 7, 9 or 25 MVA")
     ap.add_argument("--part1b-deposited", default=None,
@@ -537,7 +557,7 @@ def main():
                       not a.no_voltage_rows, a.gains, a.env_margin, a.evening_reserve == "on", a.eve_omega_factor,
                       a.plan_traj == "on", a.hedge == "on", a.hedge_min_lead,
                       [int(x) for x in a.dump_at.split(",") if x.strip()], a.offset_decay, a.gate_ratio, a.gate_n_on,
-                      a.price_gate, a.price_gate_n_on, a.pv_cap)
+                      a.price_gate, a.price_gate_n_on, a.pv_cap, a.hvac == "on")
     if bool(a.run) == bool(a.check):
         ap.error("give exactly one of --run or --check")
     man = ch6_guard.verify()

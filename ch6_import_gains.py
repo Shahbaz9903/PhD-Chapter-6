@@ -65,6 +65,18 @@ def pv_gain(path=None):
     return g
 
 
+def building_gains(path=None):
+    """dev20 (the HVAC lever): kW of feeder import per kW of building load at SBRC and at Enterprise 1. Taken from the
+    same registered fit: the coefficients of sbrc_bldg_kw and ent1_bldg_kw (exogenous terms beside the three levers),
+    rounded to 3 decimals as the gains are."""
+    reg = json.load(open(path or GAINS_FILE))
+    c = reg["stats"]["coefficients"]
+    g = (round(float(c["sbrc_bldg_kw"]), 3), round(float(c["ent1_bldg_kw"]), 3))
+    if not all(0.3 <= x <= 1.2 for x in g):
+        raise ValueError("a building gain %s is outside the plausible range" % (g,))
+    return g
+
+
 if __name__ == "__main__":
     import pandas as pd
     path = sys.argv[1]

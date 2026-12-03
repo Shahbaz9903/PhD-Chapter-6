@@ -346,3 +346,12 @@ Nothing is edited in place after a tag.
   event), and build dev20 specified with its tests and the pass mark of T1, before any of it is built.
 - docs/C5_INTEGRATED_DESIGN.md: status line; Section 2.1 payback and gap as corrected in 3ay; Section 6 T1 on the
   dev13 and dev14 dumps.
+
+## CH6-R1.B1.dev20 (3 Dec 2026; development; not released): HVAC events, the HVAC floor and tier T; record 3az and 3ba
+- ch6_hvac.py, ch6_hvac_profiles.py, ch6_hvac_payback_R1.json (new): the HVAC lever specified in 3ay (corrections in
+  3az: C5 loads the version-5 surface and runs its own Enterprise 1 forecaster; the no-action import also has the
+  predicted HVAC change removed). ch6_planner.py static "hvac" and tier T; ch6_c5.py cfg "hvac";
+  ch6_import_gains.building_gains; run_ch6.py --hvac. With the option off, dev19 bit for bit.
+- test_ch6_hvac.py (new; 93 checks).
+- 3ba: check T1 not passed (12 of 14 re-plans stopped at the 60 s budget); dev20 is not used in any run and no release
+  is built. Diagnosis and exploration on the seven T1 states (now a development set) reported.

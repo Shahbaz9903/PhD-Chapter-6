@@ -58,7 +58,20 @@ without binaries, the same tier A problem (objective, rows with the caps of the 
 again with scipy.optimize.linprog (HiGHS) to read its duals. The price of battery j is mu_j = max(0, -y_j), with y_j
 the dual of its energy balance at the first step: the tier A volt-hours saved per kWh more stored at the start of
 the plan. The prices are kept only if linprog's value equals tier A's within 1e-6 V h plus 1e-6 of it; the plan
-itself is the milp solution, as without the option.
+itself is the milp solution, as without the option. With HVAC events (below) the event binaries are held at tier A's
+solution in that LP, so the prices are those of the chosen events.
+
+HVAC events (optional, static "hvac"; dev20, CH6_RECORD.md 3ay). One binary x[c,s] per candidate type c (a building,
+a setpoint mode and a duration) and start step s (the first n_start steps, each 15 minutes). The interface layer gives,
+per solve, which candidates the Chapter 4 surface admits (hvac_ok) and each candidate's change of its building's load
+on every step (hvac_L: kW, + = more load) on three sides: up (the most load the measured band and payback allow),
+down (the least) and mid; and the change already fixed by executed events (hvac_fix). Per building g and step k:
+    hu[g,k] = hvac_fix[up][g,k] + sum_{c in g, s} x[c,s] L_up[c,s,k]        (likewise hd with down, hm with mid)
+    every lower voltage row (VLO, VT, VH, RZ) gains - Kh[b,g] hu[g,k]; every upper row (VHI, VP, RUE, RUX) - Kh[b,g] hd[g,k]
+    the feeder-head row gains the import g_h[g] hm[g,k]
+    sum_{c in g} sum_{s <= tau < s + w_c} x[c,s] <= 1 for every tau    (w_c: the duration plus gap_min, in steps)
+Kh: volts per kW of net injection at the building (minus its load). Tier T, after AH (or after B without the hedge)
+and before C: the setpoint offset in K h, sum x[c,s] |dk_c| dur_c / 60. With the event binaries every stage is a MIP.
 """
 import time
 import numpy as np
@@ -69,7 +82,9 @@ V_LO, V_HI, V_PV = 216.0, 253.0, 245.5
 EV_MAX_FRAC, DR_MAX_FRAC = 0.8, 0.3
 TIERS = ("H1", "H2", "A", "B", "C")
 TIERS_HEDGE = ("H1", "H2", "A", "B", "AH", "C")              # with static "hedge" (dev13)
-TOL_ABS = {"H1": 1e-5, "H2": 1e-4, "A": 1e-5, "B": 1e-4, "AH": 1e-5}  # cap = optimum + TOL_ABS + TOL_REL * |optimum|
+TOL_ABS = {"H1": 1e-5, "H2": 1e-4, "A": 1e-5, "B": 1e-4, "AH": 1e-5, "T": 1e-4}
+HVAC_STEP_H = 0.25                                             # the start grid of HVAC events (dev20)
+HVAC_SIDES = ("up", "down", "mid")  # cap = optimum + TOL_ABS + TOL_REL * |optimum|
 TOL_REL = 1e-7
 ZERO_TIER = 1e-9                                               # a tier optimum at or below this is capped at exactly zero
 E_TOL_FRAC = 0.01                                              # measured energy may lie this share of the upper energy limit outside the limits
@@ -135,6 +150,10 @@ class Planner:
         if self.hedge and not self.voltage_rows:
             raise ValueError("hedge needs the voltage rows")
         self.tiers = TIERS_HEDGE if self.hedge else TIERS
+        self.hv = None
+        if s.get("hvac") is not None:                      # dev20: HVAC events and tier T (module text)
+            self.hv = self._hvac_static(s["hvac"])
+            self.tiers = self.tiers[:-1] + ("T", "C")
         self.shadow_prices = bool(s.get("shadow_prices", False))
         if self.shadow_prices and not self.voltage_rows:
             raise ValueError("shadow_prices need the voltage rows (tier A)")
@@ -182,6 +201,31 @@ class Planner:
                 raise ValueError("sensitivities must be finite")
         self._models = {}
 
+    def _hvac_static(self, h):
+        B, K = self.B, self.K
+        Kh = np.atleast_2d(np.asarray(h["Kh"], float))
+        if Kh.shape[0] != B or not np.isfinite(Kh).all():
+            raise ValueError("hvac: Kh needs one finite row per monitored bus")
+        G = Kh.shape[1]
+        types = list(h["types"])
+        if not types:
+            raise ValueError("hvac: no candidate types")
+        S = int(h.get("n_start", 96))
+        gap = float(h.get("gap_min", 240.0))
+        gi = np.asarray(h.get("import_gain", [1.0] * G), float).reshape(-1)
+        if not (1 <= S <= K and np.allclose(self.dt[:S], HVAC_STEP_H)):
+            raise ValueError("hvac: the first n_start steps must last 15 minutes")
+        if len(gi) != G or not all(0.0 < g <= 1.5 for g in gi) or gap < 0:
+            raise ValueError("hvac: one import gain in (0, 1.5] per building and a non-negative gap")
+        g_of = np.array([int(t["g"]) for t in types])
+        dur = np.array([float(t["dur_min"]) for t in types])
+        dk = np.array([abs(float(t["dk"])) for t in types])
+        if (g_of < 0).any() or (g_of >= G).any() or (dur <= 0).any() or (dur % 15).any() or not np.isfinite(dk).all():
+            raise ValueError("hvac: each type needs a building index, a duration in whole 15-minute steps and an offset")
+        w = np.ceil((dur + gap) / 15.0).astype(int)
+        return {"Kh": Kh, "G": G, "C": len(types), "S": S, "g_of": g_of, "dur": dur, "dk": dk, "w": w, "gi": gi,
+                "gap": gap, "types": [dict(t) for t in types]}
+
     # ------------------------------------------------------------------ model
     def _build(self, binaries):
         K, J, B, G, P, Q = self.K, self.J, self.B, self.G, self.P, self.Q
@@ -196,6 +240,11 @@ class Planner:
             ix.add("sH", B, K)
         if binaries:
             ix.add("z", J, K)
+        hv = self.hv
+        if hv is not None:
+            ix.add("hx", hv["C"], hv["S"])
+            for nm in ("hu", "hd", "hm"):
+                ix.add(nm, hv["G"], K)
         rx = self.rx if self.voltage_rows else None
         if rx is not None:
             U = rx["U"]
@@ -222,9 +271,12 @@ class Planner:
         put(eb, pc, -self.eta * self.dt[None, :])
         put(eb, pd, self.dt[None, :] / self.eta)
 
-        def vlin(rr, buses):
-            """rr: (len(buses), K) row ids; adds the lever part of V at those buses."""
+        def vlin(rr, buses, side="lo"):
+            """rr: (len(buses), K) row ids; adds the lever part of V at those buses (side: which HVAC load bound)."""
             nb = len(buses)
+            if hv is not None:                                 # dev20: minus the building load change, per side
+                hvar = ix("hu") if side == "lo" else ix("hd")
+                put(rr[:, None, :], hvar[None, :, :], -hv["Kh"][buses][:, :, None])
             put(rr[:, None, :], pd[None, :, :], self.Kb[buses][:, :, None])
             put(rr[:, None, :], pc[None, :, :], -self.Kb[buses][:, :, None])
             put(rr, ix("cev")[None, :], self.Kev[buses][:, None])
@@ -239,7 +291,7 @@ class Planner:
             rr = block("VLO", B * K).reshape(B, K); vlin(rr, allb); put(rr, ix("hlo"), 1.0)
             if rx is not None:
                 put(rr, ix("qlo")[None, :], rx["s"][:, None])
-            rr = block("VHI", B * K).reshape(B, K); vlin(rr, allb); put(rr, ix("hhi"), -1.0)
+            rr = block("VHI", B * K).reshape(B, K); vlin(rr, allb, "hi"); put(rr, ix("hhi"), -1.0)
             if rx is not None:
                 put(rr, ix("qhi")[None, :], rx["s"][:, None])
             rr = block("VT", B * K).reshape(B, K); vlin(rr, allb); put(rr, ix("sT"), 1.0)
@@ -250,7 +302,7 @@ class Planner:
                 if rx is not None:
                     put(rr, ix("qlo")[None, :], rx["s"][:, None])
             if Q:
-                rr = block("VP", Q * K).reshape(Q, K); vlin(rr, self.pv_buses); put(rr, ix("sP"), -1.0)
+                rr = block("VP", Q * K).reshape(Q, K); vlin(rr, self.pv_buses, "hi"); put(rr, ix("sP"), -1.0)
                 if rx is not None:
                     put(rr, ix("qhi")[None, :], rx["s"][self.pv_buses][:, None])
             if rx is not None:
@@ -267,7 +319,7 @@ class Planner:
                 put(rs_[None, :], pd, -rx["kappa"][:, None]); put(rs_[None, :], pc, -rx["kappa"][:, None])
                 # upper side: (V2-V1) u + A + s qhi >= V2 ; (V4-V3) u + A + s qhi >= V3
                 for name, slope in (("RUE", v2 - v1), ("RUX", v4 - v3)):
-                    rr = block(name, U * K).reshape(U, K); vlin(rr, ub_)
+                    rr = block(name, U * K).reshape(U, K); vlin(rr, ub_, "hi")
                     put(rr, ix("up"), slope); put(rr, ix("um"), -slope); put(rr, ix("qhi")[None, :], sb[:, None])
                 rh_ = block("RQHI", K)
                 put(rh_, ix("qhi"), -1.0)
@@ -287,6 +339,17 @@ class Planner:
             put(hd[None, :], ix("r"), self.g_dr)
         if P:
             put(hd[None, :], ix("cpv"), -self.g_pv)
+        if hv is not None:                                         # dev20: building load change, mid side
+            put(hd[None, :], ix("hm"), -hv["gi"][:, None])
+            for nm in ("HU", "HD", "HM"):                          # h = fix + sum x L: the x part is set per solve
+                rr = block(nm, hv["G"] * K).reshape(hv["G"], K)
+                put(rr, ix({"HU": "hu", "HD": "hd", "HM": "hm"}[nm]), 1.0)
+            ex = block("HX", hv["G"] * hv["S"]).reshape(hv["G"], hv["S"])
+            hx = ix("hx")
+            for c in range(hv["C"]):
+                for s_ in range(hv["S"]):
+                    taus = np.arange(s_, min(s_ + hv["w"][c], hv["S"]))
+                    put(ex[hv["g_of"][c], taus], hx[c, s_], 1.0)
         if self.envelope:
             ei = block("ENVI", K); put(ei, ix("imp"), 1.0); put(ei, ix("exp"), -1.0); put(ei, ix("gi"), -1.0)
             ee = block("ENVE", K); put(ee, ix("exp"), 1.0); put(ee, ix("imp"), -1.0); put(ee, ix("ge"), -1.0)
@@ -322,6 +385,8 @@ class Planner:
             T[3, ix("cpv")] = dtb
         if self.hedge:
             T[tiers.index("AH"), ix("sH")] = dtb
+        if hv is not None:
+            T[tiers.index("T"), ix("hx")] = (hv["dk"] * hv["dur"] / 60.0)[:, None]
         # tier C is filled per solve (tariff, omega, rho); CAP rows hold every tier before C
         for i, name in enumerate(tiers):
             if name == "C":
@@ -416,6 +481,23 @@ class Planner:
         if use_binaries:
             hi[rows("BINC")] = 0.0
             hi[rows("BIND")] = np.repeat(self.pmax, K)
+        hv = self.hv
+        if hv is not None:                                         # dev20: the x part of h = fix + sum x L, per solve
+            for i_, nm in enumerate(("HU", "HD", "HM")):
+                lo[rows(nm)] = hi[rows(nm)] = d["hvac_fix"][i_].ravel()
+            hi[rows("HX")] = 1.0
+            ok_ = d["hvac_ok"] > 0.5
+            hx_ = ix("hx")
+            r_, c_, v_ = [], [], []
+            for i_, nm in enumerate(("HU", "HD", "HM")):
+                base_row = g[nm][0]
+                Lx = d["hvac_L"][i_]                                # (C, S, K)
+                cc, ss, kk = np.nonzero((Lx != 0.0) & ok_[:, :, None])
+                r_.append(base_row + hv["g_of"][cc] * K + kk)
+                c_.append(hx_[cc, ss])
+                v_.append(-Lx[cc, ss, kk])
+            Dm = sp.csr_matrix((np.concatenate(v_), (np.concatenate(r_), np.concatenate(c_))), shape=A_now.shape)
+            A_now = (A_now + Dm).tocsr()
         # bounds
         lb, ub = np.zeros(n), np.full(n, INF)
         ub[ix("pc")] = ub[ix("pd")] = self.pmax[:, None]
@@ -451,6 +533,17 @@ class Planner:
         integrality = np.zeros(n)
         if use_binaries:
             ub[ix("z")] = 1.0; integrality[ix("z")] = 1
+        if hv is not None:
+            ub[ix("hx")] = np.where(d["hvac_ok"] > 0.5, 1.0, 0.0); integrality[ix("hx")] = 1
+            for i_, nm in enumerate(("hu", "hd", "hm")):            # finite bounds, valid for any choice of events
+                Lx = d["hvac_L"][i_] * (d["hvac_ok"] > 0.5)[:, :, None]
+                lo_g, hi_g = np.zeros((hv["G"], K)), np.zeros((hv["G"], K))
+                for gg in range(hv["G"]):
+                    sel = Lx[hv["g_of"] == gg]
+                    lo_g[gg] = np.minimum(sel, 0.0).sum(axis=(0, 1))
+                    hi_g[gg] = np.maximum(sel, 0.0).sum(axis=(0, 1))
+                lb[ix(nm)] = d["hvac_fix"][i_] + lo_g
+                ub[ix(nm)] = d["hvac_fix"][i_] + hi_g
         # tier C
         tiers = self.tiers
         iC = tiers.index("C")
@@ -485,7 +578,12 @@ class Planner:
                   "binaries": bool(use_binaries)}
             stages.append(st)
             if tier == "A" and self.shadow_prices and st["ok"] and not use_binaries:
-                prices["mu"] = self._prices(T[i], A_now, lo, hi, lb, ub_now, g["EB"], st["value"])
+                lb_p, ub_p = lb, ub_now
+                if hv is not None:                                 # dev20: events held at tier A's choice
+                    lb_p, ub_p = lb.copy(), ub_now.copy()
+                    xr = np.round(res.x[ix("hx")])
+                    lb_p[ix("hx")] = ub_p[ix("hx")] = xr
+                prices["mu"] = self._prices(T[i], A_now, lo, hi, lb_p, ub_p, g["EB"], st["value"])
             return res
 
         stopped = {}
@@ -496,7 +594,7 @@ class Planner:
             for tier in order:
                 res = run(tier, ub_now)
                 if res is None or not stages[-1]["ok"]:
-                    if xx is not None and tier in ("A", "AH", "C") and tier != order[0]:
+                    if xx is not None and tier in ("A", "AH", "T", "C") and tier != order[0]:
                         # dev10: a later tier that fails (time limit, numerical trouble) leaves the plan of the tiers
                         # already solved, which meets every row and every tier above it
                         stopped["at"] = tier
@@ -510,10 +608,11 @@ class Planner:
                     hi[cap_rows[i]] = 0.0 if v <= ZERO_TIER else v + TOL_ABS[tier] + TOL_REL * abs(v)
             return xx
 
+        tT = ("T",) if hv is not None else ()
         if self.order == "services_first":
-            main = ("B",) + (("A",) if self.voltage_rows else ()) + (("AH",) if self.hedge else ()) + ("C",)
+            main = ("B",) + (("A",) if self.voltage_rows else ()) + (("AH",) if self.hedge else ()) + tT + ("C",)
         else:
-            main = (("A",) if self.voltage_rows else ()) + ("B",) + (("AH",) if self.hedge else ()) + ("C",)
+            main = (("A",) if self.voltage_rows else ()) + ("B",) + (("AH",) if self.hedge else ()) + tT + ("C",)
         # fast path: hard rows and envelope met exactly
         ub_fast = ub.copy()
         for nm in ("hlo", "hhi", "gi", "ge"):
@@ -547,10 +646,18 @@ class Planner:
             lever = lever + self.Kdr @ x[ix("r")]
         if P:
             lever = lever - self.Kpv @ x[ix("cpv")]
+        lever_hi = lever
+        if hv is not None:
+            lever_hi = lever - hv["Kh"] @ x[ix("hd")]
+            lever = lever - hv["Kh"] @ x[ix("hu")]
+            xs = np.round(x[ix("hx")]).astype(int)
+            out["hvac"] = {"x": xs, "chosen": [(int(c), int(s_)) for c, s_ in np.argwhere(xs > 0)],
+                           "up": x[ix("hu")], "down": x[ix("hd")], "mid": x[ix("hm")],
+                           "offered": int((d["hvac_ok"] > 0.5).sum())}
         out.update({
             "p": p, "pc": pcv, "pd": pdv, "e": x[ix("e")], "cev": x[ix("cev")], "r": x[ix("r")], "cpv": x[ix("cpv")],
             "V": d["V0"] + lever if self.voltage_rows else None, "tier_order": self.order,
-            "V_hi": d["V0_hi"] + lever if self.voltage_rows else None, "imp": x[ix("imp")], "exp": x[ix("exp")],
+            "V_hi": d["V0_hi"] + lever_hi if self.voltage_rows else None, "imp": x[ix("imp")], "exp": x[ix("exp")],
             "sT": x[ix("sT")], "sP": x[ix("sP")], "sig": x[ix("sig")],
             "sev": x[ix("sev")] if self.evening else None,
             "sH": x[ix("sH")] if self.hedge else None,
@@ -625,6 +732,15 @@ class Planner:
             d["V0"] = d["V0_hi"] = np.zeros((B, K)); d["m"] = 0.0
         if self.envelope:
             arr("imp_env", (K,), nonneg=True); arr("exp_env", (K,), nonneg=True)
+        if self.hv is not None:
+            hv = self.hv
+            arr("hvac_ok", (hv["C"], hv["S"]))
+            arr("hvac_L", (3, hv["C"], hv["S"], K), 0.0)
+            arr("hvac_fix", (3, hv["G"], K), 0.0)
+            if not np.isin(d["hvac_ok"], (0.0, 1.0)).all():
+                raise ValueError("hvac_ok must hold 0 or 1")
+            if (d["hvac_L"][0] < d["hvac_L"][1] - 1e-9).any() or (d["hvac_fix"][0] < d["hvac_fix"][1] - 1e-9).any():
+                raise ValueError("hvac: the up side must not lie below the down side")
         if self.evening:
             arr("eve_req", (K,), 0.0, nonneg=True); arr("eve_cost", (K,), 0.0, nonneg=True)
             if (d["eve_req"] > self.emax.sum() + 1e-6).any():
