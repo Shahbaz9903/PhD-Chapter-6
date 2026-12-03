@@ -166,6 +166,7 @@ class HVACLever:
         self.Kh = Km[:, [lev.index("sbrc_hvac"), lev.index("ent1_hvac")]]
         self.gi = [float(gains[0]), float(gains[1])]
         self.gap = float(cfg.get("gap_min", GAP_MIN))
+        self.method = str(cfg.get("method", "relax_fix"))         # dev21: the planner's event method (3bb)
         self.surface_sha = cfg.get("surface_sha256")
         self.surface = cfg.get("surface_obj")
         if self.surface is None:
@@ -201,7 +202,7 @@ class HVACLever:
     # ------------------------------------------------------------------ planner static
     def static(self):
         return {"Kh": self.Kh, "types": [dict(t) for t in self.types], "n_start": 96, "gap_min": self.gap,
-                "import_gain": list(self.gi)}
+                "import_gain": list(self.gi), "method": self.method}
 
     # ------------------------------------------------------------------ surface
     @staticmethod
@@ -364,8 +365,12 @@ class HVACLever:
         if chosen:
             self.n_ct["plans_with_event"] += 1
         self.n_ct["events_planned_now"] += len(self.pending)
+        rf = hv.get("relax_fix")
+        if rf is not None and not rf.get("complete"):
+            self.n_ct["pass1_incomplete"] = self.n_ct.get("pass1_incomplete", 0) + 1
         return {"hvac_events": [{"type": int(c), "building": self.types[c]["building"], "mode": self.types[c]["mode"],
-                                 "dur_min": self.types[c]["dur_min"], "start_step": int(s)} for c, s in chosen]}
+                                 "dur_min": self.types[c]["dur_min"], "start_step": int(s)} for c, s in chosen],
+                "hvac_relax_fix": rf}
 
     # ------------------------------------------------------------------ execution, floors, episodes
     def _measured_query(self, ad, g, mode, dur, t):
@@ -506,7 +511,7 @@ class HVACLever:
         return {"counts": dict(self.n_ct), "candidates_by_code": dict(self.offered_codes),
                 "surface": None if self.surface is None else getattr(self.surface, "workbook_sha256", None),
                 "profiles_sha256": HP.file_sha(self.data_path) if hasattr(self, "data_path") else None,
-                "import_gain": list(self.gi), "gap_min": self.gap}
+                "import_gain": list(self.gi), "gap_min": self.gap, "method": self.method}
 
     def write(self, path):
         with open(path, "w", encoding="utf-8") as f:

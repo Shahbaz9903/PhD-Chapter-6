@@ -2276,6 +2276,54 @@ Reported, not judged:
   largest distance of a relaxed event value from 0 or 1 was 0.23 to 0.49, so the 0.5 rounding decides some events at
   the margin.
 
+## 3bb. The author's decision on the HVAC lever after T1 (3 Dec 2026, 20:01 AEDT), build CH6-R1.B1.dev21, and check T1b fixed before its states are read (development)
+After 3ba the author was asked how the lever should be rebuilt, with three options: relax-and-fix, dropping HVAC from
+the planner, or the exact method with a longer budget. The author asked for the problem, the fix and their
+trade-offs in plain terms. These were given: relax-and-fix is no longer an exact lexicographic optimum over the
+events (rounding near 0.5 can miss a useful event or take a marginal one; the continuous levers stay exact for the
+events taken); the comfort tier ranks plans in the first pass, but the rounding can shift its K h; a pass that does not
+finish tier T starts no event; it is a standard scheduling heuristic (unit commitment) and is stated as a limit; the
+PC time of a 14-day development run was estimated at about 4 to 5 hours instead of about 1 (not measured on the PC).
+Dropping HVAC keeps the planner exact but is a deviation from the approved design. The exact method breaks the
+registered 60 s budget. The author answered "Do for recommended option": relax-and-fix. The author also agreed (same
+exchange) to one short PC run that only writes planner states, so that the new check is judged on states not used to
+choose the method.
+
+### dev21 (development; built on dev20, which is not used in any run)
+- ch6_planner.py, static hvac "method": "relax_fix" (the default) or "milp" (dev20's exact cascade, for offline
+  comparison only). relax_fix: pass 1 solves the whole cascade with every event variable continuous in [0, 1]. If pass
+  1 completes tier T, the events with value at least 0.5 are taken in order of value (ties by type, then start step),
+  each only if its window (duration plus 240 minutes) does not overlap one already taken at the same building; if
+  pass 1 fails or stops before completing T, no event is taken. Pass 2 solves the cascade again with every event
+  variable fixed at that choice and tier T left out (T is then a constant, reported). One 60 s budget covers both
+  passes; shadow prices are read in pass 2 only. Stage records carry the pass. The plan output adds the method and
+  pass 1's facts (complete, stopped tier, values at least 0.5, fractional values, largest distance from 0 or 1,
+  pass 1's T).
+- ch6_hvac.py and ch6_c5.py: cfg hvac "method" (default relax_fix) passed to the planner; plan records gain
+  hvac_relax_fix; the summary counts re-plans whose pass 1 was incomplete.
+- Everything else as dev20 (3az), including the execution re-query, the floors and the reconstruction. With the option
+  off, dev19 bit for bit (dev20's check with b1report/offcmp.py, repeated on dev21 before the commit: bit for bit in
+  all four configurations; test_ch6_planner.py 443 checks passed on dev21's planner).
+- Tests: test_ch6_hvac.py gains test_relax_fix (the same event as the exact cascade on a clear case, the two passes,
+  T reported, the rounding rule, no event when pass 1 stops at T); 102 checks.
+
+Limit added to those of 3ay: the event choice is a rounded LP relaxation, not an exact optimum over the events.
+
+### T1b, pass mark fixed here before its states are read
+States: the eight planner states written by one dev19 run on the PC, DEV_C5_smoke7_t1b_dump (python run_ch6.py
+--dev-c5 smoke7 --label t1b_dump --envelope flexible --evening-reserve on --hedge on --price-gate 1.0 --dump-at
+1920,1980,2040,2100,2160,2220,2280,2340: Mon 2 Jan 2023, 08:00 to 15:00 hourly). They are not read before this entry
+is committed. Script b1report/t1b_hvac_timing.py (SHA-256 808f8e6d2882fc19; built from T1's script): the same static
+inputs, the two configurations of T1 and the same worst-case HVAC block, on dev21's planner.
+Pass mark: in both configurations and all eight states, pass 1 completes tier T, every stage of pass 2 is solved
+(status 0, nothing stopped), and the whole re-plan (both passes) takes at most 30 s. A state whose dump is missing
+or unreadable is reported and fails the check. Reported, not judged: the median and largest time; per state the
+events taken, the relaxed values at least 0.5 and the fractional ones; in configuration (ii) the exact cascade
+(method milp) with a 1,200 s budget: whether it took the same events, and its tiers A, AH and T against
+relax-and-fix's.
+If T1b passes, dev21 is released for development runs on D, whose expectations are written here first. If it fails,
+dev21 is not used in any run, and the next step is put to the author.
+
 ## 4. Open design points
 - D-1. Tier B counts EV, load and PV energy lost but not storage losses. With a full battery under PV
   overvoltage the optimum cycles the battery to turn curtailed PV into losses (test T7: 71.3 kWh against

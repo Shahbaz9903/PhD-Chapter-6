@@ -1,8 +1,10 @@
 # C5 as an integrated grid-to-building controller: design for approval
 
 Status: approved by the author on 2 December 2026 (decisions in Section 10). The PV lever is built in dev19 (CH6_RECORD.md
-3au; checks P1 and P2 in 3aw and 3ax); HVAC and the comfort tier are specified for dev20 in 3ay, with the
-author's answers of 3 December; nothing else here is built or run yet. It answers the author's decisions of 2 December
+3au; checks P1 and P2 in 3aw and 3ax); HVAC and the comfort tier are specified in 3ay, with the
+author's answers of 3 December, and built in dev20 (3az). The exact event cascade failed check T1 (3ba); dev21 chooses
+the events by relax-and-fix, the author's decision (3bb), and is not used in a run until check T1b passes. Nothing else
+here is built or run yet. It answers the author's decisions of 2 December
 (CH6_RECORD.md 3as): C5 is rebuilt as an integrated grid-to-building (G2B) controller before registration Part 1b is
 deposited; HVAC and thermal comfort through the Chapter 4 flexibility surface; the DNSP connection-point envelope in
 the main runs; a PV curtailment cap set by the planner through a run-time hook, with the inverters' Layer 1 unchanged.

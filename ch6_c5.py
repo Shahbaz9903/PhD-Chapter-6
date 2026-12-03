@@ -156,7 +156,8 @@ hook (mode "identity" checks this on the plant: P1 (a)).
 
 HVAC events (cfg "hvac", dev20; default off; CH6_RECORD.md 3ay, 3az; ch6_hvac.py). cfg hvac {"surface": the path of
 Fb_Lookup_Table_v5.xlsx, "surface_sha256", "profiles" (default ch6_hvac_payback_R1.json), "profiles_sha256",
-"gap_min" (240), "import_gain" (default ch6_import_gains.building_gains())}. With it:
+"gap_min" (240), "import_gain" (default ch6_import_gains.building_gains()), "method" ("relax_fix", dev21; "milp" the
+exact cascade of dev20)}. With it:
   - C5 records each minute the twins' zone temperature and HVAC power and feeds its own analog forecaster of
     Enterprise 1's reference demand (ch6_hvac.HVACLever.observe);
   - every re-plan offers the planner the HVAC events the version-5 surface admits at the forecast state (the latest

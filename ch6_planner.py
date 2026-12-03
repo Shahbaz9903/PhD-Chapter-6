@@ -71,7 +71,16 @@ down (the least) and mid; and the change already fixed by executed events (hvac_
     the feeder-head row gains the import g_h[g] hm[g,k]
     sum_{c in g} sum_{s <= tau < s + w_c} x[c,s] <= 1 for every tau    (w_c: the duration plus gap_min, in steps)
 Kh: volts per kW of net injection at the building (minus its load). Tier T, after AH (or after B without the hedge)
-and before C: the setpoint offset in K h, sum x[c,s] |dk_c| dur_c / 60. With the event binaries every stage is a MIP.
+and before C: the setpoint offset in K h, sum x[c,s] |dk_c| dur_c / 60.
+
+How the events are decided (static hvac "method"; dev21, CH6_RECORD.md 3ba, 3bb). "relax_fix" (the default): pass 1
+solves the whole cascade with every x[c,s] continuous in [0, 1] (every stage an LP); if pass 1 completes tier T, the
+events whose value is at least 0.5 are taken in order of value (ties by type, then start step), each only if its
+window (duration plus gap_min) does not overlap one already taken at the same building; if pass 1 fails or stops
+before completing T, no event is taken. Pass 2 solves the cascade again with every x fixed at that choice and tier T
+left out (it is then a constant, reported among the tiers). Both passes share the one time budget; shadow prices are
+read in pass 2 only. "milp": the exact cascade with x binary (dev20; every stage a MIP; check T1 found it beyond the
+budget, 3ba), kept for offline comparison.
 """
 import time
 import numpy as np
@@ -223,8 +232,11 @@ class Planner:
         if (g_of < 0).any() or (g_of >= G).any() or (dur <= 0).any() or (dur % 15).any() or not np.isfinite(dk).all():
             raise ValueError("hvac: each type needs a building index, a duration in whole 15-minute steps and an offset")
         w = np.ceil((dur + gap) / 15.0).astype(int)
+        method = str(h.get("method", "relax_fix"))
+        if method not in ("relax_fix", "milp"):
+            raise ValueError("hvac: method must be 'relax_fix' or 'milp'")
         return {"Kh": Kh, "G": G, "C": len(types), "S": S, "g_of": g_of, "dur": dur, "dk": dk, "w": w, "gi": gi,
-                "gap": gap, "types": [dict(t) for t in types]}
+                "gap": gap, "types": [dict(t) for t in types], "method": method}
 
     # ------------------------------------------------------------------ model
     def _build(self, binaries):
@@ -576,8 +588,10 @@ class Planner:
             st = {"tier": tier, "status": int(res.status), "ok": bool(res.success and res.x is not None),
                   "value": float(res.fun) if res.success else None, "seconds": time.perf_counter() - t0,
                   "binaries": bool(use_binaries)}
+            if passno[0]:
+                st["pass"] = passno[0]
             stages.append(st)
-            if tier == "A" and self.shadow_prices and st["ok"] and not use_binaries:
+            if tier == "A" and self.shadow_prices and st["ok"] and not use_binaries and passno[0] != 1:
                 lb_p, ub_p = lb, ub_now
                 if hv is not None:                                 # dev20: events held at tier A's choice
                     lb_p, ub_p = lb.copy(), ub_now.copy()
@@ -588,6 +602,7 @@ class Planner:
 
         stopped = {}
         prices = {}
+        passno = [0]                                               # dev21: 1 or 2 with relax-and-fix, else 0
 
         def cascade(order, ub_now):
             xx = None
@@ -617,13 +632,40 @@ class Planner:
         ub_fast = ub.copy()
         for nm in ("hlo", "hhi", "gi", "ge"):
             ub_fast[ix(nm)] = 0.0
-        x = cascade(main, ub_fast)
-        relaxed = False
-        if x is None and stages[-1]["status"] in (2, 4) and len(stages) == 1:  # infeasible at the first stage
-            relaxed = True
+        pre = (("H1",) if self.voltage_rows else ()) + (("H2",) if self.envelope else ())
+
+        def full(order):
+            n0 = len(stages)
             hi[cap_rows] = INF
-            pre = (("H1",) if self.voltage_rows else ()) + (("H2",) if self.envelope else ())
-            x = cascade(pre + main, ub)
+            xx = cascade(order, ub_fast)
+            rel = False
+            if xx is None and stages[-1]["status"] in (2, 4) and len(stages) == n0 + 1:  # infeasible at the first stage
+                rel = True
+                hi[cap_rows] = INF
+                xx = cascade(pre + order, ub)
+            return xx, rel
+
+        rf_info = None
+        if hv is not None and hv["method"] == "relax_fix":                 # dev21 (module text)
+            passno[0] = 1
+            integrality[ix("hx")] = 0
+            x1, rel1 = full(main)
+            st1 = stopped.pop("at", None)
+            complete = x1 is not None and st1 not in ("A", "AH", "T")
+            xv = np.clip(x1[ix("hx")], 0.0, 1.0) if complete else np.zeros((hv["C"], hv["S"]))
+            pick = self._round_events(xv)
+            lb[ix("hx")] = pick
+            ub[ix("hx")] = pick
+            ub_fast[ix("hx")] = pick
+            frac = (xv > 0.01) & (xv < 0.99)
+            rf_info = {"pass1_ok": x1 is not None, "pass1_stopped_at": st1, "pass1_relaxed_hard_rows": rel1,
+                       "complete": bool(complete), "at_least_half": int((xv >= 0.5).sum()), "fractional": int(frac.sum()),
+                       "max_dist_from_integer": float(np.minimum(xv, 1.0 - xv).max()) if xv.size else 0.0,
+                       "pass1_T": float(T_report[tiers.index("T")] @ x1) if complete else None}
+            passno[0] = 2
+            x, relaxed = full(tuple(t_ for t_ in main if t_ != "T"))
+        else:
+            x, relaxed = full(main)
         out = {"ok": x is not None, "stages": stages, "relaxed_hard_rows": relaxed, "binaries_used": bool(use_binaries),
                "stopped_at": stopped.get("at"), "mu_e0": prices.get("mu", {}).get("mu"),
                "mu_check": prices.get("mu", {}).get("check"),
@@ -653,7 +695,7 @@ class Planner:
             xs = np.round(x[ix("hx")]).astype(int)
             out["hvac"] = {"x": xs, "chosen": [(int(c), int(s_)) for c, s_ in np.argwhere(xs > 0)],
                            "up": x[ix("hu")], "down": x[ix("hd")], "mid": x[ix("hm")],
-                           "offered": int((d["hvac_ok"] > 0.5).sum())}
+                           "offered": int((d["hvac_ok"] > 0.5).sum()), "method": hv["method"], "relax_fix": rf_info}
         out.update({
             "p": p, "pc": pcv, "pd": pdv, "e": x[ix("e")], "cev": x[ix("cev")], "r": x[ix("r")], "cpv": x[ix("cpv")],
             "V": d["V0"] + lever if self.voltage_rows else None, "tier_order": self.order,
@@ -667,6 +709,23 @@ class Planner:
             "simultaneous_steps": int(len(simult)), "seconds": time.perf_counter() - t_start,
         })
         return out
+
+    def _round_events(self, xv):
+        """dev21: the events of a relaxed solution xv (C, S): value at least 0.5, in order of value (ties by type, then
+        start step), each kept only if its window does not overlap one kept at the same building."""
+        hv = self.hv
+        pick = np.zeros_like(xv)
+        kept = []
+        order = np.lexsort((np.arange(xv.size) % xv.shape[1], np.arange(xv.size) // xv.shape[1], -xv.ravel()))
+        for f in order:
+            c, s_ = divmod(int(f), xv.shape[1])
+            if xv[c, s_] < 0.5:
+                break
+            g_ = hv["g_of"][c]
+            if all(not (hv["g_of"][c2] == g_ and s_ < s2 + hv["w"][c2] and s2 < s_ + hv["w"][c]) for c2, s2 in kept):
+                kept.append((c, s_))
+                pick[c, s_] = 1.0
+        return pick
 
     def _prices(self, c, A, lo, hi, lb, ub, eb_group, value):
         """dev16: tier A solved again as an LP for its duals; the price of each battery's stored energy at the start."""

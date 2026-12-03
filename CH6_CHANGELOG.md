@@ -355,3 +355,15 @@ Nothing is edited in place after a tag.
 - test_ch6_hvac.py (new; 93 checks).
 - 3ba: check T1 not passed (12 of 14 re-plans stopped at the 60 s budget); dev20 is not used in any run and no release
   is built. Diagnosis and exploration on the seven T1 states (now a development set) reported.
+
+## CH6-R1.B1.dev21 (3 Dec 2026; development; not released until check T1b passes): the HVAC events chosen by relax-and-fix; record 3bb
+- 3bb: the author's decision after T1 (relax-and-fix), build dev21 and check T1b with its pass mark, fixed before its
+  eight states (one short dev19 dump run on the PC, DEV_C5_smoke7_t1b_dump) are read.
+- ch6_planner.py static hvac "method": "relax_fix" (default) or "milp" (dev20's exact cascade, offline comparison
+  only). Pass 1 with the event variables in [0, 1]; events at 0.5 or more taken in order of value within the gap rule,
+  none if pass 1 does not complete tier T; pass 2 with the events fixed and T left out. One 60 s budget for both.
+- ch6_hvac.py, ch6_c5.py: cfg hvac "method"; plan records gain hvac_relax_fix; the summary counts re-plans whose pass 1
+  was incomplete.
+- test_ch6_hvac.py: test_relax_fix added (102 checks). With the option off, dev19 bit for bit (b1report/offcmp.py,
+  four configurations); test_ch6_planner.py 443 checks.
+- docs/C5_INTEGRATED_DESIGN.md: status line (dev20 built, T1 not passed, dev21 by the author's decision).

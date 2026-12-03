@@ -185,6 +185,55 @@ def test_planner_fixed_offset_and_checks():
        "a type's building must exist")
 
 
+def test_relax_fix():
+    """dev21: relax-and-fix (the default) against the exact cascade: the same event on a clear case; two passes, T
+    left out of pass 2 and reported as a constant; the rounding rule; no event when pass 1 stops before T."""
+    K, S = 24, 16
+    V0 = np.full(K, 226.0); V0[8:12] = 221.0
+    ty = [{"g": 0, "mode": 5, "dur_min": 60, "dk": 2.0}]
+    d = dict(dyn1(K, V0), **hvac_dyn(1, S, K))
+    d["hvac_ok"][0, 8] = 1.0
+    d["hvac_L"][:, 0, 8, :] = shed_profile(K, S, 8, 4, -60.0, payback=[0.0])
+    rf = PL.Planner(one_bus(K=K, P=20.0, hvac=hvac_static(ty, S=S))).solve(d)
+    ex = PL.Planner(one_bus(K=K, P=20.0, hvac=dict(hvac_static(ty, S=S), method="milp"))).solve(d)
+    ok(rf["hvac"]["method"] == "relax_fix" and ex["hvac"]["method"] == "milp", "relax_fix is the default")
+    ok(rf["hvac"]["chosen"] == ex["hvac"]["chosen"] == [(0, 8)], "the same event as the exact cascade")
+    ok(all(abs(rf["tiers"][k] - ex["tiers"][k]) <= 1e-4 + 1e-6 * abs(ex["tiers"][k]) for k in ex["tiers"]),
+       "and the same tiers")
+    p1 = [s_["tier"] for s_ in rf["stages"] if s_.get("pass") == 1]
+    p2 = [s_["tier"] for s_ in rf["stages"] if s_.get("pass") == 2]
+    ok(p1 == ["B", "A", "T", "C"] and p2 == ["B", "A", "C"], "pass 1 with T, pass 2 without (%s / %s)" % (p1, p2))
+    ok(abs(rf["tiers"]["T"] - 2.0) < 1e-9 and rf["hvac"]["relax_fix"]["complete"], "T reported for the fixed events")
+    ok("method" in raises(ValueError, PL.Planner, one_bus(hvac=dict(hvac_static(ty, S=S), method="x"))),
+       "an unknown method is refused")
+    # rounding: values, order and windows
+    pl = PL.Planner(one_bus(K=K, P=20.0, hvac=hvac_static([{"g": 0, "mode": 4, "dur_min": 60, "dk": 1.0},
+                                                            {"g": 0, "mode": 5, "dur_min": 60, "dk": 2.0}], S=S)))
+    xv = np.zeros((2, S)); xv[0, 2] = 0.7; xv[1, 3] = 0.9; xv[0, 15] = 0.5; xv[1, 10] = 0.49
+    pick = pl._round_events(xv)
+    ok(pick[1, 3] == 1 and pick[0, 2] == 0 and pick[0, 15] == 0 and pick[1, 10] == 0,
+       "the highest first; one inside its window dropped; 0.5 kept only outside every window; below 0.5 never")
+    xv = np.zeros((2, S)); xv[0, 2] = 0.6; xv[1, 2] = 0.6
+    ok(pl._round_events(xv)[0, 2] == 1 and pl._round_events(xv).sum() == 1, "a tie goes to the lower type")
+    # pass 1 stopped before T: no event
+    orig = PL.milp
+    calls = []
+
+    def stop_T(c, **k):
+        calls.append(1)
+        r = orig(c, **k)
+        if len(calls) == 3:                                        # pass 1: B, A, then T stops
+            r.status, r.success = 1, False
+        return r
+    PL.milp = stop_T
+    try:
+        r = PL.Planner(one_bus(K=K, P=20.0, hvac=hvac_static(ty, S=S))).solve(d)
+    finally:
+        PL.milp = orig
+    ok(r["ok"] and not r["hvac"]["chosen"] and r["hvac"]["relax_fix"]["pass1_stopped_at"] == "T"
+       and not r["hvac"]["relax_fix"]["complete"], "pass 1 stopped at T: no event starts, pass 2 plans without")
+
+
 # --------------------------------------------------------------------------------------------- helpers and data
 def test_helpers():
     ok(len(HV.TYPES) == 18 and [t["g"] for t in HV.TYPES].count(1) == 3, "18 types, 3 of them Enterprise 1")
