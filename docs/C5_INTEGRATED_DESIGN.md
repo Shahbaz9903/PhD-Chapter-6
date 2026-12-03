@@ -1,7 +1,8 @@
 # C5 as an integrated grid-to-building controller: design for approval
 
 Status: approved by the author on 2 December 2026 (decisions in Section 10). The PV lever is built in dev19 (CH6_RECORD.md
-3au; checks P1 and P2 not yet run); nothing else here is built or run yet. It answers the author's decisions of 2 December
+3au; checks P1 and P2 in 3aw and 3ax); HVAC and the comfort tier are specified for dev20 in 3ay, with the
+author's answers of 3 December; nothing else here is built or run yet. It answers the author's decisions of 2 December
 (CH6_RECORD.md 3as): C5 is rebuilt as an integrated grid-to-building (G2B) controller before registration Part 1b is
 deposited; HVAC and thermal comfort through the Chapter 4 flexibility surface; the DNSP connection-point envelope in
 the main runs; a PV curtailment cap set by the planner through a run-time hook, with the inverters' Layer 1 unchanged.
@@ -38,9 +39,11 @@ correcting every minute from measured voltage.
   24 hours at 15-minute steps and only where the surface admits it at the forecast state (zone temperature and
   reference HVAC power by same-day-type persistence, as the other forecasts). An admitted event contributes its
   dependable shed (estimate less band) after its onset and its payback afterwards to the building's load, so to the
-  voltage rows (matrix HVAC columns, with M1's inverter response), to the import balance and to cost. At most one
-  event per building at a time; a minimum gap between events (proposed: the event's duration) so payback is not
-  stacked.
+  voltage rows (matrix HVAC columns, with M1's inverter response), to the import balance and to cost. The payback is
+  the measured mean profile of the 240 minutes after the event's end (the window of the surface's rebound energy),
+  scaled to the query's estimate (3ay). At most one event per building at a time; no event starts within an earlier
+  event's duration plus 240 minutes, so payback is not stacked (corrected in 3ay from "the event's duration", which
+  would stack it).
 - Comfort. The surface's rows are setpoint raises measured inside the comfort band, so an admitted event is, by
   measurement, a comfort-safe one. To co-optimise comfort rather than only respect it, a comfort tier is proposed
   (Section 4) that minimises the setpoint offset in degree-hours. Comfort is also measured in every run from the
@@ -130,8 +133,8 @@ Each has its pass mark written in CH6_RECORD.md before it is scored; a failed ch
   Pass marks in 3au.
 - S1, surface in the plan: the planner's event predictions logged against delivered HVAC power on the development
   runs (the October design's contribution 2: each event's prediction against its delivery).
-- T1, re-plan time with HVAC event binaries: offline, on states dumped from dev16, before any run; then gate 6 as
-  registered.
+- T1, re-plan time with HVAC event binaries: offline, before any run, on the seven dumped states of dev13 and dev14
+  (no state was dumped from dev16; 3ay gives the pass mark); then gate 6 as registered.
 - Tests: the new levers off reproduce dev18 bit for bit; leakage; the floors; the cap; the comfort tier.
 - Development runs on D (in-sample; expectations written first): the integrated C5 without the envelope and with the
   flexible envelope, against the dev16 configuration. Then an independent review, then Part 1b revised.

@@ -338,3 +338,11 @@ Nothing is edited in place after a tag.
   PV x9 falls in the hours with PV.
 - ch6_pv_columns_R1.json (new): the P2 verdicts by cell and bus, the probe logs' SHA-256, and the measured PV columns
   (pv_k) for 25 MVA, PV x9.
+
+## Record (3 Dec 2026): CH6_RECORD.md 3ay; design text corrected
+- 3ay: the author's four answers on the HVAC lever (measured payback profile; gap of the duration plus 240 minutes;
+  the predicted effect of executed HVAC episodes removed from the reconstructed no-action voltage; Enterprise 1
+  planned), the facts read before asking (event_traces_v1.csv: the surface's rebound is the 240 minutes after the
+  event), and build dev20 specified with its tests and the pass mark of T1, before any of it is built.
+- docs/C5_INTEGRATED_DESIGN.md: status line; Section 2.1 payback and gap as corrected in 3ay; Section 6 T1 on the
+  dev13 and dev14 dumps.

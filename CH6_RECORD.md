@@ -2041,6 +2041,147 @@ the same minute, although the plant shows none; and how this dependence on the o
 rows' own allowance for the volt-var response (3o, F-3) is not examined here.
 P2 closes with this entry. With P1 (3aw), the PV lever is cleared for planner runs at 7 and 9 MVA, PV x1.
 
+## 3ay. The author's answers on the HVAC lever (3 Dec 2026), and build CH6-R1.B1.dev20 specified with its checks before it is built (development)
+Four questions were put to the author on 3 Dec, after the Chapter 4 logs were read, and answered before any dev20
+code was written. What was read first (development data only; no Chapter 6 run is involved):
+- event_traces_v1.csv (SHA-256 064c8840...a5c9; written on the PC on 1 Dec by extract_event_traces_v1.py from the
+  campaign logs: building load, HVAC power and zone temperature of each setpoint event and its paired reference, 60
+  minutes before to 240 minutes after the event). On all 103 events the energy of the building-load difference over
+  the 240 minutes after the event's end equals E_rebound_kwh of flex_map_full_v4.csv within 0.0006 kWh, and over the
+  event equals E_shift_kwh within 0.0007 kWh. The surface's payback is therefore the building-load change in the 240
+  minutes after the event. The workbook's payback_r column is |E_rebound / E_shift| (the sign is dropped, as found
+  for the Chapter 3 and 4 paper), and the surface returns its median over the matched pool.
+- Mean post-event building-load change of the surface's 88 thermal events (all matched to the logs), in 30-minute
+  bins: SBRC summer modes 4 and 5, +0.9 to +2.0 kW in one of the first two bins and within 0.3 kW of zero after,
+  except mode 5 at 120 minutes (+0.7 to +1.5 kW to the end of the window); SBRC mode 6 mostly below the reference
+  (to -3.6 kW), where the plant switched off in some events; SBRC pre-cooling (modes 1 and 2) between +0.3 and
+  -1.5 kW; Enterprise 1 summer -16 to -35 kW in the first bin, a peak of +132 to +193 kW in a later bin, decaying over
+  the next 30 to 90 minutes (2 or 3 events per duration; its modes 0 and 2 have identical outcomes); Enterprise 1
+  winter zero. By the 7 MVA matrix the column ent1_hvac is 0.022 to 0.024 V per kW at every bus, so the peak is about
+  -4 V feeder-wide.
+- The no-action voltage C5 reconstructs (ch6_c5._reconstruct) removes the batteries', EV and shed actions and, from
+  dev19, the PV cap's; it has never removed HVAC actions, so C4's HVAC changes are in the reconstructed history of
+  every C5 build so far.
+
+The answers (each the option recommended):
+1. Payback in the plan: the measured profile. The mean post-event profile, in 15-minute bins over the 240 minutes,
+   of the surface's events with the candidate's building, season, mode and duration, scaled by the ratio of the
+   query's estimate to those events' mean in-event change; written as a hashed data file.
+2. Gap between events at one building: the event's duration plus 240 minutes, so no event starts inside an earlier
+   event's payback window. The design (Section 2.1) proposed the duration "so payback is not stacked"; with a payback
+   window of 240 minutes that gap would stack it, so the design text is corrected to the purpose it states.
+3. The reconstructed no-action voltage: with the HVAC option on, the predicted effect (in-event change and payback)
+   of every executed episode, the plan's and C4's, is removed; the prediction error enters the history instead.
+4. Enterprise 1 is planned, as approved: admitted at the persistence forecast, queried again with C4's analog
+   forecast at the start minute, and not applied when refused there.
+
+### dev20 as specified here (cfg "hvac"; off by default)
+With the option off every command, plan and record is as in dev19 (bit for bit; tested). Development build only.
+
+Candidates (per re-plan at minute t, start steps s = 0 to 95, start minute t + 15 s):
+- SBRC summer: modes 1 and 2 (pre-cooling, setpoint -2 and -1 K) and 4, 5 and 6 (sheds, +1, +2, +3 K), durations
+  60, 120 and 240 minutes. SBRC winter: mode 6, durations 60 and 120 (240 is refused by the surface's rule R3).
+  Enterprise 1 summer: mode 2 (C4's shed mode), durations 60, 120 and 240; winter: 120 (the only duration sampled).
+  Durations are the measured ones; the surface's interpolation between them is not offered to the planner.
+- Seasons by the adapter's rule (summer before day 59 or from day 334; winter days 151 to 242); none otherwise.
+- The whole event lies in the occupied hours C3 and C4 use (start at or after 08:00, end at or before 18:00 of the
+  same day). Day type is not a criterion for SBRC (Chapter 4, Table 4.7); the Enterprise 1 query refuses weekends.
+- No start before the building's block ends: the end of the latest executed episode at that building plus 240
+  minutes (for a C4 episode still in progress, its assumed end, below).
+
+Forecast state and admissibility. For each candidate the state at its start is taken from C5's own record by
+same-day-type persistence (the reference minute of ch6_v0fc.ref_minutes), from the latest earlier same-day-type day
+whose window [reference, reference + duration) is clean: every recorded value finite and no minute inside the
+effect window of an executed episode at that building (its first effect minute to its end plus 240 minutes). With no
+clean day in the record the candidate is not offered (counted, code "reference"). The query is the registered one
+(fb_query_v5, the surface object C4 itself holds, workbook SHA-256 114d510a...ba91 checked at the first minute):
+- SBRC: query_sbrc(season, mode, duration, zone temperature at the reference minute, ref_mean_hvac_kW = mean SBRC
+  HVAC power over the reference window).
+- Enterprise 1: query_ent1(season, ref_mean_hvac_kW = mean Enterprise 1 HVAC power over the reference window,
+  ref_active_min_in_window = minutes above the fan floor plus 0.05 kW in it (the adapter's activity test), duration,
+  weekend of the start minute).
+A refused query, or an answer of the wrong sign (a shed with dP >= 0, a pre-cool with dP <= 0), is not offered.
+
+The candidate's building-load change (kW, + = more load), by minute after the start, averaged over each plan step:
+- In the event: zero before the query's onset, then dP. Three sides: mid = dP; up (more load, used by every lower
+  voltage row) = min(dP + band, 0) for a shed and dP + band for a pre-cool; down (used by every upper row) = dP - band
+  for a shed and max(dP - band, 0) for a pre-cool. band is the query's (for Enterprise 1 the surface's rule R2, 6.47 %
+  of the estimate; C4's own 30 % stays C4's). The clipping matches C3's dependable magnitude.
+- After the event, 240 minutes in 15-minute bins from ch6_hvac_payback_R1.json: for each bin, mid = the mean over
+  the cell's events of r times the event's measured change, up = the largest, down = the smallest, with
+  r = max(0, dP / mean in-event change of the cell's events). Cells: the F_b_Core events of that building, season,
+  mode and duration (SBRC: as the query's pool, weekend rows kept; Enterprise 1: weekend rows dropped and modes 0
+  and 2 pooled, duplicates removed, as ent1_residual_model does).
+
+Planner (ch6_planner static "hvac"): one binary per candidate type and start step; per building and step three
+continuous load variables (up, down, mid) equal to the sum of the chosen events' profiles plus the known offset of
+executed episodes; the matrix columns sbrc_hvac and ent1_hvac (per kW of net injection, so minus the load) in every
+lower row with up, in every upper row with down; mid in the feeder-head balance with the registered import gains of
+the building loads (0.769 SBRC, 0.738 Enterprise 1: the coefficients of sbrc_bldg_kw and ent1_bldg_kw in the fit of
+ch6_import_gains_R1.json), so in the envelope rows and in cost. At most one event per building in any window of its
+duration plus 240 minutes. Tier T (new) is the setpoint offset in K h: the sum over chosen events of |offset| times
+the duration in hours (Enterprise 1 mode 2 counts 2 K, as C3's comfort proxy). Order H1, H2, B, A, AH, T, C (3at);
+T is capped like the tiers before it (tolerance 1e-4 K h) and, like A, AH and C, a T stage that fails keeps the plan
+of the tiers above it. Two consequences of the order, stated now: no event is planned for cost alone (any event
+raises T above zero, and T comes before C), and an event is preferred to EV curtailment or load shedding wherever it
+can replace them (B comes before T).
+
+Hand-over (decision 3 of 3at). A plan's event with start step 0 is executed at its re-plan minute t, after C4 has
+decided: the surface is queried again at the measured state (SBRC: the zone temperature observed at t and the mean
+of the adapter's last 30 minutes of SBRC HVAC power, the input C3 gives C4; Enterprise 1: C4's analog forecast for the duration,
+from C4's own forecaster). Admitted: the event starts; for the decisions of minutes t to t + D - 1 the building's
+mode is the plan's unless C4's is deeper in the same direction (a higher shed mode, a lower pre-cool mode); it cannot
+be released early. Refused: not applied, logged with the reason. C4 keeps its own HVAC levers otherwise. With
+planner_alone the plan's mode replaces the base mode. The mode decided at minute m acts from m + 1, as in the adapter.
+
+Executed episodes and the reconstruction. An episode is a maximal run of decisions with a building's applied mode
+off its base (plan events and C4's own engagements alike). At its first minute and at each change of mode the surface
+is queried at the measured state (the plan's duration inside a plan event, otherwise 60 minutes, C4's pricing
+duration; Enterprise 1 with C4's forecast); its predicted change in each effect minute is the in-event profile of
+the mode in force; at its end the payback of the mode applied longest (ties to the deeper) and the measured
+duration nearest its length (ties to the longer), scaled by that mode's estimate, follows for 240 minutes. A refused
+or unavailable query predicts zero for that mode (counted). With the option on, the reconstruction removes the mid
+prediction (the matrix columns times minus the predicted load change) and every plan adds the known future up, down
+and mid changes of executed episodes as offsets; a C4 episode still in progress is assumed to end at the later of
+the re-plan minute and its start plus 60 minutes.
+
+Records: plan records gain the chosen events, tier T, the candidates offered and refused by code; a side file
+(<tag>_c5_hvac.jsonl) holds every execution query, every episode with its predicted profile, and the floors applied;
+the summary counts them. Comfort in degree-hours (dev19's quantity) is measured in every run.
+
+Limits stated before any run: no thermal model, so neither the zone temperature an event leaves nor a pre-cool
+followed by a shed is predicted; the forecast state is a persistence of the clean reference day; each payback cell
+rests on 1 to 6 measured events from Chapter 4's sampled start hours (summer 10:00, 13:00 and 14:00), and is used at
+other start times; Enterprise 1's twin control (its on/off rule) is under question (the Chapter 3 and 4 paper review); a C4 episode's
+prediction uses a 60-minute estimate whatever C4 holds; the mode floor acts one minute after the plan.
+
+### Checks, pass marks fixed here before any is run
+Tests (test_ch6_hvac.py; all must pass in the commit hook): the option off is bit for bit dev19 in commands, plans,
+the reconstructed no-action voltage and import; the planner without the "hvac" key is unchanged and with no admitted
+candidate returns the plan without it (equal tiers, T = 0); an undervoltage the batteries cannot remove is met with
+an admitted shed, and the same shed is refused when its payback falls in a binding step; no two events at one
+building within their window; T prefers the smaller K h among plans equal in the tiers above; a cost-only incentive
+plans no event; the profile file is reproduced from its inputs and each cell's mean payback energy equals the
+workbook's E_rebound mean of those events within 0.01 kWh; the floor deepens and never relaxes; a refused execution
+query applies nothing; a reference window touched by an episode is skipped; the reconstruction removes a predicted
+episode exactly on a synthetic plant whose HVAC follows the prediction.
+
+T1, re-plan time with the event binaries (offline, this workspace). The design said states dumped from dev16; none
+were dumped there. T1 uses the seven dumped states on hand instead (dev13 hedge run: minutes 3495, 16395, 17820,
+18060; dev14 dump run: 16395, 16500, 17865; weekday mornings and middays, so every occupied start of the day is in
+the first 24 hours), re-solved with the static inputs rebuilt as b1report/replan_offline.py does, in two
+configurations: (i) as dumped (flexible envelope, evening reserve, hedge, services first) and (ii) without the
+envelope and the evening reserve (the primary comparison's arm), both with shadow prices on (the heavier candidate
+setting). The HVAC block is the worst case the runtime can build: every candidate in the occupied hours admitted,
+with the cell's mean in-event change as dP and its residual band. Pass mark: in both configurations and all seven
+states every tier including T is solved (status 0, nothing stopped) and the whole re-plan takes at most 30 s (half
+the registered 60 s budget). The median, the largest and the binaries offered are reported. If T1 fails, dev20 is
+not used in any run; a reduced candidate set is built and judged by a new check written here before it is run.
+Gate 6 stays as registered and measures the PC.
+
+After T1 and the tests: development runs on D with expectations written first (3at, design Section 6), check S1
+(each event's prediction against its delivery, read from those runs), then the independent review.
+
 ## 4. Open design points
 - D-1. Tier B counts EV, load and PV energy lost but not storage losses. With a full battery under PV
   overvoltage the optimum cycles the battery to turn curtailed PV into losses (test T7: 71.3 kWh against
