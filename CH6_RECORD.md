@@ -1973,6 +1973,31 @@ The planner runs with the PV lever (design Section 6) need a cell where the plan
 cfg "pv_scale" in the development runner and the inverter check at 25 MVA; this is settled when the runs of dev20 are
 planned, and no run is chosen here.
 
+## 3aw. Check P1 passed: the PV cap hook on the plant (3 Dec 2026; development)
+Five development runs of dev19 (commit c783468), made on the author's PC on 3 Dec 2026 and scored in the container with
+ch6_p1.py against the pass marks of 3au and 3av. SHA-256 prefixes of the files scored are given.
+- (a) R (DEV_C5_smoke25_p1_ref) and I (DEV_C5_smoke25_p1_id, identity): results files identical, SHA-256
+  7ce284cd8b3f9e86...; plan records equal apart from solve times (trivially, 3av: every re-plan failed on the PV scale
+  in force); side logs (_ch5log.csv) identical; 2880 hook rows in I, delivered equal to available in every row. Pass.
+- (b) T (DEV_C5_smoke25_p1_test, every PV bus capped at half its rating from 10:00 to 14:00; results 05d2d1aa98fddabd,
+  hook log 6e9928b487913ed1, side log 42256674b7e06fe4) against R. b1: 480 hook rows, no violation. b2: 240 capped
+  minutes in the results file, no violation; in every other minute the PV columns equal R's bit for bit. b3: 480 binding bus-minutes,
+  no violation; solved over delivered PV 0.9999993, 1.0000000 and 1.0000005 at the 5th, 50th and 95th percentiles
+  (reported, not judged). Pass.
+- (c) R7 (DEV_C5_smoke7_p1_ref7) and I7 (DEV_C5_smoke7_p1_id7, identity): results files identical, SHA-256
+  8d60cca03f04dbfd...; plan records equal apart from solve times (plans ccee8bbf80a910ed and a8b989b17afdf04a differ
+  only there), with 95 of 192 re-plans solved in each (the 97 others failed on the first simulated day for want of a
+  forecast of the no-action voltage, as in earlier smoke runs); side logs identical; 2880 hook rows, delivered equal to
+  available in every row. Pass.
+P1 passes. The hook may be used in planner runs; P2 decides each PV bus's column.
+
+Reported, not judged. In T the cap bound on bus 17 (383 minutes over both days) and bus 11 (305 minutes); bus 12's cap
+(405 kW, half its rating at PV x9) lay above its largest available PV (296 kW), so it never bound and b1 and b2 hold
+there trivially. The hook withheld 2044 kWh over the two days. On the scored day, PV delivered between 10:00 and 14:00
+fell from 5987 kWh in R to 4297 kWh in T, and the volt-watt's curtailment over the whole day fell from 1030 kWh to
+217 kWh. Wall time was 300 s for R and 602 s and 613 s for I and T at 25 MVA, 844 s for R7 and 779 s for I7 at 7 MVA;
+the cause of the difference at 25 MVA is not known (the hook or other load on the PC).
+
 ## 4. Open design points
 - D-1. Tier B counts EV, load and PV energy lost but not storage losses. With a full battery under PV
   overvoltage the optimum cycles the battery to turn curtailed PV into losses (test T7: 71.3 kWh against

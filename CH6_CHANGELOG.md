@@ -327,3 +327,6 @@ Nothing is edited in place after a tag.
 - 3av: run R of P1 made; C5's planner is off at 25 MVA, PV x9 in development runs (cfg "pv_scale" not passed by
   run_ch6.dev_c5), so the plan clause of P1 (a) is met trivially; P1 (c), an identity pair at 7 MVA where the planner
   runs, added with its pass mark before either run is made.
+
+## Record only (3 Dec 2026): CH6_RECORD.md 3aw
+- 3aw: check P1 passed on five development runs of dev19 ((a), (b) and (c) against the pass marks of 3au and 3av).
