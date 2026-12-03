@@ -2324,6 +2324,128 @@ relax-and-fix's.
 If T1b passes, dev21 is released for development runs on D, whose expectations are written here first. If it fails,
 dev21 is not used in any run, and the next step is put to the author.
 
+## 3bc. Check T1b passed: dev21's re-plan with the worst-case HVAC block within 30 s on all eight fresh states in both configurations; release CH6-R1.B1.dev21 (4 Dec 2026; development)
+T1b was run as fixed in 3bb on the committed tree 6d4ad0c (dev21), after that commit, in this workspace with no other
+job running: b1report/t1b_hvac_timing.py (SHA-256 808f8e6d2882fc19), verdict file b1report/t1b.json
+(a3ccb1fbda22d8e4). The states: the run DEV_C5_smoke7_t1b_dump made by the author on the PC with release
+CH6-R1.B1.dev19 and reported complete on 4 Dec at 04:19 AEDT; its 16 files (.npz and .json, minutes 1920 to 2340) were
+staged by exact name after the 3bb commit, their SHA-256 in b1report/t1b_inputs.sha256 (60d31a6e7d924d0b). 570 event
+binaries were offered in every state.
+
+| state (minute) | (i) as dumped: s, events | (ii) no envelope: s, events | without HVAC, s (i / ii) | (ii) exact cascade: s, same events |
+|---|---|---|---|---|
+| 1920 (Mon 2 Jan 08:00) | 10.65, none | 12.12, none | 3.28 / 3.35 | 11.60, yes |
+| 1980 (09:00) | 7.02, none | 5.70, none | 1.79 / 1.80 | 9.53, yes |
+| 2040 (10:00) | 7.02, none | 6.69, none | 2.18 / 2.66 | 8.29, yes |
+| 2100 (11:00) | 9.20, none | 7.34, none | 1.98 / 2.62 | 58.46, yes |
+| 2160 (12:00) | 8.13, none | 7.29, none | 2.38 / 2.78 | 13.74, yes |
+| 2220 (13:00) | 9.12, none | 9.13, none | 3.58 / 3.55 | 11.66, yes |
+| 2280 (14:00) | 7.79, one | 7.44, one | 2.43 / 2.44 | 12.69, yes |
+| 2340 (15:00) | 7.41, none | 7.72, none | 2.60 / 3.31 | 10.85, yes |
+
+Verdict by the pass mark of 3bb: PASSED. In all 16 re-plans pass 1 completed tier T, every stage of pass 2 returned
+status 0 and nothing stopped; median 7.58 s, largest 12.12 s.
+
+Reported, not judged:
+- The one event (state 2280, both configurations): SBRC mode 4 (+1 K) for 240 minutes from step 80 (Tue 3 Jan 10:00),
+  relaxed value within 0.0002 of 1, tier T 4.0 K h. It lowered tier A from 97.9081 to 97.8993 and tier AH from
+  900.8781 to 900.7344 (A's cap is its optimum plus 1e-5 plus 1e-7 of it, so tier A needs the event). The order of the
+  tiers makes any gain in A or AH above its tolerance worth an event, however small; this is the approved order (3at)
+  and is noted for the review.
+- Relaxed event values: integral in six states; in 2100 two fractional values (largest distance from 0 or 1, 0.43)
+  and in 2160 one (0.29), none at 0.5 or more.
+- The exact cascade in (ii) completed in all eight states (8.3 to 58.5 s) and took the same events as relax-and-fix,
+  with the same tiers A, AH and T to four decimals. One HiGHS internal message was printed during state 2160 in (ii)
+  ("HighsMipSolverData::transformNewIntegerFeasibleSolution tmpSolver.run();"); every stage there returned status 0.
+- Limit of this check: Mon 2 Jan is a day with almost no shortfall (S 1 kWh that day in the dev16 run on D), so the
+  relaxation was nearly integral and almost no event was wanted. The states where the plan wants several events (the
+  development set of 3ba, Thu 12 and Fri 13 Jan, S 873 and 841 kWh those days in dev16) took 6.1 to 15.6 s with the
+  prototype; they chose the method and count as no check. The development runs on D (3bd) time every re-plan of the
+  fortnight, those days included.
+
+By 3bb, dev21 is released for development runs on D: tag CH6-R1.B1.dev21 on 6d4ad0c (local; the remote refuses tag
+pushes), built by tools/build_release.py: CH6-R1_B1_dev21.zip, 156 files plus the manifest, SHA-256 5d9ff095f0b3e975
+(manifest e835d36caba279f2), written to the author's Downloads on 4 Dec. It was built before this entry, so the record
+it carries ends at 3bb.
+
+## 3bd. Development runs of dev21 on D: the author's choices (4 Dec 2026, 04:30 AEDT), the runs, their expectations and check S1, fixed before any run is made (development)
+After 3bc the author was asked two questions and chose the recommended option in both: four runs on D, so that every
+comparison is made within dev21 and the HVAC-off run with the envelope checks dev21 against dev16 on the PC; and check
+S1 with a pass mark.
+
+Read before this entry (development data only): the reference run DEV_C5_D7_EnvF_C5_dev16_price (results SHA-256
+2cae946f58e85fda). In occupied hours (08:00 to 18:00) SBRC's HVAC drew 7.9 kW on average and Enterprise 1's 39.9 kW.
+In occupied hours C4 held SBRC off its base mode for 10 minutes of the fortnight and Enterprise 1 for 122. SBRC's zone ran from 18.9 to
+24.1 degC in occupied hours and was below 21 degC in 1,288 occupied minutes (19.6 K h, the only comfort exceedance);
+Enterprise 1's ran from 22.2 to 23.8 degC. The volt-watt removed no PV energy. S by day, Mon 2 Jan to Sun 15 Jan: 1,
+413, 12, 2, 5, 0, 0, 90, 795, 668, 873, 841, 1 and 0 kWh. The measured summer events (ch6_hvac_payback_R1.json)
+change SBRC's load by -1.2 to -5.3 kW in its shed modes and by +2.4 to +7.9 kW in its pre-cool modes, and Enterprise
+1's by -36 to -51 kW. Against shortfalls of 670 to 870 kWh a day on four weekdays these levers are small, and the
+design states that HVAC moved S by -0.1 to +1.6 % in Chapter 5 (Section 8). An effect on S beyond the smallest effect
+is therefore not expected, and the expectation on S is no harm.
+
+### Runs (release CH6-R1.B1.dev21, from its folder ch6_R1_B1_dev21, one at a time)
+0. Completion check, not judged: `python run_ch6.py --dev-c5 smoke7 --label dev21_hvac_smoke --envelope flexible
+   --evening-reserve on --hedge on --offset-decay 2 --plan-traj on --gate-ratio 0.15 --price-gate 1.0 --pv-cap plan
+   --hvac on`. It shows that the version-5 surface, the forecaster and the side files work on the PC before a
+   14-day run. Read for completion and the HVAC side file's counts only.
+1. F_off, DEV_C5_D7_EnvF_C5_dev21_off: `python run_ch6.py --dev-c5 D7 --label EnvF_C5_dev21_off --envelope flexible
+   --evening-reserve on --hedge on --offset-decay 2 --plan-traj on --gate-ratio 0.15 --price-gate 1.0` (dev16's
+   configuration, 3an and 3ap).
+2. F_int, DEV_C5_D7_EnvF_C5_dev21_int: run 1 with `--pv-cap plan --hvac on`.
+3. N_off, DEV_C5_D7_NoEnv_C5_dev21_off: `python run_ch6.py --dev-c5 D7 --label NoEnv_C5_dev21_off --hedge on
+   --offset-decay 2 --plan-traj on --gate-ratio 0.15 --price-gate 1.0` (no envelope and no evening reserve: the
+   primary comparison's arm).
+4. N_int, DEV_C5_D7_NoEnv_C5_dev21_int: run 3 with `--pv-cap plan --hvac on`.
+Time (estimate, not measured): about 1.4 h for each off run (dev16: 4,898 s); 2 to 4 h for each integrated run (with
+the worst-case block the re-plan median rose from about 2 s to about 8 s in T1b; the runtime's candidate sets are
+smaller). The PV cap is in the integrated runs as designed; on D at 7 MVA the volt-watt removed nothing in dev16, so
+the cap is not expected to act.
+
+Reading: b1report/dev21_eval.py (SHA-256 dcc39b62695f5927, written before the runs and tested on synthetic runs built
+from the dev16 files). The files are staged by exact name after the author reports each run complete, and none is read
+before this entry is committed.
+
+### Expectations, fixed here
+E0. F_off's results file is byte for byte that of DEV_C5_D7_EnvF_C5_dev16_price. If not, dev21 with its options off is
+not dev16 on the PC; the pairs still compare like with like within dev21, and the difference is diagnosed before
+anything is said against dev16.
+For each pair (F_int against F_off, N_int against N_off):
+E1. No minute below 216 V in the integrated run.
+E2. In the integrated run every re-plan with a forecast is solved, none stopped, pass 1 completes tier T in every
+    re-plan, and the planner's solve takes at most 30 s in every re-plan (T1's mark). If E2 fails, dev21 is not carried
+    into Part 1b until the cause is found.
+E3. At least one event of the plan is executed. If none is, the lever does nothing on D and S1 has nothing to judge.
+E4. S of the integrated run is not above the off run's by more than the smallest effect (the larger of 5 % of the off
+    run's S and 10 kWh).
+E5. Cost at equal end state of the integrated run is not above the off run's by more than 1 % (the tariff and the
+    stored-energy adjustment of env_table_dev11.py, adjusted to the off run's end state).
+Reported, not judged: S by window (weekdays 06:00 to 12:00, 12:00 to 17:00, 17:00 to 20:00, the rest), with 17:00
+to 20:00 the first place to look for payback; VM218 and the lowest voltage; measured comfort per building (degree-hours
+outside 21 to 26 degC in 08:00 to 18:00); executed K h of setpoint offset; events executed and refused by code;
+episodes of the plan and of C4; floor minutes; candidates by code; envelope compliance in the F pair; PV removed by the
+cap and by the volt-watt; planner and HVAC-input seconds; wall time.
+
+### Check S1, pass mark fixed here
+Each event of the plan executed in an integrated run (an "exec" row with code "ok" in <tag>_c5_hvac.jsonl). Delivered
+change: the mean, over results minutes start + 1 + onset to start + duration (the onset rounded, as the planner models
+the event), of the building's load (sbrc_bldg_kw or ent1_bldg_kw, the quantity the Chapter 4 traces measure) in the
+integrated run less the same in its off run. An event is eligible if those minutes lie in D, the off run's mode at that
+building is its base mode in every minute from start to start + duration, and the integrated run's mode is the
+planned mode in every minute from start + 1 to start + duration - 1 (an event that C4 deepened is excluded). Within
+band: |delivered - predicted| at most the band, both from the execution query. Sign: delivered and predicted have the
+same sign.
+Pass: at least 5 eligible events over both integrated runs, at least 50 % of them within band and at least 80 % with
+the predicted sign. With fewer than 5 eligible events S1 is not judged. If S1 fails, the planner's HVAC rows are not
+trusted for Part 1b without a correction. Reported: every event; the exclusions by reason; the bias (delivered less
+predicted) in all and per building; the same on the HVAC power columns; the zone temperature at the start in both runs.
+
+Limits: every result on D is in-sample. The paired difference carries any divergence of C4's own decisions between the
+two runs; the eligibility rule removes it only at the event's building and in its window. One fortnight and four
+deterministic runs give no confidence interval. S1 rests on a few events at most.
+
+After the runs: their results in one entry, then the independent review, then Part 1b revised (design Section 6).
+
 ## 4. Open design points
 - D-1. Tier B counts EV, load and PV energy lost but not storage losses. With a full battery under PV
   overvoltage the optimum cycles the battery to turn curtailed PV into losses (test T7: 71.3 kWh against

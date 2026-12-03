@@ -367,3 +367,11 @@ Nothing is edited in place after a tag.
 - test_ch6_hvac.py: test_relax_fix added (102 checks). With the option off, dev19 bit for bit (b1report/offcmp.py,
   four configurations); test_ch6_planner.py 443 checks.
 - docs/C5_INTEGRATED_DESIGN.md: status line (dev20 built, T1 not passed, dev21 by the author's decision).
+
+## Record (4 Dec 2026): CH6_RECORD.md 3bc and 3bd; release CH6-R1.B1.dev21
+- 3bc: check T1b passed (16 of 16 re-plans within 30 s, median 7.58 s, largest 12.12 s; the exact cascade took the same
+  events in all eight states of configuration (ii)); the limit that its states come from a day with almost no
+  shortfall. dev21 tagged at 6d4ad0c and released (CH6-R1_B1_dev21.zip, SHA-256 5d9ff095f0b3e975).
+- 3bd: the author's choices (four runs on D; check S1 with a pass mark), the runs with their commands, expectations
+  E0 to E5 and the pass mark of S1, fixed before any run is made; reading script b1report/dev21_eval.py
+  (dcc39b62695f5927).
