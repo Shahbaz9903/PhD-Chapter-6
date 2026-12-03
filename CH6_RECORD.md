@@ -1998,6 +1998,49 @@ fell from 5987 kWh in R to 4297 kWh in T, and the volt-watt's curtailment over t
 217 kWh. Wall time was 300 s for R and 602 s and 613 s for I and T at 25 MVA, 844 s for R7 and 779 s for I7 at 7 MVA;
 the cause of the difference at 25 MVA is not known (the hook or other load on the PC).
 
+## 3ax. Check P2: passed at 7 and 9 MVA, failed at 25 MVA, PV x9; measured PV columns there as a deviation (3 Dec 2026; development)
+Three PV probe runs of dev19 (commit c783468), made on the author's PC on 3 Dec 2026 (run_ch6.py --dev-pvprobe 7, 9
+and 25 --label p2) and scored in the container with ch6_pvprobe.py against the pass marks of 3au. Every probe minute
+had PV state (944 PV probe rows at 7 MVA). The verdicts and the measured columns are in ch6_pv_columns_R1.json, with
+each probe log's SHA-256.
+
+| cell | PV bus | own-bus error | largest cross gap / own | samples | verdict |
+|---|---|---|---|---|---|
+| 7 MVA, PV x1 | 11 | 2.7 % | 0.026 | 138 | pass |
+| 7 MVA, PV x1 | 12 | 0.1 % | 0.005 | 264 | pass |
+| 7 MVA, PV x1 | 17 | 0.9 % | 0.008 | 314 | pass |
+| 9 MVA, PV x1 | 11 | 1.9 % | 0.013 | 144 | pass |
+| 9 MVA, PV x1 | 12 | 0.1 % | 0.003 | 266 | pass |
+| 9 MVA, PV x1 | 17 | 0.9 % | 0.007 | 314 | pass |
+| 25 MVA, PV x9 | 11 | 4.7 % | 0.066 (buses 16, 17) | 311 | fail |
+| 25 MVA, PV x9 | 12 | 4.4 % | 0.058 (bus 17) | 334 | fail |
+| 25 MVA, PV x9 | 17 | 11.8 % | 0.061 (bus 16) | 343 | fail |
+
+Probe logs (SHA-256 prefixes): 7 MVA b8f9d1304b7a194f, 9 MVA 80c85c9b41a784c4, 25 MVA 5d2e055503c63493.
+
+Consequence, by the rule fixed in 3au. At 7 and 9 MVA, PV x1, C5 uses the battery column at each PV bus, as built. At
+25 MVA, PV x9 all three PV buses failed with at least 30 samples, so C5 uses there the measured PV column of each bus
+from this probe run (cfg "pv_k"; the columns in ch6_pv_columns_R1.json, from ch6_pvprobe.measured_columns). This is a
+deviation from the design of 3at and 3au, recorded here; the battery column is not tried again at that cell on other
+data. The failure stays recorded. The wiring of these columns into a run at 25 MVA belongs to a later build; no
+planner run is made there in development (3av).
+
+Diagnosis, reported and not judged (from the 25 MVA probe log). In the same probe minute and direction, the voltage
+change per kW of the PV system at bus 17 and of the SBRC battery at bus 17 are the same: the ratio of the two has a
+median of 0.9999 (5th and 95th percentiles 0.9975 and 1.0014; 343 pairs). The PV can be probed only in minutes with
+PV, while the battery column is the median over every probe minute, day and night. At bus 17 the battery's own term
+is 0.01526 V/kW in the minutes with PV and 0.01741 V/kW in the others (0.01714 V/kW over all, the registered value);
+at buses 11 and 12 the same split gives 0.00618 and 0.00623 V/kW against 0.00650 V/kW. In the 2-hour bands of the
+log the sensitivity at bus 17 falls as the voltage rises, to its lowest around 10:00 to 12:00, where bus 17's
+voltage is highest, in both the PV and the battery rows. The reading is that the column depends on the operating
+point at PV x9 (consistent with the inverters' volt-var response, which the solve includes), and the battery
+columns at that cell therefore overstate the sensitivity in the hours with PV by up to about 12 % at bus 17. At PV x1
+the same effect is small enough to pass. Two points follow for later builds, neither decided here: with the deviation,
+C5 at 25 MVA would credit a battery at a PV bus with more voltage effect per kW than PV curtailment at the same bus in
+the same minute, although the plant shows none; and how this dependence on the operating point relates to the voltage
+rows' own allowance for the volt-var response (3o, F-3) is not examined here.
+P2 closes with this entry. With P1 (3aw), the PV lever is cleared for planner runs at 7 and 9 MVA, PV x1.
+
 ## 4. Open design points
 - D-1. Tier B counts EV, load and PV energy lost but not storage losses. With a full battery under PV
   overvoltage the optimum cycles the battery to turn curtailed PV into losses (test T7: 71.3 kWh against

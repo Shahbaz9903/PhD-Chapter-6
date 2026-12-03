@@ -330,3 +330,11 @@ Nothing is edited in place after a tag.
 
 ## Record only (3 Dec 2026): CH6_RECORD.md 3aw
 - 3aw: check P1 passed on five development runs of dev19 ((a), (b) and (c) against the pass marks of 3au and 3av).
+
+## Record and data (3 Dec 2026): CH6_RECORD.md 3ax; ch6_pv_columns_R1.json
+- 3ax: check P2 passed at 7 and 9 MVA, PV x1 and failed at 25 MVA, PV x9 on all three PV buses; by the rule of 3au,
+  C5 uses the measured PV columns at 25 MVA (a deviation). Diagnosis reported: in matched minutes the PV and battery
+  sensitivities agree (median ratio 0.9999); the battery column is a day and night median, and the sensitivity at
+  PV x9 falls in the hours with PV.
+- ch6_pv_columns_R1.json (new): the P2 verdicts by cell and bus, the probe logs' SHA-256, and the measured PV columns
+  (pv_k) for 25 MVA, PV x9.

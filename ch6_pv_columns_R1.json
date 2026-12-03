@@ -1,0 +1,167 @@
+{
+ "what": "check P2 (CH6_RECORD.md 3au, 3ax): PV columns by cell; pv_k holds the measured PV column of each bus and cell that failed, in the cell matrix's bus order (V/kW, VBASE 250 V, the registered estimator)",
+ "scored_by": "ch6_pvprobe.py (dev19, commit c783468)",
+ "cells": {
+  "src7_pv1": {
+   "pass": true,
+   "k_file": "K_probe_src7_pv1.json",
+   "probe_log": "DEV_PVPROBE_src7_pv1_p2_probelog.csv",
+   "probe_log_sha256": "b8f9d1304b7a194f59765c68fc7a58b8a2cf8b200f6ba54676dcea42c7ac3c65",
+   "buses": {
+    "11": {
+     "pass": true,
+     "own_rel_error": 0.0275,
+     "samples_min": 138,
+     "outside": []
+    },
+    "12": {
+     "pass": true,
+     "own_rel_error": 0.0011,
+     "samples_min": 264,
+     "outside": []
+    },
+    "17": {
+     "pass": true,
+     "own_rel_error": 0.0086,
+     "samples_min": 314,
+     "outside": []
+    }
+   },
+   "pv_k": {}
+  },
+  "src9_pv1": {
+   "pass": true,
+   "k_file": "K_probe_src9_pv1.json",
+   "probe_log": "DEV_PVPROBE_src9_pv1_p2_probelog.csv",
+   "probe_log_sha256": "80c85c9b41a784c481dce23cca8ad2996b9561c1ba1b8724c1d0fca97d58a768",
+   "buses": {
+    "11": {
+     "pass": true,
+     "own_rel_error": 0.0194,
+     "samples_min": 144,
+     "outside": []
+    },
+    "12": {
+     "pass": true,
+     "own_rel_error": 0.0015,
+     "samples_min": 266,
+     "outside": []
+    },
+    "17": {
+     "pass": true,
+     "own_rel_error": 0.009,
+     "samples_min": 314,
+     "outside": []
+    }
+   },
+   "pv_k": {}
+  },
+  "src25_pv9": {
+   "pass": false,
+   "k_file": "K_probe_src25_pv9.json",
+   "probe_log": "DEV_PVPROBE_src25_pv9_p2_probelog.csv",
+   "probe_log_sha256": "5d2e055503c63493ce06f423227129b6ccc1800c4fefde024eb2c2a91d573810",
+   "buses": {
+    "11": {
+     "pass": false,
+     "own_rel_error": 0.0472,
+     "samples_min": 311,
+     "outside": [
+      "16",
+      "17"
+     ]
+    },
+    "12": {
+     "pass": false,
+     "own_rel_error": 0.044,
+     "samples_min": 334,
+     "outside": [
+      "17"
+     ]
+    },
+    "17": {
+     "pass": false,
+     "own_rel_error": 0.1179,
+     "samples_min": 343,
+     "outside": [
+      "16"
+     ]
+    }
+   },
+   "pv_k": {
+    "11": {
+     "bus_order": [
+      "2",
+      "4",
+      "10",
+      "11",
+      "12",
+      "13",
+      "14",
+      "16",
+      "17"
+     ],
+     "v_per_kw": [
+      0.002341,
+      0.002354,
+      0.002358,
+      0.006148,
+      0.002351,
+      0.002358,
+      0.002354,
+      0.002327,
+      0.00224
+     ]
+    },
+    "12": {
+     "bus_order": [
+      "2",
+      "4",
+      "10",
+      "11",
+      "12",
+      "13",
+      "14",
+      "16",
+      "17"
+     ],
+     "v_per_kw": [
+      0.002355,
+      0.002381,
+      0.002363,
+      0.002372,
+      0.006163,
+      0.00239,
+      0.002388,
+      0.002335,
+      0.002268
+     ]
+    },
+    "17": {
+     "bus_order": [
+      "2",
+      "4",
+      "10",
+      "11",
+      "12",
+      "13",
+      "14",
+      "16",
+      "17"
+     ],
+     "v_per_kw": [
+      0.001764,
+      0.00177,
+      0.001779,
+      0.001778,
+      0.001768,
+      0.00177,
+      0.001769,
+      0.005109,
+      0.015114
+     ]
+    }
+   }
+  }
+ }
+}
