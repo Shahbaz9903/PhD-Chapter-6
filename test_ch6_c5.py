@@ -491,7 +491,7 @@ def test_trajectories():
         runs[flag] = (cmds, rt)
     (c0, r0), (c1, r1) = runs[False], runs[True]
     ok(np.array_equal(c0, c1), "the battery commands are bit for bit the same with and without trajectories")
-    strip = lambda ps: [{k: v for k, v in p.items() if k != "seconds"} for p in ps]
+    strip = lambda ps: [{k: v for k, v in p.items() if "seconds" not in k} for p in ps]   # dev22: stage_seconds too
     ok(json.dumps(strip(r0.plans), default=float) == json.dumps(strip(r1.plans), default=float),
        "and so are the plan records (solve times aside)")
     oks = [p for p in r1.plans if p["ok"]]

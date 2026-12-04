@@ -2584,6 +2584,138 @@ re-plan of 58.40 s and minute 4935, which failed in both runs; all eleven share 
 After D-E2: the independent review, among whose questions are the payback after Enterprise 1's events, how S counts the
 HVAC lever against the responsive load lever, and the events declined as idle; then Part 1b revised.
 
+## 3bf. Diagnosis D-E2: tier T failed because HiGHS's dual simplex broke down on a feasible LP; the author's remedy, build CH6-R1.B1.dev22, check T2 and its development runs on D fixed before they are run (5 Dec 2026; development)
+### Erratum to 3be
+In 3be (diagnosis D-E2, step 1) F_int's results file is given as d4b41ff3b32b889e. Its SHA-256 begins
+d4b41ff3a32b889e, as b1report/dev21_druns_inputs.sha256 records. The entry's text was mistyped by one character; no
+check read the hash from the entry.
+
+### The dump run (D-E2, steps 1 and 2)
+DEV_C5_D7_EnvF_C5_dev21_int_dump, the author's run of 5 Dec 2026. Its results file is byte for byte F_int's (SHA-256
+d4b41ff3a32b889e), as expected. Its plan record (f21591da887878eb) has F_int's 1,440 records, which differ only in
+time fields (seconds, hvac_seconds and mu_check's seconds, in the 1,343 solved records). At all nine dumped minutes
+pass 1 stopped at tier T with F_int's stages. The dumps (.pkl, SHA-256 prefixes): 3780 7d423bda2af57ba4, 4935
+5ed2db0caf371892, 5100 70bf712579c05929, 5130 49f4f421f8d3f270, 5670 2456d67412420c50, 5685 98c98d9bec32dc32, 8010
+a7d7f8c347ccbf22, 8040 31ab0442568f6595, 18195 be217b23e42eba0f.
+
+### Findings of D-E2 (steps 3 and 4)
+b1report/de2_diag.py as fixed in 3be, run in this workspace and then, because the failure did not recur here in every
+state, on the PC (step 4). The copy on the PC had the fixed SHA-256.
+- Workspace: scipy 1.18.1, numpy 2.5.3, Python 3.13.18, HiGHS 1.12.0 (git 4f96ee8). Output de2_diag.json
+  (0fe0c89bd6b35e12), log de2_diag.log (c3c03407c0581051).
+- PC: scipy 1.18.1, numpy 2.3.0, Python 3.12.9, HiGHS 1.12.0 (its build reports no git hash). Output de2_diag_pc.json
+  (075c4c54e00443a6), log de2_diag_pc.log (e13a9e1910ccc23f, UTF-16 as PowerShell writes it).
+
+1. Reproduction. In all nine states the dump's stages and statuses equal F_int's plan record at that minute.
+2. Re-solve on the PC. All nine reproduce F_int: tier T of pass 1 ended with status 4, every stage of pass 2 was
+   solved and no event was taken. Each re-plan took within 0.4 s of its original time (5130: 58.49 s against 58.40 s),
+   so the failure is repeatable on the PC. HiGHS's model status was Unknown, with an infeasible primal solution, in six
+   (3780, 4935, 5670, 5685, 8010 and 18195), Solve error in two (5100 after 7.75 s and 5130 after 55.04 s; HiGHS:
+   "Dual simplex ratio test failed due to excessive dual values") and Not Set in one (8040).
+3. Re-solve in the workspace. Tier T ended with status 4 in three states (5670 and 18195 Unknown, 8040 Not Set), with
+   the PC's stages. At 5130 it reached the time limit after 57.29 s and the re-plan was not solved. In the other five
+   (3780, 4935, 5100, 5685 and 8010) tier T ended optimal, pass 1 completed and events were chosen. Which states fail
+   depends on the machine's floating-point path.
+4. Tier T's problem is an LP. It has no integer column (HiGHS warns that the integrality array holds none), 14,155
+   columns, 11,222 rows and 242,170 to 272,199 non-zeros. It is feasible in all nine states: tier AH's solution
+   violates its rows by at most 6.9e-13 and its bounds by at most 5.1e-13, identically on both machines. AH's T value
+   lies above the best value any method found by 6.4e-8 to 3.4e-5 (at most 5.8e-6 of it), within T's tolerance of 1e-4.
+5. The same problem solved again; states ending with status 0, of nine, on the PC and in the workspace:
+   (a) milp with presolve off: 1 and 1 (5670 on both); the others status 4, or the 600 s limit in two here.
+   (b) linprog, dual simplex: 7 and 7 (status 4 at 5670 and 18195 on both).
+   (c) linprog, interior point: 9 and 9, in 1.2 to 3.0 s on the PC and 2.1 to 4.3 s here. Its values agree between
+       the machines within 8.9e-9.
+   (d) milp as posed, with 600 s: 0 and 5 (the workspace's four failures are those of item 3; at 5130 it ended with
+       Solve error after 448.7 s).
+6. HiGHS's logs. HiGHS solves the presolved LP, maps its solution back to the original LP (postsolve) and solves the
+   original LP again from there. On the PC that last solve failed in all nine states. In eight of them the presolved
+   LP had already ended non-optimal (HiGHS: "Running postsolve on non-optimal solution of reduced LP"); at 5100 it
+   had ended optimal. Where the dual values diverged, the dual objective rose to 1.1e10 at 5100 and 3.7e7 at 5130,
+   against optima near 8 and 6.5.
+
+Reading. Status 4 at tier T is a breakdown of HiGHS's dual simplex on a feasible LP that tier AH has already solved to
+within T's tolerance. The plans were never infeasible. The 58.40 s re-plan is the same breakdown after 55 s of dual
+simplex, so both parts of E2 failed for one cause. The cause inside HiGHS is not established. The stack of cap rows set
+by the tiers before T (dense rows, each held within a small tolerance of its optimum) is a plausible contributor that
+was not tested.
+
+Added after D-E2 was read (descriptive, in the workspace; b1report/de2_ipm_viol.py 0f8fbe020408f7af, output
+de2_ipm_viol.json b8d198fddd9d4d28): the interior-point solutions of variant (c) violate T's rows by at most 6.0e-12
+and its bounds by at most 1.1e-12 in the nine states.
+
+### The author's decision (5 Dec 2026, about 09:10 AEDT)
+The author was given the findings in plain terms and four options: a time cap on tier T followed by interior point;
+tier AH's plan taken when T fails; the two in that order; or no build until the cause within HiGHS is studied. The
+author chose the first, the recommended option. Tier T gets about 10 s with the usual method. If it fails or runs out,
+the same problem is solved again by interior point and the answer is checked before use. If both fail, no event is
+taken, as in dev21.
+
+### dev22 (development; built on dev21)
+- ch6_planner.py. In pass 1 of relax-and-fix, tier T (an LP) is solved by milp with its own time limit T_CAP_S = 10 s,
+  or the time left if less. If that stage does not end with status 0, the same problem (objective, rows with the caps
+  as set, bounds) is solved by scipy.optimize.linprog with method "highs-ipm" in the time left. Rows with equal finite
+  bounds are equalities and the others are split into upper rows, as in variant (c). The solution is accepted only if
+  linprog ends optimal, no row or bound is violated by more than IPM_ACCEPT = 1e-6, and its T value does not exceed the
+  incumbent's by more than T's tolerance. The incumbent is the solution of the tier solved just before T, which meets
+  T's problem. An accepted solution takes milp's place: T's cap is set from it and tier C follows. Otherwise pass 1
+  stops at T and no event is taken, as in dev21. With the battery exclusivity binaries (the re-solve for simultaneous
+  charge and discharge) T is a MIP, and dev21's rule applies unchanged, with no cap and no fallback.
+- The two values. On the PC in D-E2, pass 1 up to tier AH took 1.0 to 3.3 s, interior point 1.2 to 3.0 s and pass 2
+  1.4 to 1.8 s (tier C of pass 1 was not timed there). A cap of 10 s therefore keeps a re-plan to about 20 s at worst,
+  within E2's 30 s. IPM_ACCEPT is
+  ten times HiGHS's default primal feasibility tolerance and five orders of magnitude above the largest violation
+  found in the nine states.
+- Stage records. Every stage that does not end with status 0 keeps HiGHS's message. Tier T of pass 1 carries method
+  "milp"; a fallback adds a stage with method "ipm" (status, seconds, violation, value, the incumbent's value,
+  accepted). Pass 1's facts gain pass1_T_method ("milp", "ipm", or none when pass 1 is incomplete).
+- ch6_c5.py and ch6_hvac.py (the two items of D-E2 step 5). Plan records gain stage_detail (per stage: tier, pass,
+  status, method, message) and stage_seconds. A re-plan whose pass 1 is incomplete writes its exact inputs (kind
+  "pass1": .npz, .json and .pkl) up to cfg pass1_dump_max (25) per run. The HVAC summary counts re-plans whose tier T
+  was solved by interior point (pass1_T_ipm).
+- With the HVAC option off, dev21 bit for bit. b1report/offcmp.py (4ffc5441db064b5d) was run in both trees on mock
+  runs in four configurations, and b1report/offcmp22.py (c3b64ce2c1fe1c84) compared the outputs: commands, plan
+  records (less dev22's new key stage_detail), no-action voltage and import, and summary are identical in all four.
+- Tests. test_ch6_hvac.py gains test_t_ipm_fallback and test_stage_detail_and_pass1_dumps; test_relax_fix's case
+  without an event now fails both milp and the fallback. 124 checks. test_ch6_c5.py's test_trajectories now leaves out
+  every time field of the plan records, stage_seconds among them, as the other tests that compare plan records do.
+
+### Check T2, pass mark fixed here before it is run
+On the PC, with dev22's planner: b1report/t2_check.py (SHA-256 25e47e628b703188; tested on two T1b states only)
+re-solves the nine dumped states with the 60 s budget. Pass mark: in all nine the plan is solved and nothing stopped,
+pass 1 completes tier T (by milp, or by the fallback with its answer accepted), every stage of pass 2 ends with status
+0, and the re-plan takes at most 30 s. A missing or unreadable state fails, and the script does not pass a tree
+without the fallback.
+Limit. These nine states chose the remedy, since interior point solved all of them in D-E2, so T2 is a necessary
+condition only. The test on re-plans not seen is E2 in the runs below.
+Reported, not judged: T2 run in this workspace; per state the method that solved T, the fallback's time, violation
+and value against the incumbent's, and the events; for the five states that completed here under dev21, whether
+dev22 chooses the same events.
+
+### Development runs of dev22 on D, made only if T2 passes (fixed here)
+From the folder ch6_R1_B1_dev22, one at a time:
+1. F_int22, DEV_C5_D7_EnvF_C5_dev22_int: F_int's command (3bd, run 2) with `--label EnvF_C5_dev22_int`.
+2. N_int22, DEV_C5_D7_NoEnv_C5_dev22_int: N_int's command (3bd, run 4) with `--label NoEnv_C5_dev22_int`.
+F_off and N_off of 3bd are their comparators. dev22 with the HVAC option off is dev21 bit for bit (above), and F_off
+was byte for byte dev16 on the PC (3be, E0).
+For each pair (F_int22 with F_off, N_int22 with N_off):
+- E1, E3, E4 and E5 as fixed in 3bd.
+- E2 as fixed in 3bd; pass 1 completes tier T by either method.
+- E6. Until dev21 first failed, the run is dev21's. F_int22's results file equals F_int's in every row before minute
+  3780, and N_int22's equals N_int's before minute 4935. Their plan records before those minutes equal dev21's in every
+  field except times and dev22's new fields (stage_detail, stage_seconds, pass1_T_method). Before those minutes no
+  re-plan of F_int took more than 5.78 s, or of N_int more than 7.74 s, so tier T's cap could not act there. If E6
+  fails, the first difference is located before anything else is read.
+Check S1 as fixed in 3bd, over the two dev22 integrated runs.
+Reported, not judged: the items of 3bd; the re-plans whose tier T was solved by interior point and their times; stage
+messages; pass-1 dumps.
+The evaluation script and its SHA-256 go into the entry that reports T2, before any file of these runs is read.
+
+Limits. The remedy works around the breakdown and leaves its cause in HiGHS unexplained. A re-plan in which both
+methods fail still takes no event. E2 of dev21 stays failed (3be). Every result on D is in-sample, as in 3bd.
+
+After the runs: their results in one entry, then the independent review (with the questions of 3be), then Part 1b
+revised.
+
 ## 4. Open design points
 - D-1. Tier B counts EV, load and PV energy lost but not storage losses. With a full battery under PV
   overvoltage the optimum cycles the battery to turn curtailed PV into losses (test T7: 71.3 kWh against

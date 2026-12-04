@@ -215,8 +215,8 @@ def test_relax_fix():
        "the highest first; one inside its window dropped; 0.5 kept only outside every window; below 0.5 never")
     xv = np.zeros((2, S)); xv[0, 2] = 0.6; xv[1, 2] = 0.6
     ok(pl._round_events(xv)[0, 2] == 1 and pl._round_events(xv).sum() == 1, "a tie goes to the lower type")
-    # pass 1 stopped before T: no event
-    orig = PL.milp
+    # pass 1 stopped before T: no event (dev22: milp at T and the interior-point fallback both fail)
+    orig, orig_lp = PL.milp, PL.linprog
     calls = []
 
     def stop_T(c, **k):
@@ -225,13 +225,114 @@ def test_relax_fix():
         if len(calls) == 3:                                        # pass 1: B, A, then T stops
             r.status, r.success = 1, False
         return r
-    PL.milp = stop_T
+
+    def lp_fails(c, **k):
+        r = orig_lp(c, **k)
+        if k.get("method") == "highs-ipm":
+            r.status, r.success, r.message = 4, False, "forced failure"
+        return r
+    PL.milp, PL.linprog = stop_T, lp_fails
     try:
         r = PL.Planner(one_bus(K=K, P=20.0, hvac=hvac_static(ty, S=S))).solve(d)
     finally:
-        PL.milp = orig
+        PL.milp, PL.linprog = orig, orig_lp
     ok(r["ok"] and not r["hvac"]["chosen"] and r["hvac"]["relax_fix"]["pass1_stopped_at"] == "T"
-       and not r["hvac"]["relax_fix"]["complete"], "pass 1 stopped at T: no event starts, pass 2 plans without")
+       and not r["hvac"]["relax_fix"]["complete"] and r["hvac"]["relax_fix"]["pass1_T_method"] is None,
+       "pass 1 stopped at T: no event starts, pass 2 plans without")
+
+
+def _forced(K, S, ty, d, fail_T_status=None, lp_patch=None, binaries=False):
+    """dev22: solve with tier T of pass 1 forced to fail in milp (status fail_T_status) and linprog optionally patched;
+    returns the plan and the options of every milp call."""
+    orig, orig_lp = PL.milp, PL.linprog
+    calls = []
+
+    def spy(c, **k):
+        r = orig(c, **k)
+        calls.append(dict(k["options"]))
+        if fail_T_status is not None and len(calls) == 3:
+            r.status, r.success, r.x, r.message = fail_T_status, False, None, "forced status %d" % fail_T_status
+        return r
+    PL.milp = spy
+    if lp_patch is not None:
+        PL.linprog = lambda c, **k: lp_patch(orig_lp, c, **k)
+    try:
+        r = PL.Planner(one_bus(K=K, P=20.0, hvac=hvac_static(ty, S=S))).solve(d, use_binaries=binaries)
+    finally:
+        PL.milp, PL.linprog = orig, orig_lp
+    return r, calls
+
+
+def test_t_ipm_fallback():
+    """dev22 (CH6_RECORD.md 3bf): tier T of pass 1 gets milp with T_CAP_S, then interior point if milp does not end
+    optimal; the fallback is accepted only if optimal, feasible within IPM_ACCEPT and not above the incumbent's T value
+    by more than T's tolerance; nothing changes where milp solves T; with binaries there is no cap and no fallback."""
+    K, S = 24, 16
+    V0 = np.full(K, 226.0); V0[8:12] = 221.0
+    ty = [{"g": 0, "mode": 5, "dur_min": 60, "dk": 2.0}]
+    d = dict(dyn1(K, V0), **hvac_dyn(1, S, K))
+    d["hvac_ok"][0, 8] = 1.0
+    d["hvac_L"][:, 0, 8, :] = shed_profile(K, S, 8, 4, -60.0, payback=[0.0])
+    base, calls = _forced(K, S, ty, d)
+    p1 = [s_ for s_ in base["stages"] if s_.get("pass") == 1]
+    ok([s_["tier"] for s_ in p1] == ["B", "A", "T", "C"] and p1[2]["method"] == "milp" and "message" not in p1[2],
+       "T solved by milp: no fallback stage, no message")
+    ok(calls[2]["time_limit"] <= PL.T_CAP_S and calls[0]["time_limit"] > PL.T_CAP_S and calls[3]["time_limit"] > PL.T_CAP_S,
+       "only tier T of pass 1 is capped at T_CAP_S")
+    ok(base["hvac"]["relax_fix"]["pass1_T_method"] == "milp" and base["hvac"]["chosen"] == [(0, 8)], "milp's choice")
+    for status in (1, 4):
+        r, _ = _forced(K, S, ty, d, fail_T_status=status)
+        p1 = [s_ for s_ in r["stages"] if s_.get("pass") == 1]
+        ok([(s_["tier"], s_.get("method")) for s_ in p1] == [("B", None), ("A", None), ("T", "milp"), ("T", "ipm"),
+                                                               ("C", None)], "milp status %d: an ipm stage follows" % status)
+        ok(p1[2]["message"] == "forced status %d" % status and p1[3]["accepted"] and p1[3]["violation"] <= PL.IPM_ACCEPT,
+           "the milp stage keeps its message; ipm accepted (violation %.2g)" % p1[3]["violation"])
+        ok(r["hvac"]["relax_fix"]["complete"] and r["hvac"]["relax_fix"]["pass1_T_method"] == "ipm"
+           and r["hvac"]["chosen"] == base["hvac"]["chosen"], "pass 1 completes by ipm, the same event")
+        ok(all(abs(r["tiers"][k] - base["tiers"][k]) <= 1e-4 + 1e-6 * abs(base["tiers"][k]) for k in base["tiers"]),
+           "and the same tiers")
+    # not accepted: infeasible solution, or a value above the incumbent's
+    def shifted(orig_lp, c, **k):
+        r = orig_lp(c, **k)
+        if k.get("method") == "highs-ipm" and r.x is not None:
+            r.x = r.x + 1.0
+        return r
+    r, _ = _forced(K, S, ty, d, fail_T_status=4, lp_patch=shifted)
+    st = [s_ for s_ in r["stages"] if s_.get("method") == "ipm"][0]
+    ok(not st["accepted"] and st["violation"] > PL.IPM_ACCEPT and "not accepted" in st["message"]
+       and not r["hvac"]["chosen"] and r["hvac"]["relax_fix"]["pass1_stopped_at"] == "T", "an infeasible ipm answer is refused")
+    pl = PL.Planner(one_bus(K=K, P=20.0, hvac=hvac_static(ty, S=S)))
+    A = PL.sp.csr_matrix(np.array([[1.0, 1.0]]))
+    stages = []
+    res = pl._t_ipm(np.array([1.0, 1.0]), A, np.array([1.0]), np.array([10.0]), np.zeros(2), np.full(2, 10.0),
+                    PL.time.perf_counter() + 30.0, np.array([0.5, 0.5]), stages)
+    ok(res.success and abs(res.fun - 1.0) < 1e-6 and stages[-1]["accepted"] and stages[-1]["incumbent_value"] == 1.0,
+       "tiny LP: optimum 1 accepted against the incumbent's 1")
+
+    def worse(orig_lp, c, **k):
+        r = orig_lp(c, **k)
+        r.x = np.array([2.0, 2.0])                                   # feasible, value 4 above the incumbent's 1
+        return r
+    PL.linprog = lambda c, **k: worse(_LP0, c, **k)
+    try:
+        stages = []
+        res = pl._t_ipm(np.array([1.0, 1.0]), A, np.array([1.0]), np.array([10.0]), np.zeros(2), np.full(2, 10.0),
+                        PL.time.perf_counter() + 30.0, np.array([0.5, 0.5]), stages)
+    finally:
+        PL.linprog = _LP0
+    ok(not res.success and res.x is None and stages[-1]["violation"] == 0.0 and not stages[-1]["accepted"],
+       "a feasible answer above the incumbent's value is refused")
+    stages = []
+    res = pl._t_ipm(np.array([1.0, 1.0]), A, np.array([1.0]), np.array([10.0]), np.zeros(2), np.full(2, 10.0),
+                    PL.time.perf_counter() - 1.0, np.array([0.5, 0.5]), stages)
+    ok(not res.success and stages[-1]["message"] == "no time left" and stages[-1]["method"] == "ipm", "no time left")
+    # with binaries (the re-solve for simultaneous charge and discharge) T is a MIP: no cap, no fallback
+    r, calls = _forced(K, S, ty, d, fail_T_status=4, binaries=True)
+    ok(not any(s_.get("method") == "ipm" for s_ in r["stages"]) and calls[2]["time_limit"] > PL.T_CAP_S
+       and not r["hvac"]["chosen"], "with binaries: no cap and no fallback (dev21's rule)")
+
+
+_LP0 = PL.linprog
 
 
 # --------------------------------------------------------------------------------------------- helpers and data
@@ -470,6 +571,57 @@ def test_runtime_off_and_records():
        "Monday's own starts have no same-day-type reference (Sunday before it)")
     s = rt.summary()["hvac"]
     ok(s["counts"]["queries"] > 0 and s["counts"]["cache_hits"] > s["counts"]["queries"], "queries are cached")
+
+
+def test_stage_detail_and_pass1_dumps():
+    """dev22: every plan record keeps stage_detail and stage_seconds; a re-plan whose pass 1 is incomplete writes its
+    exact inputs (kind pass1, with the .pkl), at most pass1_dump_max per run; one that falls back to interior point is
+    counted and writes nothing."""
+    orig, orig_lp = PL.milp, PL.linprog
+    state = {"n": 0, "lp": True}
+
+    def spy(c, **k):
+        r = orig(c, **k)
+        if k["options"]["time_limit"] <= PL.T_CAP_S and not np.any(k["integrality"]):
+            state["n"] += 1                                            # tier T of pass 1
+            r.status, r.success, r.x, r.message = 4, False, None, "forced"
+        return r
+
+    def lp(c, **k):
+        r = orig_lp(c, **k)
+        if k.get("method") == "highs-ipm" and not state["lp"]:
+            r.status, r.success, r.message = 4, False, "forced"
+        return r
+    out = {}
+    for name, lp_ok in (("ipm", True), ("none", False)):
+        state["lp"] = lp_ok
+        cos = T5.make_cosim()
+        adm = hv_adapter_module(lambda m: (3, 1))
+        rt, tmp = hv_runtime(cos, 2 * 1440, switch_on=1440, pass1_dump_max=2, fail_prefix="X")
+        rt.install(adm)
+        rt.cfg["fail_dir"] = tmp
+        PL.milp, PL.linprog = spy, lp
+        try:
+            with contextlib.redirect_stdout(io.StringIO()):
+                sim_hv(cos, adm, 1440 + 3 * 60, rt)
+        finally:
+            PL.milp, PL.linprog = orig, orig_lp
+        out[name] = (rt.plans, sorted(os.listdir(tmp)), rt.summary())
+        shutil.rmtree(tmp)
+    plans, files, summ = out["ipm"]
+    oks = [p for p in plans if p["ok"]]
+    ok(oks and all(len(p["stage_detail"]) == len(p["stages"]) == len(p["stage_seconds"]) for p in oks),
+       "stage_detail and stage_seconds per stage")
+    ok(all([x[3] for x in p["stage_detail"] if x[0] == "T" and x[1] == 1] == ["milp", "ipm"] for p in oks),
+       "tier T of pass 1: milp, then ipm")
+    ok(all(any(x[4] == "forced" for x in p["stage_detail"]) for p in oks), "the failed stage keeps its message")
+    ok(summ["hvac"]["counts"].get("pass1_T_ipm") == len(oks) and not any(f.startswith("X_pass1") for f in files)
+       and "pass1_dumps" not in summ["counts"], "ipm accepted: counted, no pass-1 dump (%d plans)" % len(oks))
+    plans, files, summ = out["none"]
+    p1 = [f for f in files if f.startswith("X_pass1_t")]
+    ok(len(p1) == 6 and sum(f.endswith(".pkl") for f in p1) == 2 and summ["counts"]["pass1_dumps"] == 2,
+       "pass 1 incomplete: two dumps (pkl, npz, json each), capped by pass1_dump_max (%s)" % p1)
+    ok(summ["hvac"]["counts"].get("pass1_incomplete", 0) >= 3, "every incomplete pass 1 is counted")
 
 
 def test_execution_floors_and_forecaster():

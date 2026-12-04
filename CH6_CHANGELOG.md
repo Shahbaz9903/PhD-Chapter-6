@@ -384,3 +384,19 @@ Nothing is edited in place after a tag.
   with Enterprise 1's payback after its events reported. dev21 is not carried into Part 1b until E2's cause is found.
 - Diagnosis D-E2 fixed before its states are read: the author's F_int dump run (nine minutes) and
   b1report/de2_diag.py (94d8408cdc35b76b).
+
+## CH6-R1.B1.dev22 (5 Dec 2026; development; used in runs only if check T2 passes): tier T of pass 1 by milp with a time cap, then interior point; record 3bf
+- 3bf: diagnosis D-E2 read (workspace and PC). Tier T's status 4 is HiGHS's dual simplex breaking down on a feasible
+  LP that tier AH has already solved within T's tolerance; repeatable on the PC in all nine dumped states; interior
+  point solved all nine on both machines. Erratum to 3be (F_int's hash). The author's decision: a time cap on T, then
+  interior point. Check T2 (b1report/t2_check.py, 25e47e628b703188) and the dev22 runs on D (E1 to E6, S1) fixed
+  before they are run.
+- ch6_planner.py: in pass 1 of relax-and-fix tier T gets milp with T_CAP_S (10 s); if it does not end optimal, the
+  same LP by linprog "highs-ipm" in the time left, accepted only if optimal, within IPM_ACCEPT (1e-6) of every row and
+  bound and not above the incumbent's T value by more than T's tolerance. Stage records keep HiGHS's message when a
+  stage does not end optimal and the method of tier T; pass 1's facts gain pass1_T_method.
+- ch6_c5.py, ch6_hvac.py: plan records gain stage_detail and stage_seconds; an incomplete pass 1 writes its exact
+  inputs (kind pass1, at most 25 per run); the HVAC summary counts tier T solved by interior point.
+- With the HVAC option off, dev21 bit for bit (b1report/offcmp.py and offcmp22.py, four configurations).
+- test_ch6_hvac.py: test_t_ipm_fallback and test_stage_detail_and_pass1_dumps added; 124 checks.
+- test_ch6_c5.py: test_trajectories leaves out every time field of the plan records (stage_seconds among them).

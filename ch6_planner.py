@@ -81,6 +81,18 @@ before completing T, no event is taken. Pass 2 solves the cascade again with eve
 left out (it is then a constant, reported among the tiers). Both passes share the one time budget; shadow prices are
 read in pass 2 only. "milp": the exact cascade with x binary (dev20; every stage a MIP; check T1 found it beyond the
 budget, 3ba), kept for offline comparison.
+
+Tier T of pass 1 (dev22, CH6_RECORD.md 3bf). In pass 1 tier T is an LP (no integer column). It is solved by milp
+with its own time limit T_CAP_S (or the time left, if less). If that stage does not end optimal (status 0), the same
+problem (objective, rows with the caps of the tiers before it, bounds) is solved again by interior point
+(scipy.optimize.linprog, method "highs-ipm") in the time left. Its solution is accepted only if linprog ends optimal,
+no row or bound is violated by more than IPM_ACCEPT, and its T value is not above the T value of the incumbent (the
+solution of the tier solved just before T, which meets T's problem) by more than T's tolerance. Accepted, it takes the
+place of milp's solution: T's cap is set from it and tier C follows. Not accepted, pass 1 stops at T as in dev21 and
+no event is taken. Diagnosis D-E2 (3be, 3bf) found HiGHS's dual simplex failing on this feasible LP (model status
+Unknown, Not Set or Solve error) in all nine dumped re-plans on the PC; interior point solved all nine on both
+machines. Both stages are recorded (method "milp" and "ipm"); every stage that does not end optimal keeps HiGHS's
+message.
 """
 import time
 import numpy as np
@@ -100,7 +112,16 @@ E_TOL_FRAC = 0.01                                              # measured energy
 SIMULT_KW = 1e-4                                               # charge and discharge both above this = simultaneous
 INF = np.inf
 THROUGHPUT_EPS = 1e-6                                          # per kWh charged or discharged, in tier C only
+T_CAP_S = 10.0                                                 # dev22: tier T's own time limit with milp in pass 1
+IPM_ACCEPT = 1e-6                                              # dev22: largest row or bound violation accepted from interior point
 RX_V_MIN, RX_V_MAX = 150.0, 300.0                              # range of bus voltage over which the reactive rows' bounds hold
+
+
+class _Res:
+    """dev22: the fields of a solver result that the cascade reads (the interior-point fallback of tier T)."""
+
+    def __init__(self, x, fun, status, success):
+        self.x, self.fun, self.status, self.success = x, fun, status, success
 
 
 def horizon(n15=96, n_tail=12, tail_h=2.0):
@@ -574,7 +595,7 @@ class Planner:
         cap_rows = np.arange(g["CAP"][0], g["CAP"][0] + len(tiers))
         stages, x = [], None
 
-        def run(tier, ub_now):
+        def run(tier, ub_now, incumbent=None):
             i = tiers.index(tier)
             t0 = time.perf_counter()
             left = deadline - t0
@@ -582,15 +603,24 @@ class Planner:
                 stages.append({"tier": tier, "status": 1, "ok": False, "value": None, "seconds": 0.0,
                                "binaries": bool(use_binaries)})
                 return None
+            # dev22: tier T of pass 1 is an LP; milp gets T_CAP_S, then interior point if it does not end optimal
+            lp_T = tier == "T" and passno[0] == 1 and not np.any(integrality)
             res = milp(T[i], constraints=LinearConstraint(A_now, lo, hi), bounds=Bounds(lb, ub_now),
-                       integrality=integrality, options={"time_limit": float(left), "presolve": True,
-                                                         "mip_rel_gap": 0.0})
+                       integrality=integrality, options={"time_limit": float(min(left, T_CAP_S) if lp_T else left),
+                                                         "presolve": True, "mip_rel_gap": 0.0})
             st = {"tier": tier, "status": int(res.status), "ok": bool(res.success and res.x is not None),
                   "value": float(res.fun) if res.success else None, "seconds": time.perf_counter() - t0,
                   "binaries": bool(use_binaries)}
+            if res.status != 0:
+                st["message"] = str(res.message)
+            if lp_T:
+                st["method"] = "milp"
             if passno[0]:
                 st["pass"] = passno[0]
             stages.append(st)
+            if lp_T and not st["ok"]:
+                res = self._t_ipm(T[i], A_now, lo, hi, lb, ub_now, deadline, incumbent, stages)
+                stages[-1]["pass"] = passno[0]
             if tier == "A" and self.shadow_prices and st["ok"] and not use_binaries and passno[0] != 1:
                 lb_p, ub_p = lb, ub_now
                 if hv is not None:                                 # dev20: events held at tier A's choice
@@ -607,7 +637,7 @@ class Planner:
         def cascade(order, ub_now):
             xx = None
             for tier in order:
-                res = run(tier, ub_now)
+                res = run(tier, ub_now, xx)
                 if res is None or not stages[-1]["ok"]:
                     if xx is not None and tier in ("A", "AH", "T", "C") and tier != order[0]:
                         # dev10: a later tier that fails (time limit, numerical trouble) leaves the plan of the tiers
@@ -658,7 +688,9 @@ class Planner:
             ub[ix("hx")] = pick
             ub_fast[ix("hx")] = pick
             frac = (xv > 0.01) & (xv < 0.99)
+            t1 = [s_ for s_ in stages if s_["tier"] == "T" and s_.get("pass") == 1]
             rf_info = {"pass1_ok": x1 is not None, "pass1_stopped_at": st1, "pass1_relaxed_hard_rows": rel1,
+                       "pass1_T_method": t1[-1].get("method") if (complete and t1) else None,     # dev22
                        "complete": bool(complete), "at_least_half": int((xv >= 0.5).sum()), "fractional": int(frac.sum()),
                        "max_dist_from_integer": float(np.minimum(xv, 1.0 - xv).max()) if xv.size else 0.0,
                        "pass1_T": float(T_report[tiers.index("T")] @ x1) if complete else None}
@@ -726,6 +758,48 @@ class Planner:
                 kept.append((c, s_))
                 pick[c, s_] = 1.0
         return pick
+
+    def _t_ipm(self, c, A, lo, hi, lb, ub, deadline, incumbent, stages):
+        """dev22: tier T's LP solved again by interior point after milp did not end optimal; the stage is appended to
+        stages. Rows with equal finite bounds are equalities, the others are split into upper rows (as in D-E2's
+        variant (c), b1report/de2_diag.py). Returns an object with x, fun, status, success (success only if accepted)."""
+        t0 = time.perf_counter()
+        left = deadline - t0
+        st = {"tier": "T", "method": "ipm", "status": 1, "ok": False, "value": None, "seconds": 0.0, "binaries": False,
+              "accepted": False}
+        out = _Res(None, None, 1, False)
+        if left <= 0.01:
+            st["message"] = "no time left"
+            stages.append(st)
+            return out
+        A = sp.csr_matrix(A)
+        lo, hi = np.asarray(lo, float), np.asarray(hi, float)
+        lb, ub = np.asarray(lb, float), np.asarray(ub, float)
+        eq = np.isfinite(lo) & np.isfinite(hi) & (lo == hi)
+        up = np.isfinite(hi) & ~eq
+        dn = np.isfinite(lo) & ~eq
+        r = linprog(c, A_ub=sp.vstack([A[up], -A[dn]]).tocsr(), b_ub=np.r_[hi[up], -lo[dn]],
+                    A_eq=A[eq] if eq.any() else None, b_eq=lo[eq] if eq.any() else None,
+                    bounds=np.c_[lb, ub], method="highs-ipm", options={"time_limit": float(left)})
+        st["status"] = int(r.status)
+        if r.status != 0:
+            st["message"] = str(r.message)
+        if r.status == 0 and r.x is not None:
+            x = np.asarray(r.x, float)
+            ax = A @ x
+            viol = float(max(0.0, np.max(lo - ax), np.max(ax - hi), np.max(lb - x), np.max(x - ub)))
+            val = float(c @ x)
+            ref = float(c @ incumbent) if incumbent is not None else INF
+            ok = bool(viol <= IPM_ACCEPT and val <= ref + TOL_ABS["T"] + TOL_REL * abs(ref))
+            st.update({"violation": viol, "value": val if ok else None, "incumbent_value": ref, "accepted": ok,
+                       "ok": ok})
+            if not ok:
+                st["message"] = "not accepted: violation %.3g, value %.12g against the incumbent's %.12g" % (
+                    viol, val, ref)
+            out = _Res(x if ok else None, val if ok else None, int(r.status), ok)
+        st["seconds"] = time.perf_counter() - t0
+        stages.append(st)
+        return out
 
     def _prices(self, c, A, lo, hi, lb, ub, eb_group, value):
         """dev16: tier A solved again as an LP for its duals; the price of each battery's stored energy at the start."""

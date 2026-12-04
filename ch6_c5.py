@@ -83,6 +83,12 @@ exp(-lead / offset_decay_h) (ch6_v0fc.forecast); none keeps the offset undiminis
 Plan dumps (cfg "dump_at", dev13; default none): the planner's inputs at the listed minutes are written as for a failed
 solve (_dump_failure), for re-solving offline. Writing them changes nothing the controller does.
 
+Stage detail and pass-1 dumps (dev22, CH6_RECORD.md 3bf). Each plan record keeps "stage_detail": per stage its tier,
+pass, status, method (tier T of pass 1: "milp" or "ipm") and HiGHS's message when the stage did not end optimal; and
+"stage_seconds", each stage's time. A re-plan whose pass 1 of relax-and-fix did not complete (no event taken) writes its exact inputs (kind
+"pass1": .npz, .json and .pkl, as a plan dump), at most cfg "pass1_dump_max" (25) per run. Neither changes anything
+the controller does.
+
 Effectiveness gate (cfg "gate", dev15; default off; CH6_RECORD.md 3ak, finding F-7). C4 allocates by the static matrix,
 which leaves out the PV inverters' volt-var response; at bus 10 SBRC's battery moves the plant's voltage by 13 to 15 %
 of the matrix gain. Each minute from switch-on with a plan in force, at the operating point of minute t - 1 (the
@@ -1012,7 +1018,10 @@ class C5Runtime:
             return
         rec.update({"ok": bool(out["ok"]), "seconds": time.perf_counter() - t0, "relaxed": out.get("relaxed_hard_rows"),
                     "stages": [(s_["tier"], s_["status"]) for s_ in out["stages"]], "stopped_at": out.get("stopped_at"),
-                    "simultaneous_steps": out.get("simultaneous_steps")})
+                    "simultaneous_steps": out.get("simultaneous_steps"),
+                    "stage_detail": [[s_["tier"], s_.get("pass"), s_["status"], s_.get("method"), s_.get("message")]
+                                     for s_ in out["stages"]],                                          # dev22
+                    "stage_seconds": [round(float(s_["seconds"]), 3) for s_ in out["stages"]]})
         if not out["ok"] or out.get("stopped_at"):
             self._dump_failure(t, dyn, out)
         if not out["ok"]:
@@ -1047,6 +1056,10 @@ class C5Runtime:
             rec["eve_short_max_kwh"] = float(np.max(out["sev"]))
         if self.hv is not None:
             rec.update(self.hv.take(t, out))
+            rf = (out.get("hvac") or {}).get("relax_fix")              # dev22: an incomplete pass 1 writes its inputs
+            if rf is not None and not rf.get("complete") and \
+                    self.n.get("pass1_dumps", 0) < int(self.cfg.get("pass1_dump_max", 25)):
+                self._dump_failure(t, dyn, out, kind="pass1")
         if self.traj is not None:
             self.traj.append(self._trajectory(t, dyn, out, V0, dt, H0))
         if t in self.dump_at:
@@ -1165,7 +1178,7 @@ class C5Runtime:
             arrs = {k: np.asarray(v) for k, v in dyn.items() if np.asarray(v).dtype.kind in "fiub"}
             base = os.path.join(d_, "%s_%s_t%d" % (self.cfg.get("fail_prefix", "C5"), kind, int(t)))
             np.savez_compressed(base + ".npz", **arrs)
-            if kind == "plan":                                   # dev17, gate 6 (a): the exact inputs, for re-solving
+            if kind in ("plan", "pass1"):                        # dev17, gate 6 (a): the exact inputs, for re-solving
                 import pickle
                 with open(base + ".pkl", "wb") as f:
                     pickle.dump({"t": int(t), "static": getattr(self, "_static_rec", None), "dyn": dict(dyn)}, f,
@@ -1174,7 +1187,7 @@ class C5Runtime:
                 json.dump({"t": int(t), "stages": out.get("stages"), "stopped_at": out.get("stopped_at"),
                            "scalars": {k: v for k, v in dyn.items() if not hasattr(v, "__len__")},
                            "other_keys": sorted(k for k in dyn if k not in arrs)}, f, default=str, indent=1)
-            key = "failure_dumps" if kind == "fail" else "plan_dumps"
+            key = {"fail": "failure_dumps", "pass1": "pass1_dumps"}.get(kind, "plan_dumps")
             self.n[key] = self.n.get(key, 0) + 1
         except Exception as e:                                   # diagnosis must never stop the run
             self.n["failure_dump_errors"] = self.n.get("failure_dump_errors", 0) + 1

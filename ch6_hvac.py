@@ -368,6 +368,8 @@ class HVACLever:
         rf = hv.get("relax_fix")
         if rf is not None and not rf.get("complete"):
             self.n_ct["pass1_incomplete"] = self.n_ct.get("pass1_incomplete", 0) + 1
+        if rf is not None and rf.get("pass1_T_method") == "ipm":              # dev22: tier T by interior point
+            self.n_ct["pass1_T_ipm"] = self.n_ct.get("pass1_T_ipm", 0) + 1
         return {"hvac_events": [{"type": int(c), "building": self.types[c]["building"], "mode": self.types[c]["mode"],
                                  "dur_min": self.types[c]["dur_min"], "start_step": int(s)} for c, s in chosen],
                 "hvac_relax_fix": rf}
