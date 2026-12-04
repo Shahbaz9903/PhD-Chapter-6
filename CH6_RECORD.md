@@ -2446,6 +2446,144 @@ deterministic runs give no confidence interval. S1 rests on a few events at most
 
 After the runs: their results in one entry, then the independent review, then Part 1b revised (design Section 6).
 
+## 3be. Development runs of dev21 on D: E0, E1, E3, E4 and E5 met, E2 not met in either pair, check S1 passed; diagnosis D-E2 fixed before its states are read (5 Dec 2026; development)
+The completion run and the four runs of 3bd were made by the author on the PC with release CH6-R1.B1.dev21 and
+reported complete on 5 Dec at 01:23 AEDT, after the 3bd commit (fdab81a). Their files were then staged by exact name:
+for each D run its results file, plan record and summary, and for the two integrated runs the HVAC side file and the
+PV cap's side file (runs with the options off write neither). SHA-256 of the 19 files in
+b1report/dev21_druns_inputs.sha256 (5d46eb91e23fba82). Reading: b1report/dev21_eval.py (dcc39b62695f5927, as fixed in
+3bd), output b1report/dev21_eval.json (2244e22b80ae6991).
+
+Run 0, read for completion only as fixed: DEV_C5_smoke7_dev21_hvac_smoke completed its 1,440 minutes (Mon 2 Jan) in
+609 s. Its HVAC side file holds one row, an episode of C4 at Enterprise 1 (mode 2, 12 minutes), and no event of the plan.
+
+| run | S, kWh | weekdays 06-12 | 12-17 | 17-20 | the rest | N216 | L, V | cost, $ | E_end, kWh | SBRC comfort, K h | re-plans solved | planner s, median / largest | wall, s |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| F_off | 3700.9 | 251.4 | 2766.3 | 575.9 | 107.3 | 0 | 219.9 | 28,106 | 3,030 | 19.56 | 1343 of 1440 | 1.63 / 3.76 | 3,912 |
+| F_int | 3434.6 | 220.2 | 2418.9 | 673.9 | 121.6 | 0 | 219.7 | 28,128 | 3,061 | 19.23 | 1343 of 1440 | 4.83 / 58.40 | 8,215 |
+| N_off | 3219.2 | 256.6 | 2739.9 | 162.1 | 60.6 | 0 | 219.2 | 28,170 | 3,062 | 19.56 | 1343 of 1440 | 1.67 / 2.85 | 3,632 |
+| N_int | 2945.2 | 224.3 | 2410.0 | 263.1 | 47.8 | 0 | 219.2 | 28,199 | 3,099 | 19.21 | 1343 of 1440 | 4.51 / 18.20 | 7,624 |
+
+The 97 re-plans not solved in each run are those without a forecast of the no-action voltage, as in every earlier run
+on D. Enterprise 1's comfort was 0 K h in all four runs.
+
+### Verdicts by the marks of 3bd
+- E0 met: F_off's results file is byte for byte that of DEV_C5_D7_EnvF_C5_dev16_price (SHA-256 2cae946f58e85fda).
+  dev21 with its options off is dev16 on the PC.
+- E1 met in both pairs: no minute below 216 V. VM218 is 0 in all four runs.
+- E2 not met in either pair. In F_int pass 1 did not complete tier T in 9 of the 1,343 solved re-plans, and one
+  re-plan took 58.40 s. In N_int pass 1 did not complete tier T in 2 re-plans; its largest re-plan took 18.20 s. In
+  both runs every re-plan with a forecast was solved and none stopped.
+- E3 met: 12 events of the plan executed in F_int and 13 in N_int.
+- E4 met: S of the integrated run was below the off run's by 266.3 kWh (7.2 %) in F and by 274.0 kWh (8.5 %) in N,
+  against smallest effects of 185.0 and 161.0 kWh.
+- E5 met: cost at equal end state above the off run's by 0.066 % in F and 0.087 % in N.
+
+By 3bd, dev21 is not carried into Part 1b until the cause of E2's failure is found. E2 stays failed. A remedy, if one
+is made, is a new build with its own check, fixed before it is run.
+
+### E2 in detail
+The 11 re-plans: in F_int minutes 3780 (Tue 3 Jan 15:00), 4935, 5100, 5130, 5670 and 5685 (Wed 4 Jan 10:15, 13:00,
+13:30, 22:30 and 22:45), 8010 and 8040 (Fri 6 Jan 13:30 and 14:00) and 18195 (Fri 13 Jan 15:15); in N_int minutes 4935
+and 5115 (Wed 4 Jan 10:15 and 13:15). All eleven share one signature. In pass 1 tiers B, A and AH returned status 0 and
+tier T returned status 4; by the rule of 3bb no event was taken; pass 2 (B, A, AH, C) returned status 0 at every
+stage. Re-plan 5130 is the one of 58.40 s; the other ten took 3.53 to 18.20 s.
+
+In scipy 1.18.1 (the version on the PC, decision C-8, and in this workspace) status 4 of scipy.optimize.milp covers
+several HiGHS outcomes, among them "unbounded or infeasible" and an error in presolve, the solve or postsolve. The plan
+record keeps the status number only; HiGHS's message and each stage's time are not kept, so the cause cannot be read
+from the run's files. No state was written either: the runtime writes a failure dump when the final plan fails or
+stops, and pass 1's stop is taken out of the plan's record by design (3bb), so these re-plans did not count as stopped.
+
+T1b's eight states (Mon 2 Jan) all completed tier T. Its stated limit (3bc) was that day's small shortfall, and the
+failures fall on Tue 3, Wed 4, Fri 6 and Fri 13 Jan. Tier T's problem is feasible by construction to within HiGHS's
+feasibility tolerance (1e-7 by default): tier AH's solution meets every row (a tier whose optimum is at most 1e-9 is
+held at exactly zero, a difference below that tolerance), and AH's cap lies above that solution's own value by the
+tier's tolerance. Status 4 at T therefore points to the solver's path through a feasible problem with tight caps; this
+is the hypothesis D-E2 tests.
+
+### Reported, not judged
+- S by component. The fall in S is a fall in the responsive load shed, from 2,724.7 to 2,437.4 kWh in F and from
+  2,544.6 to 2,270.5 kWh in N; EV curtailment changed by +20.9 and +0.1 kWh. S counts the EV and responsive load cut
+  and does not count changes in HVAC load. In these runs part of the reduction the responsive load lever had provided
+  came from the HVAC events, whose costs fall outside S: comfort, payback energy and the tariff.
+- S by window: down in weekdays 12:00 to 17:00 (-347.4 and -329.8 kWh) and 06:00 to 12:00 (-31.2 and -32.4 kWh); up
+  from 17:00 to 20:00 (+98.0 and +101.1 kWh), the window 3bd named for payback; the rest +14.3 and -12.9 kWh.
+- 3bd expected no effect on S beyond the smallest effect. That expectation was wrong in size. Its reasoning set the
+  levers against whole-day shortfalls and underrated Enterprise 1's events, which delivered about 40 kW for 120 to 240
+  minutes each. E4 judges harm only; the larger effect is in-sample on D.
+- Building loads, integrated run less off run, over D (descriptive; b1report/dev21_extra.py, ef427aafdb900461,
+  written after the runs were read and not fixed in 3bd; output dev21_extra.json 5dba63481aad80cc): Enterprise 1
+  -382.8 kWh on weekdays 12:00 to 17:00, +578.3 kWh from 17:00 to 20:00 and +183.0 kWh in all (the same in both
+  pairs); SBRC -141.0 kWh (F) and -142.3 kWh (N) in all.
+- Enterprise 1's five executed events (the same in both pairs): its load fell by 44.2 to 247.1 kWh during the event
+  and rose by 71.7 to 225.4 kWh in the three hours after it. Over the event's day the net change was -21.6 kWh for the
+  240-minute event of Tue 3 Jan and +25.6 to +58.8 kWh for the four 120-minute events, so in four of the five the
+  payback exceeded the shed. In the three hours after each event Enterprise 1's load reached 338 to 366 kW, against
+  161 to 277 kW in the off run; its zone stood at 23.9 to 25.2 degC at the event's end, against 22.8 to 23.1 degC.
+- HVAC record: executed 12 (F: SBRC 7, Enterprise 1 5) and 13 (N: SBRC 8, Enterprise 1 5), 72.0 and 73.0 K h of
+  setpoint offset; SBRC's events were mode 6 (60 or 240 minutes) and, in N, one mode 4 event; Enterprise 1's were
+  mode 2 (120 or 240 minutes). Declined at execution in each run: 9 as idle, every one at SBRC with its reference HVAC
+  power at 0.48 to 0.55 kW, offered again at each re-plan from 15:15 to 16:15 on Tue 3 Jan and from 16:00 (N: 16:15)
+  to 17:00 on Fri 13 Jan; and 1 refused at Enterprise 1 (Thu 5 Jan 10:30, reference 3.27 kW). Episodes of the plan 12
+  and 13; episodes of C4 10 in each (8 at Enterprise 1, mode 2 for 10 to 15 minutes; 2 at SBRC, mode 5 for 10 and 13
+  minutes). Re-plans whose plan held an event: 557 and 551.
+- Lowest voltage L: 219.87 to 219.72 V in F and 219.20 to 219.17 V in N.
+- Envelope (F pair): over the import limit in 1 minute in each run (0.004 and 0.003 kWh, at most 0.24 and 0.16 kW), no
+  interval over the strict or the practical mark; in F_int that minute falls in the step-down window of Tue 10 Jan.
+- PV: no plan set a cap and the planned PV cut was zero in every re-plan, so the cap's side file is empty in both
+  integrated runs; the volt-watt removed no PV energy in any run. 3bd expected the cap not to act.
+- Time: planner median 4.83 and 4.51 s with HVAC against 1.63 and 1.67 s without; the HVAC input took 0.023 s in the
+  median and 0.16 s at most; wall 8,215 and 7,624 s with HVAC against 3,912 and 3,632 s without (3bd's estimates: 2 to
+  4 h and about 1.4 h).
+
+### Check S1: PASSED
+25 events of the plan were executed in the two integrated runs. 4 were excluded because the off run was not at base:
+Enterprise 1's events of Tue 3 Jan 13:45 (240 minutes) and Wed 4 Jan 14:15 (120 minutes) in both pairs, during which
+C4 in the off run held Enterprise 1 in mode 2 for 15 and 10 minutes. Of the 21 eligible events, 14 were within band
+(66.7 %) and 21 had the predicted sign (100 %). By the pass mark of 3bd (at least 5 eligible, at least 50 % within
+band, at least 80 % with the sign), S1 passed.
+
+Reported: bias (delivered less predicted) -0.65 kW in all, +0.04 kW at SBRC (15 events, 10 within band) and -2.36 kW
+at Enterprise 1 (6 events, 4 within band). SBRC's delivered change ran from -1.27 to -7.51 kW against -1.29 to -4.16 kW
+predicted (bands 0.77 to 2.69 kW); Enterprise 1's from -40.13 to -46.38 kW against -39.54 to -40.39 kW predicted (bands
+2.56 to 2.61 kW). In every eligible event the building's load and its HVAC power changed by the same amount, so the
+shares on the HVAC power columns are the same. The zone temperature at the start differed between the two runs by at
+most 0.02 K. The two pairs repeat most events: the 21 are 12 distinct events (building, start, mode, duration), 9 of
+them in both pairs with the same verdicts in both; 8 of the 12 were within band and 12 had the sign.
+
+Limits of S1: it judges the change during the event. The payback after the event lies outside it, and at Enterprise 1
+the payback exceeded the shed in four of five events (above). Whether the planner's payback rows match what the
+buildings did is a question for the review. Every result here is in-sample on D, from one fortnight and four
+deterministic runs.
+
+### Diagnosis D-E2, fixed here before any state is read
+The author's choice (5 Dec 2026, about 01:30 AEDT): the F_int dump run only. It holds 9 of the 11 states, among them the
+re-plan of 58.40 s and minute 4935, which failed in both runs; all eleven share one signature.
+1. The author's run, from ch6_R1_B1_dev21: `python run_ch6.py --dev-c5 D7 --label EnvF_C5_dev21_int_dump --envelope
+   flexible --evening-reserve on --hedge on --offset-decay 2 --plan-traj on --gate-ratio 0.15 --price-gate 1.0 --pv-cap
+   plan --hvac on --dump-at 3780,4935,5100,5130,5670,5685,8010,8040,18195` (about 2.3 h). Expected: its results file is
+   byte for byte F_int's (d4b41ff3b32b889e), as the dump run of dev14 was dev14's (3ak). Writing dumps changes nothing
+   the controller does. The PC's timing can change an outcome only where a stage meets the 60 s budget, and re-plan
+   5130 came within 1.6 s of it.
+2. Staged by exact name after this entry is committed: the run's results file and plan record, and for each minute
+   DEV_C5_D7_EnvF_C5_dev21_int_dump_plan_t<minute>.pkl and .json.
+3. Reading: b1report/de2_diag.py (SHA-256 94d8408cdc35b76b), written and tested on two T1b states before this entry,
+   run in this workspace as `python -I de2_diag.py <tree> --dump-prefix DEV_C5_D7_EnvF_C5_dev21_int_dump_plan_t --orig
+   DEV_C5_D7_EnvF_C5_dev21_int --minutes 3780,4935,5100,5130,5670,5685,8010,8040,18195 --out de2_diag.json`. For each
+   state it records whether the dump's stages and statuses match F_int's plan record at that minute, and re-solves the
+   state with dev21's planner and the 60 s budget, keeping each stage's HiGHS status, message and time. For pass 1's
+   tier T it also records the largest violation of T's problem by tier AH's solution, and solves the same problem again
+   with presolve off, by dual simplex, by interior point and as posed with HiGHS's log printed.
+4. If status 4 at T does not recur in this workspace, the author runs the same script on the PC (one command), since the
+   failures came from the PC's solver.
+5. D-E2 judges nothing. Its findings go into an entry; a remedy, if any, is put to the author and built as a new release
+   with a check fixed before it is run. For that build: the plan record should keep each stage's time and HiGHS's
+   message, and an incomplete pass 1 should write a dump.
+
+After D-E2: the independent review, among whose questions are the payback after Enterprise 1's events, how S counts the
+HVAC lever against the responsive load lever, and the events declined as idle; then Part 1b revised.
+
 ## 4. Open design points
 - D-1. Tier B counts EV, load and PV energy lost but not storage losses. With a full battery under PV
   overvoltage the optimum cycles the battery to turn curtailed PV into losses (test T7: 71.3 kWh against

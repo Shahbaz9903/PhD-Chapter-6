@@ -375,3 +375,12 @@ Nothing is edited in place after a tag.
 - 3bd: the author's choices (four runs on D; check S1 with a pass mark), the runs with their commands, expectations
   E0 to E5 and the pass mark of S1, fixed before any run is made; reading script b1report/dev21_eval.py
   (dcc39b62695f5927).
+
+## Record (5 Dec 2026): CH6_RECORD.md 3be
+- 3be: the dev21 development runs on D read by b1report/dev21_eval.py as fixed in 3bd. E0 met (dev21 with its options
+  off is dev16 byte for byte on the PC); E1, E3, E4 and E5 met in both pairs; E2 not met in either pair (pass 1's tier
+  T returned status 4 in 9 re-plans of F_int and 2 of N_int, one of them 58.40 s); check S1 passed (21 eligible
+  events, 66.7 % within band, 100 % with the sign). S fell by 266.3 and 274.0 kWh, all in the responsive load shed,
+  with Enterprise 1's payback after its events reported. dev21 is not carried into Part 1b until E2's cause is found.
+- Diagnosis D-E2 fixed before its states are read: the author's F_int dump run (nine minutes) and
+  b1report/de2_diag.py (94d8408cdc35b76b).
