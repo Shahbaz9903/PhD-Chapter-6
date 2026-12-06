@@ -400,3 +400,8 @@ Nothing is edited in place after a tag.
 - With the HVAC option off, dev21 bit for bit (b1report/offcmp.py and offcmp22.py, four configurations).
 - test_ch6_hvac.py: test_t_ipm_fallback and test_stage_detail_and_pass1_dumps added; 124 checks.
 - test_ch6_c5.py: test_trajectories leaves out every time field of the plan records (stage_seconds among them).
+
+## Record (6 Dec 2026): CH6_RECORD.md 3bg
+- Check T2 passed on the PC (nine of nine; tier T by interior point in all nine; re-plans 8.8 to 20.4 s). dev22's runs
+  on D made. Evaluation script b1report/dev22_eval.py (a98083d63bfc8b32) fixed before their files are read. The
+  author's instruction: analyse, and do not develop the next build yet.

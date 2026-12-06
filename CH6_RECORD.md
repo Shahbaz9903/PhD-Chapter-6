@@ -2716,6 +2716,51 @@ methods fail still takes no event. E2 of dev21 stays failed (3be). Every result 
 After the runs: their results in one entry, then the independent review (with the questions of 3be), then Part 1b
 revised.
 
+## 3bg. Check T2 passed on the PC; dev22's runs on D made; their evaluation script fixed before their files are read (6 Dec 2026; development)
+### Check T2 (pass mark of 3bf)
+The author's run on the PC, from Downloads\ch6_R1_B1_dev22 (release zip 60d5067249400c76; output t2_pc.json,
+SHA-256 8de02c20b3166437). The script (25e47e628b703188) recorded the planner's SHA-256 as 80846f36483f5f54, the file
+committed in 4819883, with version CH6-R1.B1.dev22, scipy 1.18.1, numpy 2.3.0 and Python 3.12.9.
+T2 PASSED. In all nine states the plan was solved and nothing stopped, pass 1 completed tier T, every stage of pass 2
+ended with status 0, and the re-plan took 8.77 to 20.36 s.
+Reported, not judged:
+- Tier T was not solved by milp in any of the nine. milp ended with status 4 in seven (scipy's message "The HiGHS
+  status code was not recognized" in six, HiGHS status Not Set at 8040), and reached the 10 s cap in two (5100 and
+  5130). Interior point was accepted in all nine, in 2.0 to 8.0 s (8.0 s at 3780). Its solutions violate a row or bound
+  by at most 1.9e-12 and lie below the incumbent's T value by 6.4e-8 to 3.4e-5.
+- At 5100 milp ran to the 10 s cap, while under dev21 on the PC the same problem ended with Solve error after 7.75 s
+  (D-E2). The time limit given to HiGHS changed its path on the same problem; the mechanism is not established. This
+  bears on E6, which tests whether the cap changes any re-plan before dev21's first failure.
+- The events chosen are the same in all nine states as in T2 in this workspace. At the five states that completed in
+  this workspace under dev21 (D-E2), they are the events dev21 chose there.
+- T2 in this workspace (t2_ws.json, 6616e4befe98e741): nine of nine pass; interior point in four (5130 at the cap;
+  5670, 8040 and 18195 after status 4); re-plans up to 20.01 s.
+
+### The runs, and the author's instructions
+- 5 Dec 2026, 20:32 AEDT: the author said the work seemed to have lost context, since every build was failing. The
+  reply set out the errors made in this stretch (the hash mistyped in 3be, a commit that failed a test, the size of S
+  expected in 3bd, the re-plan time misjudged in dev20, and dev21 dropping the record of where pass 1 stopped) and
+  proposed an independent review and a rule that a further failure leads to simplifying the planner rather than to
+  dev23. The author has not decided on either.
+- 6 Dec 2026, 13:03 AEDT: the author reported F_int22 (DEV_C5_D7_EnvF_C5_dev22_int) and N_int22
+  (DEV_C5_D7_NoEnv_C5_dev22_int) complete, and noted that they took too long. Instruction: analyse the runs and do
+  not develop the next build yet.
+- The author chose to keep the full test hook for this record-only commit. No file of the two runs is copied or read
+  before this entry is committed.
+
+### Evaluation script, fixed here before the runs are read
+b1report/dev22_eval.py, SHA-256 a98083d63bfc8b3232cc19b003dd49fd052006de8887d2c287e3263b07a29559. It is adapted from
+dev21_eval.py (3bd) and judges, per pair (F_int22 with F_off, N_int22 with N_off), E1 to E5 as in 3bd and E6 as in
+3bf, plus check S1 over the two integrated runs. For E6 it compares the results files as text, row for row, before
+minute 3780 (F) and 4935 (N), header included. Plan records before those minutes are compared record for record,
+after every key holding "seconds" (at any depth), stage_detail, stage_seconds and pass1_T_method are left out. The
+first differing row and plan record are reported. It also reports dev22 less dev21's integrated runs, the re-plans
+whose tier T went to interior point with their times, stage messages and pass-1 dumps.
+Tested only on stand-in files built from dev21's runs, all read before. With the dump run as F_int and N_int21 as
+N_int, E6 was met in both pairs. With one row (minute 3000) and one plan record (t 3300) changed before 3780, E6 was
+not met and both differences were located. A second plan record changed only in a time field and in stage_detail was
+correctly ignored.
+
 ## 4. Open design points
 - D-1. Tier B counts EV, load and PV energy lost but not storage losses. With a full battery under PV
   overvoltage the optimum cycles the battery to turn curtailed PV into losses (test T7: 71.3 kWh against
