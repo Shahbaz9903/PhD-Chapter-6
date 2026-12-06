@@ -412,3 +412,11 @@ Nothing is edited in place after a tag.
   for dev22 on D stay unjudged. The PC ran about 1.6 times slower than on 4 Dec, and F's re-plan at 5130 ran out of
   its 60 s budget. Evaluation script b1report/dev22_eval_b.py (efc4a767a48e62e2), with a provenance check, fixed
   before any re-run. No new build.
+
+## Record (7 Dec 2026): CH6_RECORD.md 3bi
+- dev22's runs on D made again from the dev22 folder (F_int22b, N_int22b); both carry dev22's fields. The F pair meets
+  E1 to E6: every re-plan solved with pass 1 complete, the longest 19.70 s; tier T went to interior point in 15
+  re-plans, all accepted. N_int22b is invalid: both building twins froze at 00:28 on 7 Dec in the lead-in (EnergyPlus
+  socket error -1, the signature of the October network failures), so the N pair and check S1 are not judged. The N
+  run is to be made again as NoEnv_C5_dev22_int_b2, its evaluation fixed in 3bi. The PC ran in two speed states, one
+  about 1.6 times slower. No new build.

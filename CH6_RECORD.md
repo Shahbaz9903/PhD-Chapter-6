@@ -2844,6 +2844,125 @@ No new build, as the author instructed on 6 Dec. The independent review and the 
 remain undecided. A change for later, not made: runs started with --dev-c5 should record the Chapter 6 version and the
 planner's SHA-256 in their metadata.
 
+## 3bi. dev22's runs on D made again: the F pair meets E1 to E6; the N run is invalid because both building twins froze in its lead-in, so the N pair and check S1 wait for the N run made again (7 Dec 2026; development)
+### Files read
+The author reported both runs done on 7 Dec 2026 at 03:03 AEDT, after 3bh was committed (875bf59), with the console
+output of the N run, which ended "INVALID: building twin failed". Staged by exact name, for F_int22b
+(DEV_C5_D7_EnvF_C5_dev22_int_b) and N_int22b (DEV_C5_D7_NoEnv_C5_dev22_int_b): the results file, plan record,
+summary, HVAC and PV-cap side files and metadata. SHA-256 of the 12 files in b1report/dev22b_druns_inputs.sha256
+(4afe383671fa9b87). The comparators of 3bd matched b1report/dev21_druns_inputs.sha256. For the N run, the output
+files of SBRC's EnergyPlus model (error file, end file, socket log), SHA-256 in b1report/dev22b_n_eplus_sbrc.sha256
+(9a22985fd658289c). Enterprise 1's error file lies in C:\Digital_Twin_Model_E1, outside the folders this session can
+read, and was not read.
+
+### Provenance
+- In ch6_R1_B1_dev22\__pycache__, ch6_c5 and ch6_hvac were compiled at 16:37:14 and 16:37:21 AEDT on 6 Dec, and
+  F_int22b started at 16:37:23. The planner's compiled file is still T2's (20:33 on 5 Dec); Python reuses it while
+  the source is unchanged.
+- The provenance check of dev22_eval_b.py is met in both runs: all 1,343 solved plan records of each carry
+  stage_detail and stage_seconds, and all 1,343 relax-and-fix records carry pass1_T_method.
+- Metadata: F_int22b ran from 16:37:23 to 19:05:30 on 6 Dec (148.2 min), N_int22b from 00:21:49 to 03:00:24 on 7 Dec
+  (158.8 min). The runs did not overlap.
+
+### N_int22b is invalid
+- Status in the metadata: "INVALID: building twin failed ... zone temperature frozen or missing from minute 1440".
+  The twin check reports no FMU dead and both zone temperatures constant in all 20,160 logged minutes (SBRC
+  26.17 degC, Enterprise 1 23.44 degC). SBRC's HVAC power kept varying (3,189 distinct values): the HVAC FMUs stepped
+  on against frozen zones, as in the October failures.
+- SBRC's EnergyPlus error file reports "Socket communication received error value -1" with flag 0 from the server at
+  22.15 h of simulated time, minute 1329 (Sun 1 Jan, 22:09), in the lead-in. EnergyPlus started at 00:23 on 7 Dec
+  and ended after 5 min 53.42 s; the error file was last written at 00:28:55. Its socket log shows the read failing
+  with Windows error 10053 (connection aborted by the host) and the writes after it with 10054 (connection reset).
+  The link broke between 00:28:53 and 00:28:56, about seven minutes into the run.
+- The lead-in held only base modes (mode code 0 in all 1,440 minutes), and its record (C4's state minutes) and the
+  state of charge at log start equal those of N_int22 of 3bh, a run of the same command (with dev21's code) whose
+  twins stayed healthy past this minute. Nothing points to the controller.
+- Reading. This is the signature of the October failures (project note claude/twin_failures_g2b: socket error -1,
+  flag 0, both envelope models frozen, no FMU dead), traced then to network events that break the EnergyPlus links,
+  and of run 58 of 22 Nov (3f). For this run the cause is not established: Windows' network log around 00:28 and
+  Enterprise 1's error file have not been read.
+- 3bd and 3bf stated no twin condition for these runs. The project's standing rule applies: a run whose twins froze
+  is invalid and is made again (Chapter 5's twin check; run 58 made again as _a2 in 3f). N_int22b's results are an
+  artefact of the frozen twins (the buildings' state held at its value of 22:09 on Sunday) and are not results.
+
+### Output of dev22_eval_b.py, as computed
+b1report/dev22_eval_b.py (efc4a767a48e62e2) run unchanged, with its default labels. Output dev22_eval_b.json
+(27faa8b94b329fc0), log dev22_eval_b.log (1fe2fd2c3acb8bf5).
+
+| run | S, kWh | weekdays 06-12 | 12-17 | 17-20 | the rest | N216 | L, V | cost, $ | E_end, kWh | SBRC comfort, K h | re-plans solved | planner s, median / largest | wall, s |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| F_off | 3700.9 | 251.4 | 2766.3 | 575.9 | 107.3 | 0 | 219.9 | 28,106 | 3,030 | 19.56 | 1343 of 1440 | 1.63 / 3.76 | 3,912 |
+| F_int22b | 3448.2 | 223.4 | 2413.1 | 669.2 | 142.5 | 0 | 219.6 | 28,124 | 3,029 | 19.23 | 1343 of 1440 | 5.13 / 19.70 | 8,894 |
+| F_int21 | 3434.6 | 220.2 | 2418.9 | 673.9 | 121.6 | 0 | 219.7 | 28,128 | 3,061 | 19.23 | 1343 of 1440 | 4.83 / 58.40 | 8,215 |
+| N_off | 3219.2 | 256.6 | 2739.9 | 162.1 | 60.6 | 0 | 219.2 | 28,170 | 3,062 | 19.56 | 1343 of 1440 | 1.67 / 2.85 | 3,632 |
+| N_int22b (invalid) | 3.4 | 0.1 | 0.9 | 0.9 | 1.5 | 0 | 219.9 | 26,176 | 3,124 | 23.28 | 1343 of 1440 | 6.12 / 13.55 | 9,530 |
+
+As in every run on D, the 97 re-plans not solved are those without a forecast of the no-action voltage.
+
+### Verdicts by the marks of 3bd and 3bf
+F pair (F_int22b with F_off): all six met.
+- E1 met: no minute below 216 V; VM218 is 0.
+- E2 met: all 1,343 re-plans with a forecast were solved, none stopped, pass 1 completed tier T in every one, and the
+  longest took 19.70 s (minute 5115). Tier T was solved by milp in 1,328 re-plans (at most 3.89 s) and by interior
+  point in 15, each accepted: in 12 after milp ended with status 4 after 0.56 to 2.14 s ("The HiGHS status code was
+  not recognized", model status Unknown), in 3 after milp reached the 10 s cap (5100, 5115 and 6885). Interior point
+  took 1.31 to 3.05 s.
+- E3 met: 12 events of the plan executed, 7 at SBRC and 5 at Enterprise 1. The HVAC side file is byte for byte
+  F_int21's.
+- E4 met: S below the off run's by 252.7 kWh (smallest effect 185.0 kWh).
+- E5 met: cost at equal end state above the off run's by 0.064 %.
+- E6 met: the results file equals F_int21's in all 2,340 rows before minute 3780, header included, and the 252 plan
+  records before 3780 equal dev21's apart from times and dev22's fields. Before 3780 tier T took at most 1.66 s, so
+  the cap could not act there.
+N pair (N_int22b with N_off): not judged, as N_int22b is invalid. As computed, E1, E2, E4 and E5 met and E3 and E6
+not; E6's first difference is at minute 1440, the first logged minute, in the zone temperatures and every quantity
+that follows from the buildings' load.
+
+Check S1: not judged. As computed it met its marks: 10 eligible events, all in F_int22b (N_int22b executed none),
+70 % within band and all with the predicted sign; bias -0.60 kW (SBRC +0.15 kW over 7 events, Enterprise 1 -2.36 kW
+over 3); outside the band at 6450 (SBRC, predicted -4.16 kW, delivered -1.27), 17940 (SBRC, -3.66 and -7.51) and
+18135 (Enterprise 1, -40.15 and -46.38). S1 was fixed over the two integrated runs and one of them is invalid. It is
+judged over F_int22b and the N run made again, with the marks of 3bd.
+
+Reported, not judged (F pair). S against F_off by window: weekdays 06:00 to 12:00 -28.1 kWh, 12:00 to 17:00
+-353.2, 17:00 to 20:00 +93.3, the rest +35.2; the evening window again carries the payback. Against dev21's F_int21,
+S is 13.6 kWh higher and the stored energy at the end 31.6 kWh lower; SBRC's comfort is 19.23 K h in both and Enterprise
+1's 0. Envelope: one minute over the import limit (0.13 kW, 0.002 kWh), as in F_off.
+
+### Machine speed (descriptive; refines 3bh)
+- Re-plan time of F_int22b over F_int21's, median per simulated day: 1.59 to 1.60 on days 1 to 3, 0.99 to 1.01 on
+  days 4 to 10, 0.85 to 0.92 on days 11 to 14 (after 3780 the two runs pose different problems). N_int22 of 3bh posed
+  N_int21's problems throughout (its results file is byte for byte N_int21's), so its ratio measures the machine
+  alone: 1.02 on day 1, 1.64 to 1.70 on days 2 to 7, 1.01 to 1.03 on days 8 to 11, 1.58 to 1.60 on days 12 to 14.
+- The PC thus ran in two states, one at the speed of 4 Dec and one about 1.6 times slower, and changed between them
+  during runs; the slow state lasted from about 40 min to over three hours. Estimated from cumulative times, it held
+  on 6 Dec from about 10:05 to 11:28 and from about 12:09 to the end at 12:48 (N_int22), and from about 16:39 to 17:22
+  (F_int22b); F_int22 ran in it throughout (5 Dec 20:42 to 6 Dec 00:07). The time outside the planner moved with it (F_int21 1,351 s, F_int22b 1,539 s,
+  F_int22 2,045 s), so the whole machine slowed. The cause is not known; a change in the laptop's power state or
+  another load on it would fit, and neither was tested.
+- F_int22b's longest re-plans (5100 and 5115, 19.54 and 19.70 s) fell in its slow state. The cap holds milp to 10 s
+  of wall time in either state; the rest of a re-plan scales with the machine.
+
+### The N run, made again (fixed here before it is made)
+1. Before the run, Enterprise 1's error file is copied into Downloads as a new file, since the next run overwrites it.
+2. From ch6_R1_B1_dev22 only, after `Get-Content VERSION` prints CH6-R1.B1.dev22: 3bd run 4's command with
+   `--label NoEnv_C5_dev22_int_b2` (N_int22b2). The new label leaves every existing file as it is.
+3. The run counts only if its metadata status is "complete" with a healthy twin check (no FMU dead, no frozen or
+   missing zone temperature), read from the metadata before any other file of the run. If invalid again, it is left
+   unread and made again under a further label.
+4. Evaluation in b1report, the script unchanged: `python3 -I dev22_eval_b.py /home/claude/ch6r1 --n-int
+   DEV_C5_D7_NoEnv_C5_dev22_int_b2 --out dev22_eval_b2.json`. The N pair is judged with the marks of 3bf and check
+   S1 over F_int22b and N_int22b2 with those of 3bd. The F pair's output must equal this entry's; a difference is
+   reported before anything else.
+Precautions from the October failures: the PC plugged in and otherwise idle, and no change of network during the run.
+Wi-Fi off for the whole run where the author can do so; it was never confirmed that the EnergyPlus links connect with
+Wi-Fi off, so the first progress line is watched for.
+
+### Not done
+No new build: dev23 is not developed (the author's instruction of 6 Dec). The independent review and the stopping rule
+remain undecided. After the N pair: one entry with both pairs' results, then the independent review if the author
+agrees, then Part 1b revised (3bf).
+
 ## 4. Open design points
 - D-1. Tier B counts EV, load and PV energy lost but not storage losses. With a full battery under PV
   overvoltage the optimum cycles the battery to turn curtailed PV into losses (test T7: 71.3 kWh against
