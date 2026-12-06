@@ -405,3 +405,10 @@ Nothing is edited in place after a tag.
 - Check T2 passed on the PC (nine of nine; tier T by interior point in all nine; re-plans 8.8 to 20.4 s). dev22's runs
   on D made. Evaluation script b1report/dev22_eval.py (a98083d63bfc8b32) fixed before their files are read. The
   author's instruction: analyse, and do not develop the next build yet.
+
+## Record (6 Dec 2026): CH6_RECORD.md 3bh
+- The runs labelled dev22 (F_int22, N_int22) were made with dev21's Chapter 6 code: no plan record has dev22's fields
+  and N's results file is byte for byte dev21's. Their evaluation therefore does not test dev22; 3bf's expectations
+  for dev22 on D stay unjudged. The PC ran about 1.6 times slower than on 4 Dec, and F's re-plan at 5130 ran out of
+  its 60 s budget. Evaluation script b1report/dev22_eval_b.py (efc4a767a48e62e2), with a provenance check, fixed
+  before any re-run. No new build.

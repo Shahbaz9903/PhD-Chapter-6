@@ -2761,6 +2761,89 @@ N_int, E6 was met in both pairs. With one row (minute 3000) and one plan record 
 not met and both differences were located. A second plan record changed only in a time field and in stage_detail was
 correctly ignored.
 
+## 3bh. The runs labelled dev22 were made with dev21's code, so their evaluation does not test dev22; what they show; an evaluation script with a provenance check fixed before any re-run (6 Dec 2026; development)
+### Files read
+Read only after 3bg was committed (3f56f83). The two runs' results, plan, summary, HVAC and PV-cap files (SHA-256 in
+b1report/dev22_druns_inputs.sha256; results files F 0d5432089a4adb84 and N 791a9d2dc81c4b9c), and later their
+metadata files (F 311bca0fc2c2bd8c, N f1dc45f324cf310d) with F_int's (444dbdd7d4383518) for comparison
+(b1report/dev22_druns_meta.sha256). dev21's comparator files matched b1report/dev21_druns_inputs.sha256.
+b1report/dev22_eval.py (a98083d63bfc8b32) was run as fixed in 3bg; its output is dev22_eval.json (6fdf893583e81bc5).
+
+### Output of dev22_eval.py, as computed
+- F pair: E1, E3, E4, E5 and E6 met; E2 not met. One re-plan failed (minute 5130, after 60.08 s: "the solve failed"),
+  pass 1 was incomplete in eight re-plans, and the longest solved re-plan took 18.21 s.
+- N pair: E1, E3, E4, E5 and E6 met; E2 not met. Pass 1 was incomplete in two re-plans and the re-plan at 5115 took
+  32.14 s.
+- Check S1 met: 21 eligible events, 67 % within band, all with the predicted sign.
+- No re-plan solved tier T by interior point, and no plan record carried a stage message.
+
+### Why this output does not test dev22
+These facts, found after the output above, show that both runs were made with dev21's Chapter 6 code.
+1. dev22's ch6_c5.py writes stage_detail and stage_seconds into every plan record that reaches the planner. None of the
+   1,342 (F) and 1,343 (N) solved plan records has either field, and the records' keys equal those of dev21's runs.
+2. dev22's planner gives every relax-and-fix record the key pass1_T_method. No record has it; their keys equal dev21's.
+3. In every re-plan whose tier T of pass 1 ended with status 4 (eight in F, two in N) the next stage is tier B of pass
+   2. dev22 would have added an interior-point stage for tier T there.
+4. N's results file is byte for byte dev21's N_int (SHA-256 791a9d2dc81c4b9c).
+5. The folder ch6_R1_B1_dev22 on the PC holds dev22's files: ch6_c5.py, ch6_hvac.py, ch6_planner.py, run_ch6.py and
+   VERSION have the sizes of commit 4819883. Its __pycache__ holds a single file, ch6_planner's, compiled at 20:33 AEDT
+   on 5 Dec by T2. A run from that folder would normally have compiled ch6_c5 and ch6_hvac there as well, unless
+   writing bytecode was switched off.
+6. The metadata of a run started with --dev-c5 records Chapter 5's code and inputs and no Chapter 6 version (run_ch6.py
+   writes its "ch6" block only for runs of the matrix), so the folder the runs came from is not recorded. F_int22
+   started at 20:42:10 AEDT on 5 Dec, nine minutes after T2, and N_int22 at 09:50:36 on 6 Dec.
+
+Reading. The runs used dev21's ch6_c5.py, ch6_hvac.py and ch6_planner.py, most probably from the folder
+ch6_R1_B1_dev21, from which the dump run of 3bf had been made; the folder is not established. The expectations of 3bf
+for dev22's runs on D and check S1 over them are therefore not judged, neither met nor failed, and the output above is
+kept only as computed. Two gaps on the analysis side let this pass unseen until the files were read: 3bf named the
+folder without a check that the runs came from it, and dev22_eval.py had no provenance check while its E6 left out
+exactly dev22's fields before comparing, so a run of dev21 met E6 trivially.
+
+### What the runs show (descriptive)
+They are re-runs of dev21's integrated runs of 3bd, with the same commands and inputs on the same PC, running more slowly.
+- Speed. Over the solved re-plans before 3780 (F) and 4935 (N), which pose the same problems in both, a re-plan took
+  1.59 (F) and 1.62 (N) times as long as in dev21's runs of 4 Dec (median; 10th to 90th percentile 1.54 to 1.66 in F
+  and 0.98 to 1.73 in N). Wall time was 204.9 min (F) and 177.4 min (N) against 136.9 min and 127.1 min. On the
+  morning of 5 Dec (D-E2) the PC still re-solved dev21's states within 0.4 s of their times of 4 Dec. The cause of the
+  slowdown is not known.
+- T2 ran on the slowed machine. Tiers B, A and AH of pass 1, which dev22 does not change, took 1.43 to 1.82 times
+  their D-E2 times in the nine states, and pass 2 took 1.58 to 1.92 times. T2's re-plan times (8.77 to 20.36 s) are
+  therefore longer than the same build would need at the speed of D-E2.
+- The results depend on the machine's speed. With dev21's code and inputs unchanged, F's re-plan at 5130 (58.40 s on
+  4 Dec) used up its 60 s budget (60.08 s) and failed. From there the run departed from F_int21: the re-plans at 8010
+  and 8040 completed pass 1 and those at 13755 and 21480 did not; S ended 4.09 kWh lower and the stored energy at the
+  end 25.3 kWh lower. N stayed byte for byte dev21's while its longest re-plan (5115) rose from 18.20 s to 32.14 s.
+  dev22's 10 s cap on tier T is likewise wall-clock time, so whether milp finishes within it depends on the machine,
+  as T2's state 5100 had already shown.
+
+### Evaluation script for a re-run, fixed here
+b1report/dev22_eval_b.py, SHA-256 efc4a767a48e62e27533ef30170dcf229c968734afee84a7c5188cd69bfb5776. It is
+dev22_eval.py with three changes. The two run labels are arguments, by default DEV_C5_D7_EnvF_C5_dev22_int_b and
+DEV_C5_D7_NoEnv_C5_dev22_int_b. Provenance is judged first: an integrated run counts as a dev22 run only if every
+solved plan record has stage_detail and stage_seconds and every relax-and-fix record has pass1_T_method (at least one
+of each); otherwise every expectation of its pair, E6 included, and check S1 are not judged. The speed ratio above is
+reported, not judged. The expectations and pass marks are those of 3bf, unchanged.
+Tested on (a) the two runs above: provenance not met in either pair, nothing judged, speed as reported here; (b)
+stand-ins with the fields added to every record: provenance met, and the expectations equal dev22_eval.py's output;
+(c) a stand-in with one relax-and-fix record lacking the key: its pair and S1 not judged; (d) runs absent: nothing
+judged; (e) an existing output file is not overwritten.
+
+### A re-run, if the author decides to make it (proposed; not agreed)
+On an otherwise idle PC, one at a time, from ch6_R1_B1_dev22 only: `Set-Location
+C:\Users\mshah\Downloads\ch6_R1_B1_dev22`, then `Get-Content VERSION`, which must print CH6-R1.B1.dev22, then
+1. F_int22b: 3bd run 2's command with `--label EnvF_C5_dev22_int_b`;
+2. N_int22b: 3bd run 4's command with `--label NoEnv_C5_dev22_int_b`.
+The new labels leave every existing file on the PC as it is. The runs are judged by dev22_eval_b.py with the pass
+marks of 3bf. The 30 s mark of E2 stays as fixed, whatever speed is reported. Time: dev21's runs took 2.3 h (F) and
+2.1 h (N) at the speed of 4 Dec; dev22 adds the cap and interior point only at the few re-plans where tier T fails.
+No firmer estimate is made.
+
+### Not done
+No new build, as the author instructed on 6 Dec. The independent review and the stopping rule proposed after 3be
+remain undecided. A change for later, not made: runs started with --dev-c5 should record the Chapter 6 version and the
+planner's SHA-256 in their metadata.
+
 ## 4. Open design points
 - D-1. Tier B counts EV, load and PV energy lost but not storage losses. With a full battery under PV
   overvoltage the optimum cycles the battery to turn curtailed PV into losses (test T7: 71.3 kWh against
