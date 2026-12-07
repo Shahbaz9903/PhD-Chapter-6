@@ -2963,6 +2963,94 @@ No new build: dev23 is not developed (the author's instruction of 6 Dec). The in
 remain undecided. After the N pair: one entry with both pairs' results, then the independent review if the author
 agrees, then Part 1b revised (3bf).
 
+## 3bj. The N run made again is valid: the N pair meets E1 and E3 to E6 and not E2, as one re-plan stopped at tier C; check S1 met; dev22 is not carried into Part 1b until the cause of the stop is found (8 Dec 2026; development)
+### Files read
+The author reported the run done on 8 Dec 2026 at 01:43 AEDT, after 3bi was committed (9ddd621). Its metadata was
+staged and read first (SHA-256 prefix c428a1e5e60e3896): status "complete"; twin check with no FMU dead, no missing
+zone temperature in either building, the longest constant run of each zone temperature 1 min, and no frozen-from
+minute. By 3bi step 3 the run counts. It ran from 08:37:22 to 10:49:05 on 7 Dec (131.8 min). Then the results file,
+plan record, summary and HVAC and PV-cap side files of N_int22b2 (DEV_C5_D7_NoEnv_C5_dev22_int_b2) were staged by exact
+name. SHA-256 of the six files in b1report/dev22b2_druns_inputs.sha256 (036df15dd7fe6437). The files of 3bi
+(b1report/dev22b_druns_inputs.sha256) and the comparators of 3bd (b1report/dev21_druns_inputs.sha256) were checked
+again against their hash files and are unchanged.
+
+Step 1 of 3bi was not done as written: no copy of Enterprise 1's error file is in Downloads under the name given, and
+the folder of the original lies outside the folders this session can read. That file of N_int22b was probably
+overwritten by this run (not confirmed). The cause of N_int22b's frozen twins stays not established.
+
+### Output of dev22_eval_b.py, as computed
+b1report/dev22_eval_b.py (efc4a767a48e62e2) run unchanged, as fixed in 3bi step 4. Output dev22_eval_b2.json
+(23d25bea5bf157c0), log dev22_eval_b2.log (8f5a00ab566df64a).
+
+The F pair's output equals 3bi's. Compared key by key with dev22_eval_b.json, the two outputs differ only in the N run's
+name, its row, the N pair, the N pair's expectations and check S1.
+
+| run | S, kWh | weekdays 06-12 | 12-17 | 17-20 | the rest | N216 | L, V | cost, $ | E_end, kWh | SBRC comfort, K h | re-plans solved | planner s, median / largest | wall, s |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| N_off | 3219.2 | 256.6 | 2739.9 | 162.1 | 60.6 | 0 | 219.2 | 28,170 | 3,062 | 19.56 | 1343 of 1440 | 1.67 / 2.85 | 3,632 |
+| N_int22b2 | 2956.0 | 231.3 | 2406.6 | 269.7 | 48.4 | 0 | 219.2 | 28,194 | 3,115 | 19.21 | 1343 of 1440, 1 stopped | 4.61 / 15.78 | 7,913 |
+| N_int21 | 2945.2 | 224.3 | 2410.0 | 263.1 | 47.8 | 0 | 219.2 | 28,199 | 3,099 | 19.21 | 1343 of 1440 | 4.51 / 18.20 | 7,624 |
+
+The provenance check is met: all 1,343 solved plan records carry stage_detail and stage_seconds, and all 1,343
+relax-and-fix records carry pass1_T_method.
+
+### Verdicts by the marks of 3bd and 3bf
+N pair (N_int22b2 with N_off):
+- E1 met: no minute below 216 V; VM218 is 0.
+- E2 not met. All 1,343 re-plans with a forecast were solved, pass 1 completed tier T in every one, and the longest
+  took 15.78 s (minute 5115). One re-plan stopped: at minute 18540 (Fri 13 Jan 21:00) tier C returned status 4 in pass 1
+  after 0.72 s and in pass 2 after 0.79 s ("The HiGHS status code was not recognized", HiGHS status 15, model status
+  Unknown, primal status Infeasible), and the plan of the tiers above C was kept. Tier T was solved by milp in 1,341
+  re-plans (at most 3.23 s) and by interior point in 2, each accepted: at 4935 after milp ended with status 4 after
+  1.68 s (interior point 1.86 s) and at 5115 after milp reached the 10 s cap (interior point 1.75 s). These are the two
+  minutes at which dev21's N_int did not complete tier T (3be).
+- E3 met: 13 events of the plan executed, 8 at SBRC and 5 at Enterprise 1. The HVAC side file is byte for byte
+  N_int21's.
+- E4 met: S below the off run's by 263.2 kWh (smallest effect 161.0 kWh).
+- E5 met: cost at equal end state above the off run's by 0.064 %.
+- E6 met: the results file equals N_int21's in all 3,495 rows before minute 4935, header included, and the 329 plan
+  records before 4935 equal dev21's apart from times and dev22's fields.
+By 3bd, carried into 3bf, dev22 is not carried into Part 1b until the cause of E2's failure is found. E2 of the N pair
+stays failed. The F pair's verdicts of 3bi stand.
+
+Check S1 (marks of 3bd, over F_int22b and N_int22b2): met. 21 eligible events, 10 in F_int22b and 11 in N_int22b2; 4
+excluded because the off run was not at its base mode (2 in each pair). 14 of 21 (67 %) within band and all 21 with
+the predicted sign; the same on the HVAC power columns. Bias -0.65 kW (SBRC +0.04 kW over 15 events, Enterprise 1
+-2.36 kW over 6). Outside the band in N_int22b2: 6450 (SBRC, predicted -4.16 kW, delivered -1.27), 15300 (SBRC,
+-1.29 and -2.71), 17940 (SBRC, -3.66 and -7.51) and 18135 (Enterprise 1, -40.15 and -46.38); in F_int22b as in 3bi.
+Reported, not judged: 9 of N_int22b2's 11 eligible events have the building and start of an event of F_int22b, and in
+each the delivered change of the two is the same to within 0.001 kW. The 21 eligible events thus hold 12 distinct
+events; 8 of the 12 (67 %) lie within band and all 12 have the predicted sign.
+
+Reported, not judged (N pair). S against N_off by window: weekdays 06:00 to 12:00 -25.3 kWh, 12:00 to 17:00 -333.2,
+17:00 to 20:00 +107.6, the rest -12.2; the evening window carries the payback, as in the F pair. Against dev21's
+N_int21, S is 10.8 kWh higher and the stored energy at the end 16.5 kWh higher; SBRC's comfort is 19.21 K h in both
+and Enterprise 1's 0. The lowest voltage is 219.2 V in N_int22b2 and N_off.
+
+### The stop at minute 18540 (descriptive)
+- It is the planner's fallback of 3w: tier C failed after the tiers above it solved, and the plan kept meets every row
+  and every tier above C. Stops at tier C with status 4 were reported on D in 3ab (two, dev12), 3ah (four, dev13's
+  hedge run) and 3ak (one, dev14's I3F run). None occurred in F_off, N_off, dev21's runs or F_int22b.
+- At 18540 pass 1 completed tier T by milp and chose no event; no event was planned at that re-plan.
+- The run wrote one failure dump, DEV_C5_D7_NoEnv_C5_dev22_int_b2_fail_t18540 (.npz and .json), to the results folder
+  on the PC. It was not read. A failure dump holds the planner's dynamic inputs; the exact inputs for a re-solve (.pkl)
+  are written for plan and pass-1 dumps only (ch6_c5.py, _dump_failure). Re-solving tier C at 18540 offline would
+  therefore need either the static record rebuilt beside the .npz or a run with --dump-at 18540. Such a run reaches
+  this run's state at 18540 only if it repeats its re-plans; the 10 s cap acted at 5115, so on a faster machine state
+  milp might finish there and the run take another path (not tested).
+- The cause is not established. The message and status are those of tier T's failures in D-E2, where HiGHS's dual
+  simplex broke down on a feasible LP (3bf); whether tier C's LP at 18540 is feasible is not known.
+
+### Machine speed (descriptive)
+Re-plan time of N_int22b2 over N_int21's before minute 4935 (the same problems): median 1.04; by six-hour block of
+simulated time 1.02 to 1.15, except Mon 2 Jan 12:00 to 24:00 at 1.82 to 1.84. The run spent part of its time in the
+slower state of 3bi. Planner time in all 6,437 s (N_int21 6,188 s).
+
+### Not done
+No new build: dev23 is not developed (the author's instruction of 6 Dec). The failure dump at 18540 is not read; a
+diagnosis of the stop, if the author wants one, is fixed in an entry before the dump is read. The independent review
+and the stopping rule remain undecided. Part 1b is not revised while dev22 is held from it.
+
 ## 4. Open design points
 - D-1. Tier B counts EV, load and PV energy lost but not storage losses. With a full battery under PV
   overvoltage the optimum cycles the battery to turn curtailed PV into losses (test T7: 71.3 kWh against

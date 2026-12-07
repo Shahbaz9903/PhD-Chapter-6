@@ -420,3 +420,11 @@ Nothing is edited in place after a tag.
   socket error -1, the signature of the October network failures), so the N pair and check S1 are not judged. The N
   run is to be made again as NoEnv_C5_dev22_int_b2, its evaluation fixed in 3bi. The PC ran in two speed states, one
   about 1.6 times slower. No new build.
+
+## Record (8 Dec 2026): CH6_RECORD.md 3bj
+- The N run made again (NoEnv_C5_dev22_int_b2) is valid: complete, both building twins healthy. The F pair's output
+  equals 3bi's. The N pair meets E1, E3, E4, E5 and E6 and not E2: every re-plan with a forecast was solved and pass 1
+  completed tier T in each (interior point rescued minutes 4935 and 5115, where dev21 failed), but the re-plan at
+  18540 stopped at tier C with HiGHS status 4 in both passes and kept the plan of the tiers above it. Check S1 met
+  (21 eligible events, 12 distinct; 67 % within band, all with the predicted sign). By 3bd dev22 is not carried into
+  Part 1b until the stop's cause is found; the failure dump is not read. No new build.
