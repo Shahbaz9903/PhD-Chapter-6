@@ -428,3 +428,12 @@ Nothing is edited in place after a tag.
   18540 stopped at tier C with HiGHS status 4 in both passes and kept the plan of the tiers above it. Check S1 met
   (21 eligible events, 12 distinct; 67 % within band, all with the predicted sign). By 3bd dev22 is not carried into
   Part 1b until the stop's cause is found; the failure dump is not read. No new build.
+
+## Record (14 Dec 2026): CH6_RECORD.md 3bk
+- The work continues in a new chat and workspace from the handover pack of 8 Dec (hashes checked). The author's
+  stopping rule: at most one further development build (dev23), only on his request after the diagnosis, changing only
+  how a tier's problem is solved, judged once; no dev24; in Part 1b a re-plan that stops at a later tier with the plan
+  of the tiers above it kept is a counted event with a limit. An independent review by a separate reviewer agent is
+  approved and follows the diagnosis. Diagnosis D-C of the stop at minute 18540 is fixed before its failure file is
+  read: the state rebuilt from the failure file and a D-E2 static record with the envelope and evening-reserve flags
+  off, script b1report/dc_diag.py (f01b9739a69ce9b3), validity checks and four classes of finding. No new build.

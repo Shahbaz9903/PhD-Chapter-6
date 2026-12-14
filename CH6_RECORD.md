@@ -3051,6 +3051,144 @@ No new build: dev23 is not developed (the author's instruction of 6 Dec). The fa
 diagnosis of the stop, if the author wants one, is fixed in an entry before the dump is read. The independent review
 and the stopping rule remain undecided. Part 1b is not revised while dev22 is held from it.
 
+## 3bk. The author's stopping rule for development builds, and diagnosis D-C of the stop at minute 18540 fixed before its failure file is read (14 Dec 2026; development)
+### The new chat and its workspace
+The work continues in a new claude.ai chat from the handover pack of 8 Dec 2026 (eight files, each equal to its line
+in the pack's SHA256SUMS.txt, c6598d760a30783d). On 14 Dec the repository was cloned at 367ddb3, where
+CH6_RECORD.md (ee3c965e2e9745d0, 3,193 lines) ends with 3bj before section 4, and the commit hook was enabled.
+b1report and ch6deck were restored from the pack's zips (742444e7c006e276 and d03847b781400d59). Checked: 18 scripts
+and outputs of b1report against the SHA-256 prefixes this record gives for them, the two v12 decks against the
+handover's values, and five run files staged again from the PC by exact name against b1report's hash files; all equal.
+The engine and vr_config_week.py were staged for reading as text (698c6d741e784105 and b5f385161f538daa, the
+registered values), so the tests that read them run in the hook as before. In this workspace the tree is at
+/home/claude/phd-chapter-6; a command of an earlier entry that names /home/claude/ch6r1 takes this path.
+
+### The author's decisions (14 Dec 2026)
+- 11:02 AEDT. Asked on 8 Dec what should come next (the diagnosis of the stop, the independent review, a stopping
+  rule; 3bj), the author answered: "All three in your recommended order". The order put to him: the stopping rule
+  first, so that it is fixed before the diagnosis's finding is known; then the diagnosis; then the review.
+- About 11:30 AEDT, the stopping rule. Of three options (one last build at most; freeze now at dev22; no fixed rule)
+  the author chose the first, the recommended one. The rule as put to him:
+  1. At most one further development build (dev23), and only if the author asks for it after seeing the diagnosis. It
+     may change only how a tier's problem is solved (dev22's interior-point fallback with its acceptance test, applied
+     to every tier that is a linear programme). It may not change the model, the tiers, the levers or the interfaces.
+  2. dev23, if built, is judged once: a check on the 18540 state on the PC and the two integrated runs on D, with the
+     expectations of 3bd and 3bf, all fixed before they are run.
+  3. There is no dev24. If dev23 meets its marks, it goes into Part 1b. Otherwise dev22 goes into Part 1b as it is.
+  4. In Part 1b, a re-plan that stops at a later tier with the plan of the tiers above it kept is a counted event with
+     a limit, fixed there before any campaign run. An unsolved re-plan and a minute below 216 V stay failures with
+     their registered responses.
+  5. E2 of the N pair stays failed in the record. Point 4 changes a draft that has not been deposited; it does not
+     re-score anything.
+- The same exchange, the review. An independent review of the integrated C5 by a separate reviewer agent that has not
+  seen the work, started when the entry reporting D-C is recorded, its brief written into the record first. Chosen
+  over a review made in the chat (not independent) and over deciding later.
+
+Read before the rule was put to him (no file of minute 18540): 3w, the cascade in ch6_planner.py, _dump_failure and
+_static in ch6_c5.py, the D-E2 scripts in b1report, and this record's stops at tier C with solver status 4 on D: one in
+dev9 (3v, minute 5265, before the fallback of 3w existed), two in dev11 (3ab; dev12's identical repeat had the same
+two), four in dev13's hedge run (3ah), one in dev14's I3F run (3ak) and one in dev22's N run (3bj). 3bj's list left out
+dev9's. From dev10 on, each kept the plan of the tiers above C (3w). The reasoning given to the author: these stops
+come and go between builds, and which states fail can depend on the machine (3bf) and on the time limit HiGHS is
+given (3bg); the Part 1b draft lists 109 planner runs (3ar), so a campaign mark of no stopped re-plan would probably
+fail somewhere whatever is built next. This is a judgement; no probability was computed.
+
+### Diagnosis D-C, fixed here before the failure file is read
+Question: why tier C ended with solver status 4 in both passes of the re-plan at minute 18540 of N_int22b2 (3bj).
+
+Inputs.
+1. The failure file DEV_C5_D7_NoEnv_C5_dev22_int_b2_fail_t18540 (.npz and .json) on the PC, not read. It is staged by
+   exact name after this entry is committed, its SHA-256 in b1report/dc_inputs.sha256. As _dump_failure writes it, the
+   .npz holds every numeric input of the re-plan and the .json its scalars, the stages the run logged and the names
+   of any input it could not hold ("other_keys"). Checked on the plan dump of minute 18195 (read in 3bf), which has
+   all three files: its .npz and .json give the inputs of its .pkl exactly (every array equal in shape, type and
+   value; the three scalars equal).
+2. The static record. A failure file has no .pkl (3bj). The record is taken from
+   DEV_C5_D7_EnvF_C5_dev21_int_dump_plan_t18195.pkl (be217b23e42eba0f, read in 3bf) with "envelope" and
+   "evening_reserve" set to False. Grounds: ch6_c5._static builds the record once per run from the cell's registered
+   data and the run's options, and the envelope and the evening reserve enter it only as those two flags; the commands
+   of F_int and N_int differ only in `--envelope flexible --evening-reserve on` (3bd); between dev21 (6d4ad0c) and
+   dev22 (4819883) neither _static nor the static() of ch6_hvac changed (git diff of the two commits).
+3. The plan record of N_int22b2 (1ec8832c4d0acccb, read in 3bj).
+
+Script: b1report/dc_diag.py, SHA-256 f01b9739a69ce9b37f12df6ee4765d620c8151e6c30a3b02af21f61610aed779, adapted from
+de2_diag.py (3be). It rebuilds the state from inputs 1 and 2, re-solves it with dev22's planner and the 60 s budget
+with every solver call recorded, and compares the stages and their values with the failure file's and the plan
+record's. For each tier C stage that reached the solver it keeps the problem as posed and checks the incumbent (the
+solution of the stage solved just before it in the same pass) against it: the largest violation of its rows and of its
+bounds, and its objective value. It solves the same problem again (a) by milp with presolve off, (b) by linprog with
+dual simplex, (c) by linprog with interior point, each with a 600 s limit, and (d) by milp as posed with HiGHS's log
+printed, and checks each solution in the same way.
+
+Validity of the rebuilt state, read from the output before anything else:
+(i) "other_keys" is empty (the script refuses the state otherwise);
+(ii) the failure file holds none of imp_env, exp_env, eve_req and eve_cost, which ch6_c5 adds only with the envelope
+     or the evening reserve on;
+(iii) every stage solved in the run is solved in the re-solve, at a value within its tier's cap tolerance (TOL_ABS
+     plus TOL_REL times the value) of the one the run logged, and the failure file's stages equal the plan record's.
+If any of the three fails, the rebuild is not used and step (c) below applies.
+
+Runs. In this workspace first (reported), then on the PC, whose result decides the class: D-E2's failures depended on
+the machine (3bf), and the PC is the machine of the stop. On the PC, with the script copied into a new folder
+Downloads\ch6_diag_dc: `python -I dc_diag.py C:\Users\mshah\Downloads\ch6_R1_B1_dev22 --results
+C:\Users\mshah\Downloads\OpenDSS_CSV_Exports\results --fail DEV_C5_D7_NoEnv_C5_dev22_int_b2_fail_t18540 --static-pkl
+DEV_C5_D7_EnvF_C5_dev21_int_dump_plan_t18195.pkl --static-set envelope=0,evening_reserve=0 --orig
+DEV_C5_D7_NoEnv_C5_dev22_int_b2 --out dc_diag_pc.json`, its console output kept as dc_diag_pc.log. The script must
+have the SHA-256 above and must report the planner's as 80846f36483f5f54 (dev22's, as T2 recorded it in 3bg).
+
+Classes, by the script's fixed marks (a violation of at most 1e-6, the planner's IPM_ACCEPT; an objective not above
+the incumbent's by more than 1e-6 times one plus its size), on the PC with a valid rebuild:
+(a) Solver breakdown on a feasible problem. Tier C fails again; in each failed stage the incumbent meets tier C's
+    problem within the mark; and at least one of presolve off, dual simplex and interior point ends optimal within
+    both marks. This is the finding of D-E2 at another tier.
+(b) Infeasible as posed. Tier C fails again and an incumbent violates tier C's problem by more than the mark. This
+    would point at the caps the cascade sets and would contradict the argument of 3be that a later tier's problem is
+    feasible by construction.
+(c) Not reproduced. Tier C is solved on the PC, or the rebuild is not valid. Then, in this order: one smoke-window run
+    of dev22 with N_int's options and one plan dump (about 10 minutes on the PC), whose .pkl holds the N
+    configuration's own static record, and the script again with it; if tier C is still solved, the N run made again
+    with `--dump-at 18540` (about 2.2 h; it reaches the state only if it repeats the run's re-plans, 3bj) is put to the
+    author.
+(d) Feasible, no method solved. As (a) without its last mark.
+The cause counts as found, in the sense of 3bd and 3bf, with class (a) or (b). With (d), or with (c) after its further
+steps, it is not established; how the hold of 3bd then stands beside point 3 of the stopping rule is put to the
+author, and nothing about it is decided here.
+Under the stopping rule: with (a) the author decides whether dev23 is built (point 1). With (b) there is no build,
+since the remedy would change the model (point 1); dev22 goes into Part 1b (point 3) and the finding goes to the
+review.
+
+Reported, not judged: the workspace run and its class; per stage HiGHS's status, message and time; tier C's size,
+integer and fixed columns, the cap rows as set and the ranges of its coefficients; each variant's status, time,
+violation and objective against the incumbent's; HiGHS's log of tier C as posed; the shadow-price solves.
+
+Tests of the script, on states read before (no file of minute 18540):
+1. Minute 18195's .npz and .json as the failure file, the static record from minute 3780's .pkl (7d423bda2af57ba4),
+   tier T examined, variant limit 60 s; output dc_diag_test1.json (40c7ea2f71b84a9d). Pass 1's B, A and AH re-solved
+   to the logged values exactly (difference 0.0), with a static record from another minute's dump. Tier T's problem
+   and results equal D-E2's workspace values for this state (de2_diag.json): 14,155 columns, 11,222 rows, 242,170
+   non-zeros; AH's solution violates T's rows by 2.3e-13; presolve off and dual simplex end with status 4; interior
+   point is optimal at 5.0e-6 below the incumbent's value. Class computed: (a). The stages differ from the file's, as
+   they must: the file was written by dev21, and dev22 adds the interior-point stage.
+2. The same with `--static-set envelope=0,evening_reserve=0`, tier C examined; output dc_diag_test2.json
+   (298da3ff349a090e). 14,047 columns and 10,898 rows; both tier C stages solved and all four variants optimal within
+   the marks; class computed: not reproduced. Pass 1's B, A and AH still lay within tolerance of the logged values (AH
+   differed by 3.2e-8), although the logged run had the envelope on.
+3. Refusals: an existing output file, a failure file that lists an input it does not hold, a missing file, and a
+   `--static-set` flag other than the two.
+Limit shown by test 2: the value check does not detect the two flags in a state where the envelope hardly binds.
+Check (ii) carries that part, and check (iii) validates the static record only so far as it bears on the state.
+
+D-C judges nothing. E2 of the N pair stays failed (3bj).
+
+Limits. One state. The static record is rebuilt, not the run's own, unless step (c) is reached. The time limit HiGHS
+is given is the time left in the 60 s budget, which differs a little between the run and a re-solve, and a time limit
+can change HiGHS's path (3bg). The cause inside HiGHS is not expected to be established; D-E2 did not establish it.
+
+### Not done
+No build: dev23 is not developed (the author's instruction of 6 Dec; point 1 of the stopping rule needs his request).
+The failure file of minute 18540 is not read. The review has not started. Part 1b is not revised. A schedule of
+phase 2's PC hours was offered to the author and is not made.
+
 ## 4. Open design points
 - D-1. Tier B counts EV, load and PV energy lost but not storage losses. With a full battery under PV
   overvoltage the optimum cycles the battery to turn curtailed PV into losses (test T7: 71.3 kWh against
