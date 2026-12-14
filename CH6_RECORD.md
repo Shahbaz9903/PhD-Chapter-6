@@ -3382,6 +3382,133 @@ No build; dev23 is not developed, and the author decides on it after the review.
 not changed. No simulation run was made on 14 Dec. The identity of a simulation run under the restored environment
 with an earlier one was not checked.
 
+## 3bm. The independent review of the integrated C5 and the author's decisions on it; check R1 (a run made again after numpy was put back) and check I2 (interface I2 with the integrated levers) fixed before either run is made (15 Dec 2026; development)
+### The independent review (14 Dec 2026, after 3bl was pushed)
+Made by a separate agent that had not seen the work, with the brief of 3bl, the repository at fa7321b, b1report and
+the files of F_off, F_int22b, N_off and N_int22b2 (18 files staged again and equal to b1report's hash lists). The
+reviewer's own file tool refused to write its report, so its final message was saved word for word by the main
+session: b1report/review_c5_integrated_2026-12-14.md (ba0027e1d3eceae2), also the project document
+claude/ch6_c5_integrated_independent_review_2026-12-14.md. Its scripts and their outputs are in the workspace folder
+review_c5_integrated. It changed no file of the repository or of b1report (git status clean afterwards).
+
+Its verdict: the integrated C5 (dev22) is not fit to go into the registration as it stands. The solver work holds
+(D-E2, D-C and dev22's fallback), and it reproduced the verdicts of 3bi and 3bj and the output of dev22_eval_b.py from
+the staged files. Its findings, by its own grades (the report has the evidence for each):
+- B1, blocking. S does not count the HVAC lever, so a lower S can be reached by moving load reduction from the counted
+  levers to HVAC; with the integrated C5 as the main arm the comparison on S is confounded. Asked for: an HVAC account
+  beside S and an arm of C5 with the HVAC lever off.
+- B2, blocking. The campaign code (ch6_c5_campaign.py) configures C5 as frozen at dev16, with no HVAC lever, PV cap or
+  measured PV columns, and C4R-E is not built; so "dev22 goes into Part 1b as it is" (3bk, point 3) cannot be carried
+  out without a further build, which the stopping rule as worded does not provide for.
+- H1. Most of the fall of S on D comes from one afternoon (below). H2. The tier order takes an event for any gain in
+  tier A above its tolerance (two states re-solved: 3 and 2 K h for 0.0132 and 0.0050 V h). H3. Admission at the
+  forecast state is not consistent with the query at execution (10 of 22 and 10 of 23 events planned for the current
+  step refused; SBRC's plant idle for hours after two mode 6 events). H4. Budgets and caps are wall-clock, no dev22 run
+  has been made twice, and gate 6 as drafted would not show it. H5. C5 as run is integrated in a narrower sense than
+  the design says (I1, no PV cap ever set, no pre-cooling event executed, no planner run at 25 MVA). H6. The comfort
+  quantity does not see what the events did at Enterprise 1.
+- M1 to M9: relax-and-fix's rounding counted on D; the size of Enterprise 1's payback; a payback given to C4's short
+  episodes; the weakness of check S1; the summary's "hvac" and "pv_cap" blocks overwritten in run_ch6.py; provenance
+  of development runs; the back-offs and the HVAC lever; stops to be counted by tier; the environment check.
+- L1 to L5: an evaluation gap for a stop at tier C in pass 1 only; status 4 at the first stage read as infeasible;
+  the acceptance of the interior-point answer; stale text; `python -I` ignores PYTHONDONTWRITEBYTECODE (use -B).
+- On D-C and dev23 (its Q10): the classification is sound; the plan kept at 18540 has the first-step battery powers
+  of tier C's optimum in all seven batteries; no further build for stops of this kind; stops counted by tier and
+  judged by consequence.
+
+Checked by the main session after the report (not the reviewer's word alone):
+- B2: ch6_c5_campaign.py has no "hvac" or "pv_cap" key and its heading names the design frozen at dev16.
+- H1, computed again from the results files: S on Tue 3 Jan differs by -216.7 kWh of -252.7 (85.7 %) in the F pair and
+  by -217.7 of -263.2 (82.7 %) in the N pair; without that day the differences are -36.0 and -45.5 kWh, against
+  smallest effects of 185.0 and 161.0 kWh. The falls of 3bi and 3bj (6.8 % and 8.2 % of the off runs' S; 7.2 % and
+  8.5 % for dev21 in 3be) are therefore one event on one day and are not to be cited as an effect of the HVAC lever.
+  Deck v12 quotes the dev21 figures and is to be corrected at its next version.
+- M5: both staged summaries have "hvac": {"gap_min": 240.0, "import_gain": [0.769, 0.738], "types": 18}, the
+  installation record, in place of the lever's counts. M9: ch6_guard.py checks scipy's version only.
+- The plans' own cuts, from the summaries: N_int22b2 9.19 kWh of EV curtailment and 0.00 kWh of shed in the current
+  step over the fortnight; F_int22b 198.79 and 88.73 kWh (287.5 together); floors applied in neither (interface I1).
+The other findings were not checked by the main session.
+
+Correction to a statement made to the author on 14 Dec: that every Chapter 5 and phase 1 run was made with numpy
+2.3.0. Only the metadata of F_int22b and N_int22b2 were read; 3bl states this correctly.
+
+### The author's decisions (15 Dec 2026, 00:51 AEDT)
+The decisions were put to the author on the evening of 14 Dec and again, at his request, in plain words at 23:42. His
+answer: "Go with your recommendations in all of them." The recommendations as put to him:
+1. dev23 is not built for solver stops. Point 1 of the stopping rule is not used; dev22's planner is the planner.
+2. A build for the campaign is allowed as a class of its own, apart from dev23: it connects the integrated levers to
+   the campaign code and improves the records, and does not change how the controller decides anything. It is judged
+   by identity with dev22. Its specification and its checks are fixed in the record before it is built.
+3. Part 1b registers an HVAC account beside S and an arm of C5 with the HVAC lever off.
+4. Interface I2 is tested once on D; the result decides I1 or I2.
+5. One earlier run is made again after the restore of numpy and compared byte for byte, before any new run.
+He also asked what comes next; the order given to him: this entry; the two runs below; their evaluation; the
+specification of the campaign build with the responses to the review's other findings; the build; the revision of
+Part 1b with the PC hours computed again; then the calibrations, the gates and phase 2.
+
+The responses to H2 to H6, M1 to M9 and L1 to L5 are not decided here.
+
+### Check R1: a run made again after numpy was put back (fixed here before the run is made)
+Run: N_off again, from ch6_R1_B1_dev21, the command of 3bd with a new label: `python run_ch6.py --dev-c5 D7 --label
+NoEnv_C5_dev21_off_rep --hedge on --offset-decay 2 --plan-traj on --gate-ratio 0.15 --price-gate 1.0`, giving
+DEV_C5_D7_NoEnv_C5_dev21_off_rep. The author starts it from PyCharm with the launcher run1_repeat_old_run.py
+(4bf077709c8a987a; in Downloads\ch6_runs_2026-12-15), which refuses to start unless numpy 2.3.0, pandas 2.3.2 and
+scipy 1.18.1 are installed and scipy-stubs is not, checks the build's VERSION, overwrites nothing and removes
+PYTHONPATH from the run's environment (the original was started from PowerShell, which sets none). Tested on a
+stand-in build in the workspace.
+Evaluation: b1report/rep_identity_eval.py, SHA-256
+0756ded52448dacd23c0677eecc6f4e14128ab6d0061c9f06804c055f83de070, tested on two different runs (verdict DIFFERENT,
+20,038 rows), on a run against itself (IDENTICAL) and on a missing repeat.
+- R1-a: the repeat is valid (status complete, both twins healthy, metadata with Python 3.12.9, numpy 2.3.0, pandas
+  2.3.2 and scipy 1.18.1).
+- R1-b: the repeat's results file has the SHA-256 of N_off's (ec97d592f37e..., dev21_druns_inputs.sha256).
+Reported, not judged: the plan records compared without their timing fields; where the results first differ if they
+do; wall time; the versions in N_off's own metadata, which have not been read yet.
+If R1-b is met, the environment gives the earlier results in this configuration (HVAC lever off, no envelope); other
+configurations are not shown by it. If it is not met, no further simulation run is made until the difference is
+located; the first step is the same run started from PowerShell, to separate the launcher from the packages.
+A precedent for identity of a repeated run: F_off of 4 Dec has the hash of dev16's run of 30 Nov (3be, E0).
+
+### Check I2: interface I2 with the integrated levers (fixed here before the run is made)
+What I2 is (3q): I1 with floors. After C4's decision each minute the EV limit and the demand-response state are held
+at least at the plan's own EV curtailment and shed for the current step; C4 may deepen either. No run with I2 alone
+has been made on D; I3F (corridor and floors) under dev8 applied floors in 0 minutes (3s).
+Why the run is made with the envelope: the plans hold cuts where the envelope asks for them (287.5 kWh in F_int22b
+against 9.2 kWh in N_int22b2, above), so the floors act in the F configuration. Without the envelope the I2 run is
+expected to equal the I1 run until the first re-plan whose current-step cut is not zero and to differ little after.
+Run: from ch6_R1_B1_dev22, F_int's command with `--interface I2`: `python run_ch6.py --dev-c5 D7 --label
+EnvF_C5_dev22_int_I2 --interface I2 --envelope flexible --evening-reserve on --hedge on --offset-decay 2 --plan-traj on
+--gate-ratio 0.15 --price-gate 1.0 --pv-cap plan --hvac on`, giving DEV_C5_D7_EnvF_C5_dev22_int_I2 (F_I2). The
+launcher run2_I2_test.py (7d88b0b472644755) first makes the same on the smoke window (label EnvF_C5_dev22_I2_smoke; a
+completion check, read for its status, twin check and interface only) and starts the fortnight only if that ends as a
+valid run. It is made after R1 has been evaluated.
+Evaluation: b1report/i2_eval.py, SHA-256 85ddf8b18c62f99f163e36e9229ea1b5bf2098292014fe6ca84e173eed15092b, tested
+with existing runs standing in for the I2 run. F_I2 against F_int22b (I1):
+- J1: valid (status complete, both twins healthy, the summary's interface "I2", every solved plan record with dev22's
+  stage_detail, the versions of R1-a).
+- J2: no logged minute with a monitored bus below 216 V.
+- J3: S not above F_int22b's by more than the smallest effect (the larger of 5 % of F_int22b's S and 10 kWh: 172.4
+  kWh).
+- J4: cost at equal end state not above 1.01 times F_int22b's (as in dev22_eval_b.py).
+- J5: every re-plan issued with a forecast returned a plan, and none took more than 60 s.
+Decision rule: I2 becomes C5's interface if J1 to J5 are all met; otherwise I1 stays and Sections 1 and 2.2 of
+docs/C5_INTEGRATED_DESIGN.md are corrected to say what is passed to C4. If the author has the PC time, the same run
+without the envelope (label NoEnv_C5_dev22_int_I2, against N_int22b2, the same marks, pair N of the script) is made
+as well, and I2 is adopted only if every I2 run made meets the marks.
+Expectation, stated and not a mark: the floors add cuts to C4's own, so S is expected at or above F_int22b's, by at
+most about the plans' own cuts (287.5 kWh), which is more than the smallest effect; J3 is therefore a real test.
+F_int22b already keeps the import envelope through the minute hook (one minute over, by 0.13 kW), so the floors are
+not needed for compliance on D.
+Reported, not judged: S by component and by day; the floors' minutes and energy; stops by tier; planner seconds;
+lowest voltage; cost, stored energy and import; envelope compliance of both runs; whether the HVAC side file equals
+F_int22b's.
+Limits: one fortnight of development data; one run (3bi and 3bj show days that differ by tens of kWh between two runs
+for reasons other than the change tested, and the reviewer's H1 applies to any single difference in S on D).
+
+### Not done
+No build. The campaign build is not specified. Part 1b is not revised and its PC hours are not computed again. The
+deck is not changed. No run of 15 Dec has been made.
+
 ## 4. Open design points
 - D-1. Tier B counts EV, load and PV energy lost but not storage losses. With a full battery under PV
   overvoltage the optimum cycles the battery to turn curtailed PV into losses (test T7: 71.3 kWh against

@@ -446,3 +446,10 @@ Nothing is edited in place after a tag.
   at 15:47 (2.3.0 to 2.5.5) and put back at 18:52; no simulation run was made in between. The author decides on
   dev23 after the independent review, whose brief is fixed in the entry. An open point on scope is recorded: the
   integrated runs used interface I1. No new build.
+
+## Record (15 Dec 2026): CH6_RECORD.md 3bm
+- The independent review of the integrated C5 (two blocking findings: S does not count the HVAC lever; the campaign
+  code cannot make an integrated run) and what the main session checked of it; most of the fall of S on D is one
+  afternoon. The author's decisions: no dev23; a campaign build as a class of its own (wiring and records); an HVAC
+  account and an arm with the HVAC lever off in Part 1b; interface I2 tested once; one earlier run made again after
+  the restore of numpy. Checks R1 and I2 fixed before their runs, with their evaluation scripts. No new build.
