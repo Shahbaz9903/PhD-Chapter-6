@@ -3189,6 +3189,199 @@ No build: dev23 is not developed (the author's instruction of 6 Dec; point 1 of 
 The failure file of minute 18540 is not read. The review has not started. Part 1b is not revised. A schedule of
 phase 2's PC hours was offered to the author and is not made.
 
+## 3bl. Diagnosis D-C: the stop at minute 18540 is a breakdown of HiGHS on a feasible problem, on the PC and in the workspace; numpy in the PC's environment was replaced on 14 Dec and put back; the author's decisions; the brief of the independent review fixed before it starts (14 Dec 2026; development)
+### Erratum and additions to 3bk
+- 3bk says the Part 1b draft lists "109 planner runs". It lists 109 runs of phase 2 (ch6_runs.phase2()), of which 102
+  have the planner (C5 89, C5-NV 12, C5 with the feedback-optimisation corrector 1); the other seven are C4E (4), C4R,
+  C4 and OFO. Counted from that list, the 102 pose about 122,000 re-plans issued with a forecast (1,440 for a
+  fortnight of U1 to U5, 1,343 on D, 768 on W, 95 in a smoke run, 96 in the gate 7b run; an estimate, since the list
+  will change with the revision of Part 1b). The reasoning of 3bk is unchanged by the correction.
+- The handover pack was refreshed on the morning of 14 Dec (00, 01 and 04 updated; the deck archive repacked as a git
+  bundle). The chat started from the 8 Dec files, which the author attached. Checked afterwards against the refreshed
+  pack's SHA256SUMS.txt (56c1cd2c88a6f1e1): 02, 03 and the b1report and notes archives are the same files; 00 differs
+  in its refresh note, file list and restore steps only; the bundle holds the refs of the repository restored from the
+  8 Dec archive (master and DECK-v12 at 71ad8ad, tags DECK-v4 to DECK-v12) and the same two v12 decks.
+- The stopping rule of 3bk is not the one floated on 5 Dec ("a further failure leads to simplifying the planner rather
+  than to dev23", 3bg). The difference was not pointed out when the rule was put to the author on 14 Dec; it was put
+  to him the same afternoon, with the reason (stops at tier C occurred without the HVAC lever too, dev9 to dev14, so
+  simplifying the planner would not remove them). He has not changed the rule.
+- The Part 1b draft already keeps the plan when a later tier fails ("If tier A, AH or C fails after the tiers above it
+  have solved, the plan of those tiers is kept", its Section 3), and its gate 10 asks only that every re-plan issued
+  with a forecast returns a plan. E2's mark of no stopped re-plan (3bd) is stricter than the draft's gates; point 4 of
+  the stopping rule adds a count and a limit the draft does not have. Section 3 of the draft does not yet name tier T.
+- Read for this entry beyond 3bk's list: 3an to 3ar, the Part 1b draft's Sections 3 and 13, deck v12 slides 80 to 86,
+  the project's notes of 8 Dec and the project memory. Not read: 3a to 3am and the rest of the deck text.
+
+### Files read
+Inputs as fixed in 3bk, hashes in b1report/dc_inputs.sha256 (6ed7c57b0ed64dc4): the failure file
+DEV_C5_D7_NoEnv_C5_dev22_int_b2_fail_t18540.npz (e0a012d52bddf402) and .json (c108dffd78a7e3bb), staged by exact name
+after 3bk was pushed (dd19a01); the static record's .pkl and the plan record as named there. Outputs of dc_diag.py
+(f01b9739a69ce9b3, unchanged): workspace dc_diag.json (5216476ad139ffdd) and dc_diag.log (82d1da300043d891); PC
+dc_diag_pc.json (f60b569ea904221b) and dc_diag_pc.log (c6fdcffc6be90479); PC again after numpy was put back,
+dc_diag_pc_numpy230.json (6c71862b4e404e55) and .log (25bda710107056fc).
+
+How the PC run was made. The author asked to run a file from PyCharm in place of a PowerShell command. A launcher,
+run_dc_diag.py (46fa0cde4cf86c42), was put beside the script in Downloads\ch6_diag_dc: it checks the script's SHA-256,
+runs `python -I dc_diag.py` with the arguments of 3bk and keeps the console output as dc_diag_pc.log. Tested in the
+workspace first, where it gave the output of the direct run. The author ran it at 15:51 on 14 Dec with the interpreter
+of myEnv.
+
+### Validity of the rebuilt state (checks of 3bk)
+On the PC and in the workspace alike: (i) "other_keys" is empty; (ii) the failure file holds none of imp_env, exp_env,
+eve_req and eve_cost; (iii) the seven stages solved in the run (B, A, AH and T of pass 1; B, A and AH of pass 2) are
+solved in the re-solve at the logged values exactly (largest difference 0.0), and the failure file's stages equal the
+plan record's. The rebuild is valid. Script and planner hashes as fixed (f01b9739a69ce9b3, 80846f36483f5f54);
+version CH6-R1.B1.dev22.
+
+### Output of dc_diag.py, as computed
+| | PC, 15:51 | workspace | PC, 18:52, numpy 2.3.0 |
+|---|---|---|---|
+| Python, numpy, scipy | 3.12.9, 2.5.5, 1.18.1 | 3.13.18, 2.5.3, 1.18.1 | 3.12.9, 2.3.0, 1.18.1 |
+| re-solve, s (the run's re-plan took 4.19) | 3.56 | 6.09 | 6.96 |
+| stopped at | C | C | C |
+| tier C, pass 1: status, s | 4, 0.68 | 4, 1.25 | 4, 1.23 |
+| tier C, pass 2: status, s | 4, 0.52 | 4, 0.99 | 4, 1.27 |
+| incumbent's violation of tier C's rows, pass 1 and 2 | 2.3e-13, 4.0e-13 | the same | the same |
+| (a) milp, presolve off: status, pass 1 and 2 | 0, 0 (1.02 s, 1.04 s) | 0, 0 | 0, 0 |
+| (b) linprog, dual simplex | 4, 4 | 4, 4 | 4, 4 |
+| (c) linprog, interior point | 4, 4 | 4, 4 | 4, 4 |
+| (d) milp as posed, log printed | 4, 4 | 4, 4 | 4, 4 |
+| class by the marks of 3bk | (a) | (a) | (a) |
+
+The message of every status 4 is the run's: "The HiGHS status code was not recognized. (HiGHS Status 15: model_status
+is Unknown; primal_status is Infeasible)". The three runs agree in every stage value and every status.
+
+### The finding
+Class (a) on the PC: the stop at minute 18540 was a breakdown of HiGHS on a feasible problem. Tier C's problem in each
+pass is a linear programme (no integer column) that the solution of the tier before it satisfies to within 4.0e-13,
+and milp with presolve off solves it to optimality. By 3bk the cause of E2's failure in the N pair counts as found, in
+the sense of 3bd and 3bf. E2 of the N pair stays failed.
+- It is not the failure of D-E2 over again. There interior point solved all nine states and presolve off solved one
+  (3bf). Here interior point fails and presolve off succeeds. dev22's remedy, applied to tier C, would not have
+  rescued this stop, on either machine. No single fallback covers both kinds of failure seen so far.
+- What HiGHS did (its log of tier C as posed, the same on both machines): presolve reduces the problem to 7,164 rows
+  and 6,838 columns; the dual simplex reaches the objective 3,033.8229747 with no primal infeasibility and a sum of
+  dual infeasibilities of 2.1e-7 (pass 1; 8,463 iterations); a second simplex call then reports one primal
+  infeasibility of 0.01225 without iterating, postsolve runs on a non-optimal solution, and the model status is
+  Unknown. With interior point, IPX stops with "no progress" and the simplex that follows ends the same way
+  (workspace log of dc_explore.py, below). The cause inside HiGHS is not established.
+- What the stop cost. The plan kept was pass 2's solution of tier AH. Its value of tier C's objective is 3,033.8257;
+  the optimum (presolve off) is 3,033.8230, lower by 0.0027. Equal cost does not mean an equal plan, since such a
+  problem has many optima; the plans were not compared.
+
+### Reported, not judged
+- Tier C at 18540: 14,047 columns, 10,898 rows, 243,392 non-zeros; 5,492 columns fixed in pass 1 and 5,583 in pass 2.
+  Caps as set: B 0 (held at zero), A 6.2959 V h, AH 64.4714 V h, T 0 in pass 1 (no event) and absent in pass 2.
+  Objective coefficients from 2.5e-7 to 0.208; matrix coefficients from 2.4e-4 to 144. HiGHS warns of "excessively
+  small costs".
+- The shadow-price solve of the state ended optimal on each machine.
+- The second PC run's stages took 1.7 to 2.5 times the first's (re-solve 6.96 s against 3.56 s), with the same code
+  and inputs: the PC's two speed states again (3bh, 3bi).
+
+### Added after the workspace output was read (descriptive; not in the plan of 3bk; workspace only)
+b1report/dc_explore.py (9602e8f6b18c4c23; output a04c08161f2c5afb, log 7fdef82d6d1d0a45), written after dc_diag.json
+was read and before the PC run. The only costs below 1e-6 are the 1,344 throughput costs of tier C (2.5e-7 each). Tier
+C as posed, by milp with presolve on, in both passes: with those costs set to zero, status 4; with the whole objective
+multiplied by 1,000, optimal; with the throughput costs alone multiplied by 10, optimal. The breakdown is sensitive to
+small changes of the objective, and removing the small costs does not remove it. No cause is shown by this, and it was
+not repeated on the PC.
+
+### numpy in the PC's environment: replaced on 14 Dec at 15:47, put back at 18:52
+- Found in dc_diag_pc.json: numpy 2.5.5. The metadata of F_int22b (6 Dec) and N_int22b2 (7 Dec) have numpy 2.3.0
+  (with Python 3.12.9, pandas 2.3.2, scipy 1.18.1), as have D-E2 and T2 (3bf, 3bg). The metadata of earlier runs were
+  not read for this; the snapshot below shows no change of the environment between 7 Dec and 14 Dec 15:47.
+- Traced with a read-only snapshot the author ran, env_snapshot.py (a7755de7f43d6a2e; output
+  myEnv_snapshot_2026-12-14.json, 46667016489a8f7b): on 14 Dec pip installed optype 0.19.0 (15:47:00), numpy 2.5.5
+  (15:47:02), numpy-typing-compat 20260602.2.5 (15:47:06) and scipy-stubs 1.18.1.1 (15:47:07). No other distribution
+  of the environment carries a date after the run of 7 Dec. conda's history was last changed on 8 Oct 2026 and
+  conda-meta holds no record of numpy, so numpy was a pip installation before as well; this is an inference, since
+  the earlier files are gone. The three packages are type hints for editors. What started the installation is not
+  recorded; it falls between the author's messages of 15:41 and 15:49, while he was opening the script in PyCharm.
+  Reproduced in a throwaway environment in the workspace: installing scipy-stubs 1.18.1.1 over numpy 2.3.0 gives
+  exactly these four versions.
+- Consequence. No simulation run was made under numpy 2.5.5. The first PC run of dc_diag.py was (15:51); its values
+  equal the run's and the later repeat's. - The author's decision (about 15:56): numpy 2.3.0 is restored. Done with
+  restore_numpy_230.py (515719138d5b218b), tested in the throwaway environment and run by the author at 18:51: pip
+  uninstalled the three packages and installed numpy 2.3.0 with --no-deps; a fresh Python then reported numpy 2.3.0,
+  pandas 2.3.2 and scipy 1.18.1; log restore_numpy_230_log.json (dc960dbd8b529a99), which also holds the SHA-256 of
+  numpy's RECORD file after the restore (c38a569fb220c402) for later checks. `pip check` reports one line, "pandapower
+  3.4.0 has requirement scipy<1.17, but you have scipy 1.18.1"; scipy 1.18.1 has been in the environment since conda
+  installed it (history of 8 Oct), so the line predates this episode, and nothing was done about it.
+- The repeat of dc_diag.py under numpy 2.3.0 (third column above) was added to the restore as a check of it; it is
+  not in the plan of 3bk. The class of 3bk rests on the first PC run.
+- From here on: an evaluation script checks that a run's metadata has numpy 2.3.0, pandas 2.3.2 and scipy 1.18.1
+  before it judges the run. A prompt of PyCharm to install scipy-stubs is to be declined. Whether the engine's results
+  are the same under another numpy was not tested and is not claimed.
+
+### The author's decisions (14 Dec 2026)
+- 13:34: the chat was added to the project "PhD"; "You can revise everything with context now". The additions at the
+  head of this entry come from that check.
+- 15:41 and 15:49: commands to be run from PyCharm, as a file with nothing to enter ("Why can't I just run the python
+  file?"). Files for his PC are delivered so from now on.
+- About 15:56, asked whether dev23 is built under point 1 of the stopping rule (options: no dev23, recommended; build
+  dev23 as a retry chain for every linear tier; decide after the review): "Decide after the review".
+- About 15:56, numpy: "Restore numpy 2.3.0" (options: check identity first, recommended; restore; he knows why it
+  changed). The snapshot was made first so that the restore removed what had caused the change.
+
+### An open point on scope, for the author and the review
+Both integrated runs used interface I1 (their summaries: "interface": "I1"). The plan's battery power reaches C4 as
+its schedule, the HVAC event as a floor and the PV cap through its hook; the plan's EV curtailment and load shed do
+not reach C4. 3as gives "its plan reaches C4 as battery power only (I1)" as one of the four ways in which C5 was not
+the integrated controller. docs/C5_INTEGRATED_DESIGN.md says that every lever's plan reaches the plant (Section 1) and
+that the integrated hand-over, with EV curtailment and shed as floors, is tested on D before it is adopted (Section
+2.2), and lists those floors as "built (I2), not in the main arm" (Section 3). No run with I2 and the HVAC lever has
+been made, and no decision on it is recorded in 3as to 3bk. Nothing is decided here.
+
+### Brief of the independent review of the integrated C5, fixed here before it starts
+Approved by the author on 14 Dec (3bk). Reviewer: a separate agent that has not seen the work, given this brief, the
+repository at this entry's commit, b1report, and the files of the four development runs F_off, F_int22b, N_off and
+N_int22b2 staged from the PC and checked against b1report's hash files. It reads no sealed run, neither imports nor
+executes g2b_engine.py (its text may be read), changes no file of the repository or of b1report, and has no access to
+the PC. Its report states for each finding the file and line, a grade (blocking, high, medium, low) and what was and
+was not verified. Nothing in the record is changed by the review itself; its findings and the responses to them go
+into the next entry.
+
+Scope.
+1. Design against build: docs/C5_INTEGRATED_DESIGN.md and 3as to 3bf against ch6_hvac.py, ch6_hvac_profiles.py,
+   ch6_pvcap.py, ch6_planner.py (the HVAC block, relax-and-fix, tier T, the interior-point fallback) and ch6_c5.py
+   (the HVAC and PV options, the reconstruction of the no-action voltage and import, the hand-over, the records).
+2. Build against runs: the commands of 3bd and 3bf; the evaluation scripts dev21_eval.py and dev22_eval_b.py and
+   check S1; the verdicts of 3be, 3bi and 3bj recomputed from the staged files where the files allow.
+3. The claims: what the development runs on D do and do not support, and what Part 1b must say when it is revised.
+
+Questions.
+- Q1 (3be). Enterprise 1's payback exceeded its shed in four of five events. Do the planner's payback rows match what
+  the building did after each executed event? Is the rise of S between 17:00 and 20:00 the payback, and does the plan
+  foresee it?
+- Q2 (3be). S counts EV curtailment and responsive load shed and does not count HVAC load. The fall of S with the
+  HVAC lever on is a fall of load shed. Is S a fair headline quantity for the integrated controller, and what must
+  be reported beside it?
+- Q3 (3be). Nine SBRC events per run were declined at execution as idle and offered again at each re-plan. Is the
+  admission at the forecast state consistent with the query at execution?
+- Q4 (3bc). The tier order makes any gain in A or AH above its tolerance worth an event. Is that the approved intent,
+  and is it stated as a limit?
+- Q5 (3bb). Relax-and-fix: rounding at 0.5 and pass 2 without tier T. What can go wrong, and is each case recorded?
+- Q6 (3bf, 3bg). The interior-point fallback of tier T: its acceptance test, the 10 s cap, and what a solution that
+  is not a vertex means for the choice of events.
+- Q7 (3bh, 3bi, this entry). Budgets and caps are wall-clock and the PC has two speed states. What does that do to
+  the reproducibility of a campaign run and to gate 6 (b), and how should Part 1b state it?
+- Q8 (this entry). The open point on scope above: in what sense is C5 as run the integrated controller of 3as, and
+  does any text claim more than the runs did?
+- Q9 (3ax). At 25 MVA, PV x9 the battery columns failed P2, measured PV columns are a deviation and no planner run
+  has been made. What is needed before a campaign run in that cell?
+- Q10 (3bk, this entry). D-C: is the classification sound and are its limits stated? Is point 4 of the stopping rule
+  (a stop with a valid plan as a counted event with a limit) defensible in Part 1b, and what should the limit rest
+  on? Should a further build (dev23) be made for stops of this kind, given that no single fallback covers both kinds
+  of failure seen?
+- Q11 (this entry). The numpy episode: is the account complete, and what check of the environment should a run or its
+  evaluation make?
+- Anything else the reviewer finds in 3as to this entry that a reader could not reproduce from the files named.
+
+### Not done
+No build; dev23 is not developed, and the author decides on it after the review. Part 1b is not revised. The deck is
+not changed. No simulation run was made on 14 Dec. The identity of a simulation run under the restored environment
+with an earlier one was not checked.
+
 ## 4. Open design points
 - D-1. Tier B counts EV, load and PV energy lost but not storage losses. With a full battery under PV
   overvoltage the optimum cycles the battery to turn curtailed PV into losses (test T7: 71.3 kWh against

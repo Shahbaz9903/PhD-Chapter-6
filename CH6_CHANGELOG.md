@@ -437,3 +437,12 @@ Nothing is edited in place after a tag.
   approved and follows the diagnosis. Diagnosis D-C of the stop at minute 18540 is fixed before its failure file is
   read: the state rebuilt from the failure file and a D-E2 static record with the envelope and evening-reserve flags
   off, script b1report/dc_diag.py (f01b9739a69ce9b3), validity checks and four classes of finding. No new build.
+
+## Record (14 Dec 2026): CH6_RECORD.md 3bl
+- Diagnosis D-C: on the PC and in the workspace the stop at minute 18540 is a breakdown of HiGHS on a feasible
+  linear programme (class (a) of 3bk); interior point fails there too and presolve off solves it; the plan kept was
+  0.0027 above the optimum of tier C's objective. E2 of the N pair stays failed. Erratum to 3bk (102 of the 109 phase
+  2 runs have the planner). numpy in the PC's environment was replaced by an installation of scipy-stubs on 14 Dec
+  at 15:47 (2.3.0 to 2.5.5) and put back at 18:52; no simulation run was made in between. The author decides on
+  dev23 after the independent review, whose brief is fixed in the entry. An open point on scope is recorded: the
+  integrated runs used interface I1. No new build.
