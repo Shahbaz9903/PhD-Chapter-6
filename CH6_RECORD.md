@@ -3509,6 +3509,174 @@ for reasons other than the change tested, and the reviewer's H1 applies to any s
 No build. The campaign build is not specified. Part 1b is not revised and its PC hours are not computed again. The
 deck is not changed. No run of 15 Dec has been made.
 
+## 3bn. Check R1 failed: the repeat of N_off is a valid run and is not identical to the original; the numpy put back on 14 Dec is another build of version 2.3.0; the original build is to be installed again; check R2 fixed before its run; the I2 run of 15 Dec set aside unread (15 Dec 2026; development)
+
+### Corrections to 3bl and 3bm
+- 3bm says that the original N_off was started from PowerShell. The author states (15 Dec, 13:54 AEDT) that all of
+  his earlier simulation runs were started from PyCharm. A script run from PyCharm on 15 Dec shows PYTHONPATH =
+  C:\Users\mshah\Downloads in that environment. Run 1's launcher removed PYTHONPATH from the run's environment, so
+  the repeat differed from the original in this respect as well as in what is found below.
+- 3bl and 3bm say that numpy 2.3.0 was put back on 14 Dec at 18:52. The version was put back. The build was not (see
+  "Where the difference comes from"). restore_numpy_230.py, written in this chat, checked the version only.
+
+### What was run on 15 Dec, and in what order
+- Run 1 (check R1): DEV_C5_D7_NoEnv_C5_dev21_off_rep, started by the author from PyCharm with
+  run1_repeat_old_run.py, 13:59:31 to 15:30:43 (91.3 min; N_off of 4 Dec took 60.5 min).
+- Run 2 (check I2): the smoke check and the fortnight DEV_C5_D7_EnvF_C5_dev22_int_I2, started by the author with
+  run2_I2_test.py after run 1 ended and before R1 had been evaluated. 3bm fixes that the I2 run is made after R1
+  has been evaluated and that no further simulation run is made if R1-b is not met until the difference is located.
+  The launcher had no guard for this, which is a fault of the launcher. The I2 run is therefore outside the
+  conditions fixed for it. Its files (smoke check and fortnight, with both console logs) were staged by exact name
+  and hashed (b1report/r1_i2_inputs.sha256); none has been opened in the workspace. The launcher read the smoke
+  check's status, twin check and interface on the PC, as 3bm fixed.
+
+### Check R1: result
+b1report/rep_identity_eval.py (0756ded52448dacd, unchanged), output rep_identity.json (a22391beecadc3aa).
+- R1-a met: status complete, both twins healthy, Python 3.12.9, numpy 2.3.0, pandas 2.3.2, scipy 1.18.1.
+- R1-b not met: the repeat's results file has SHA-256 2defd0ab333e1965; N_off's is ec97d592f37e8edf.
+Check R1 is failed and stays failed.
+Reported, not judged:
+- N_off's own metadata, read here for the first time, give the same four versions and the same platform string. The
+  two metadata files agree in every field of provenance: the 90 code hashes of CH5-R18, the 8 input hashes
+  (g2b_engine.py, vr_config_week.py and the network file among them), both control modules with their paths, and
+  the options. They differ in the times, in C4's timing figures and in counts that follow from the results (C4's
+  deferred energy 1,431.4 against 1,363.3 kWh, for example).
+- 21 numeric columns are identical in all 20,160 logged minutes: both buildings' power, HVAC power and zone
+  temperature, the outdoor temperatures, the PV columns, the uncontrolled EV demand and the tariff. Both twins and
+  every exogenous series are therefore the same in the two runs.
+- The first difference is at minute 1446, in resp_base_kw (the responsive load before shedding), in the last
+  digit: largest absolute difference 4.5e-13 kW and largest relative difference 4.4e-16, in 4,952 minutes.
+- The first plan record that differs, with the timing fields removed, is that of t = 1455: tier AH's value is
+  126.53330729633602 in N_off and 126.53330729633603 in the repeat. 1,343 of the 1,440 plan records differ; 1,343
+  re-plans are solved in each run; the longest re-plan took 2.8 s in N_off and 4.6 s in the repeat, far below the
+  budget of 60 s.
+- The first difference of physical size is at minute 1485: the SBRC battery at -80.0 kW in N_off and -68.5 kW in
+  the repeat. From there 20,074 of the 20,160 rows differ, in 42 numeric columns and 8 text columns.
+
+Size of the difference in the chapter's quantities (b1report/rep_size.py, 7fe44a24fd6aa6b8, output rep_size.json,
+ae13e1360a065daa; written after R1 had been evaluated; descriptive; it judges nothing):
+
+| quantity | N_off (4 Dec) | repeat (15 Dec) | repeat minus N_off |
+|---|---|---|---|
+| S, kWh | 3,219.2 | 3,203.3 | -15.9 (-0.5 %) |
+| EV energy curtailed, kWh | 674.7 | 657.8 | -16.8 |
+| responsive load shed, kWh | 2,544.6 | 2,545.5 | +0.9 |
+| N216, minutes | 0 | 0 | 0 |
+| L, V | 219.20 | 219.21 | +0.01 |
+| cost at equal end state, $ | 28,170.31 | 28,172.86 | +0.009 % |
+| import, kWh | 247,931 | 247,861 | -70 |
+
+The smallest effect for N_off is 161.0 kWh, so the difference in S is about a tenth of it. The largest difference of
+S on one day is -12.5 kWh (day 5).
+
+### Where the difference comes from (evidence; not yet shown by a run)
+1. conda's history of myEnv (in b1report/myEnv_snapshot_2026-12-14.json) shows numpy 2.3.0 installed from
+   conda-forge, build py312h3647826_0, in the transaction that installed PyFMI, together with the MKL linear algebra
+   library (libblas, libcblas and liblapack in their mkl variants). The transaction of 8 Oct 2026 that installed
+   scipy 1.18.1 moved MKL to 2025.3.1. The history holds no later transaction and none that removes numpy.
+2. On 14 Dec at 15:47 pip replaced that numpy with 2.5.5 (3bl).
+3. restore_numpy_230.py then installed numpy 2.3.0 with pip. Its log shows the file
+   numpy-2.3.0-cp312-cp312-win_amd64.whl from PyPI, a build that carries its own OpenBLAS.
+4. numpy_build_check.py (cf20af7e457f5f02; it only reads), run by the author on 15 Dec at 21:53, output
+   b1report/numpy_build_check_pc_pypi.json (0c7e3d91e977dbd9): numpy 2.3.0 is installed by pip and uses OpenBLAS
+   0.3.29 (its own library file, kernel SkylakeX, 20 threads), while scipy uses MKL 2025.3 (mkl_rt.2.dll, 10
+   threads). conda's records of the environment hold no record of numpy; this is not explained, since pip does not
+   remove such records and conda's history shows no removal. The original package file
+   numpy-2.3.0-py312h3647826_0.conda is in C:\ProgramData\anaconda3\pkgs with the SHA-256 that conda-forge
+   published (76d6e28804ab7f9a), and its unpacked folder holds all 1,333 files unchanged.
+5. g2b_engine builds each responsive load's shape with np.interp, a 20-minute moving average by np.convolve, seeded
+   noise smoothed by np.convolve over 10 minutes, and np.std (read as text; the file is not imported or run).
+   resp_base_kw is the sum of these shapes.
+6. The numeric fingerprint of numpy_build_check.py (hashes of 15 fixed calculations) differs between the PC with the
+   PyPI build and the workspace (numpy 2.5.3, OpenBLAS with the Haswell kernel) in the two np.convolve stages and
+   what follows from them, the dot product, the matrix product, the least-squares solve and the exp, log and sin
+   stage. It is equal in the random numbers, np.interp, np.std, the matrix times vector product, the sums and the
+   cumulative sum. np.convolve's result in the last digit therefore depends on the linear algebra library and
+   kernel in use. This compares two OpenBLAS installations; it does not yet compare the conda-forge build.
+Reading: the repeat was made with another build of numpy 2.3.0 than N_off, with another linear algebra library; the
+responsive load then differs in the last digit, and the planner returns another solution from data that differ in
+the last digit. Not established: that the conda-forge build gives the results of 4 Dec again. Two other differences
+between the original and the repeat are not excluded until it does: the launcher's removal of PYTHONPATH, and the
+longer wall time.
+
+### Consequences
+- Made with the PyPI build: the repeat of diagnosis D-C on the PC (14 Dec, 18:52), run 1 and run 2 of 15 Dec.
+  Diagnosis D-C gave the same values under numpy 2.5.5 on the PC, under the PyPI build of 2.3.0 on the PC and in
+  the workspace, so its finding stands as recorded.
+- The comparator of check I2, F_int22b (7 Dec), was made before 14 Dec. A comparison of the I2 run of 15 Dec with it
+  would mix the interface with the build of numpy. The effect of the build alone on S is 15.9 kWh in the
+  configuration of N_off. It is not known for the integrated configuration, in which one HVAC event moved S by
+  216.7 kWh (3bm), more than check I2's margin of 172.4 kWh.
+- For the campaign build's specification (not specified here): the environment guard checks versions only
+  (ch6_guard.py: scipy; the launchers: numpy, pandas and scipy). It has to identify the build of numpy as well.
+
+### The original build is installed again (a change of the PC's environment, by the author)
+restore_numpy_original_build.py (f399e8338b0aadc9), delivered to Downloads\ch6_runs_2026-12-15 on 15 Dec. It stops
+without a change unless the environment is in the state of item 4 and no other Python of the environment is
+running. It then takes the fingerprint, removes pip's numpy, installs the package file of item 4 with
+`conda install -p <myEnv> --offline <file>` (a package file is installed as it is, without solving), and checks: numpy
+2.3.0 installed by conda with conda's record of the build; every installed file equal to the package's own file
+(files into which conda writes the environment's path are counted apart); no other record of conda added or
+removed; pandas 2.3.2, scipy 1.18.1, PyFMI and the OpenDSS interface import; a small milp solves. It takes the
+fingerprint again. If the installation or a check fails before conda has recorded numpy, it puts pip's numpy 2.3.0
+back and says so. Tested in the workspace with stand-ins for pip and conda (seven cases: success, conda fails, a
+check fails, pip cannot remove, an unexpected record, already installed, another Python running). The conda step
+itself could not be tested in the workspace; the script's own checks are its test on the PC.
+The author ran it on 15 Dec at 22:00 (log b1report/restore_numpy_original_build_log_pc.json, 8d5f80e7f0a8a08f). No
+other Python of the environment was running; the package file had the published SHA-256; pip removed its numpy;
+conda installed the package file and added the record numpy-2.3.0-py312h3647826_0 and no other; numpy 2.3.0,
+pandas 2.3.2 and scipy 1.18.1, PyFMI, the OpenDSS interface, numexpr and Bottleneck imported; the milp solved. The
+script then reported FAILED because one of the 1,333 files differed from the package's own:
+numpy/__pycache__/__config__.cpython-312.pyc. This was a fault of the script's order: it imported numpy for its
+checks before it compared the files. verify_numpy_restore.py (5e0f9d24678430c9; it only reads), run by the author
+at 22:08 (output b1report/verify_numpy_restore_pc.json, 144850c0bbbb011a), shows that numpy/__config__.py is the
+only file into which conda writes the environment's path (installed 5,082 bytes against 5,086 in the package), and
+that the differing .pyc carries the size and time of the installed __config__.py in its header, so Python compiled
+it from that file when the checks imported numpy. The environment is taken as restored to the build of 4 Dec.
+After the restore: numpy installed by conda, its linear algebra library MKL 2025.3 (mkl_rt.2.dll, 10 threads), the
+only library of that kind loaded (the PyPI build's OpenBLAS is gone). The fingerprint differs from the one taken
+under the PyPI build at 21:53 in six of its 15 stages: both np.convolve stages, the shape built from them, the
+matrix times vector and matrix times matrix products and the least-squares solve. On this PC, therefore,
+np.convolve's last digit depends on the build of numpy, which is the step at which resp_base_kw first differs.
+
+### Check R2: N_off made again under the original build (fixed here before the run is made)
+Condition: met by the paragraph above (the restore and its verification have been read in the workspace).
+Run: N_off again, from ch6_R1_B1_dev21, the command of 3bd with the label NoEnv_C5_dev21_off_rep2, giving
+DEV_C5_D7_NoEnv_C5_dev21_off_rep2. Launcher: run3_repeat_original_build.py (8e4d0ee0a05cbc5b), which is run 1's
+launcher with three changes: the label; a refusal to start unless numpy is installed by conda with conda's record
+numpy-2.3.0-py312h3647826_0 and without pip's library folder; and, at the end, the SHA-256 of the results file
+printed beside N_off's. It removes PYTHONPATH as run 1's launcher did, so that run 3 differs from run 1 in the build
+of numpy only. The author starts it as he started numpy_build_check.py (the environment's python.exe with the
+launcher's path). Tested on a stand-in build (identical, different, pip build, no record).
+Evaluation: b1report/rep_identity_eval.py, unchanged (0756ded52448dacd), with `--rep
+DEV_C5_D7_NoEnv_C5_dev21_off_rep2`.
+- R2-a: the repeat is valid (status complete, both twins healthy, the four versions of R1-a) and its console log
+  shows the launcher's line with numpy installed by conda.
+- R2-b: the repeat's results file has the SHA-256 of N_off's (ec97d592f37e...).
+If both are met: the build of numpy is shown to be the cause of R1's difference; the environment gives the results
+of 4 Dec again in this configuration; and the launcher's removal of PYTHONPATH and the wall time are shown to be
+without effect on this run. Simulation runs may then be made again. If R2-b is not met: the build is not the cause,
+or not the only one; no further simulation run is made; the next step is the same run started as the original was
+(PyCharm's run of run_ch6.py with PyCharm's PYTHONPATH), fixed in a new entry first.
+Reported, not judged: where the files first differ if they do; the plan records without timing; wall time; the
+fingerprint after the restore against the fingerprint before it.
+Limits: one configuration (HVAC lever off, no envelope). For integrated runs identity of two runs is not expected
+wherever a solve ends on a time limit, whatever the build (the reviewer's finding on wall-clock statements, 3bm).
+
+### The I2 run of 15 Dec
+Set aside unread. Proposed to the author on 15 Dec and not yet decided by him: after R2 is met, the I2 run is made
+again under the original build with a new label and judged by 3bm's marks and decision rule with i2_eval.py
+unchanged; the run of 15 Dec is read after that and reported as a description only. Until he decides, nothing of
+it is opened.
+
+### Standing
+A prompt of PyCharm to install or update a package in myEnv is declined (3bl). After a change of the environment,
+and before any run, the build of numpy is checked and not the version alone.
+
+### Not done
+No build. Check I2 is not evaluated. The campaign build is not specified. Part 1b and the deck are not changed.
+The author's choices A to D on the proposal of 15 Dec (review responses and the campaign build) are open.
+
 ## 4. Open design points
 - D-1. Tier B counts EV, load and PV energy lost but not storage losses. With a full battery under PV
   overvoltage the optimum cycles the battery to turn curtailed PV into losses (test T7: 71.3 kWh against

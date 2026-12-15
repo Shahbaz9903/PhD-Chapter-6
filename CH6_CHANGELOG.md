@@ -453,3 +453,11 @@ Nothing is edited in place after a tag.
   afternoon. The author's decisions: no dev23; a campaign build as a class of its own (wiring and records); an HVAC
   account and an arm with the HVAC lever off in Part 1b; interface I2 tested once; one earlier run made again after
   the restore of numpy. Checks R1 and I2 fixed before their runs, with their evaluation scripts. No new build.
+
+## Record (15 Dec 2026): CH6_RECORD.md 3bn
+- Check R1 failed: the repeat of N_off is valid and not identical (S 15.9 kWh lower; first difference at minute
+  1446 in the last digit of the responsive load). The numpy put back on 14 Dec was PyPI's build of 2.3.0 with its own
+  OpenBLAS; N_off was made with conda-forge's build with MKL. The author installed the original build again from
+  conda's cache on 15 Dec at 22:00 and it was verified. Corrections to 3bl and 3bm (PyCharm, not PowerShell; the
+  version was put back, not the build). Check R2 (N_off made again under the original build) fixed before its run.
+  The I2 run of 15 Dec was made before R1 was evaluated and is set aside unread. No new build.
