@@ -467,3 +467,9 @@ Nothing is edited in place after a tag.
   4 Dec, byte for byte (results file ec97d592f37e...); the build of numpy was the cause of R1's difference. One clause
   of R2-a (the launcher's line in the console log) could not be checked as written and is recorded as not checked.
   The I2 run is to be made again under that build with new labels and judged by the marks of 3bm. No new build.
+
+## Record (16 Dec 2026): CH6_RECORD.md 3bp
+- Check I2 met on the F pair under the original build of numpy: S +6.1 kWh against I1 (smallest effect 172.4), no
+  minute below 216 V, cost at equal end state -0.006 %, every re-plan a plan. The floors moved cuts from load shed
+  to EV curtailment. The I2 run of 15 Dec (PyPI build) read as a description of the build's effect. I2 becomes C5's
+  interface unless the N pair's I2 run, fixed here and made only if the author decides so, fails a mark. No new build.

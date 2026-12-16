@@ -3721,6 +3721,74 @@ writes its own lines there.
 No build. Check I2 is not evaluated. The campaign build is not specified. Part 1b and the deck are not changed.
 The author's choices A to D on the proposal of 15 Dec are open.
 
+## 3bp. Check I2 met on the F pair: interface I2 meets J1 to J5 against I1 under the original build of numpy; the N pair's I2 run fixed before it is run, for the author to decide (16 Dec 2026; development)
+
+### Run 4
+The author started run4_I2_original_build.py (on the PC with the SHA-256 fixed in 3bo, f09d206f31b59a41) on 16 Dec.
+Its own log (DEV_C5_D7_EnvF_C5_dev22_int_I2b_launcher.log) shows numpy 2.3.0, pandas 2.3.2 and scipy 1.18.1 without
+scipy-stubs, numpy installed by conda with the record numpy-2.3.0-py312h3647826_0 and without pip's library folder.
+Smoke check DEV_C5_smoke7_EnvF_C5_dev22_I2_smoke2: 13:52 to 14:03, status complete, both twins healthy, interface
+I2 (read for these only, as fixed). Fortnight DEV_C5_D7_EnvF_C5_dev22_int_I2b (F_I2b): 14:03 to 16:14. Files staged
+by exact name and hashed in b1report/i2b_inputs.sha256; the six files of F_int22b staged with them have the hashes
+recorded for it in dev22b_druns_inputs.sha256. Observed in hashing only, not read: the smoke check's results file has
+the SHA-256 of DEV_C5_smoke7_dev21_hvac_smoke's (5445f1c1ab15a321).
+
+### Check I2 (F pair): result
+b1report/i2_eval.py (85ddf8b18c62f99f, unchanged), `--pair F --i2 DEV_C5_D7_EnvF_C5_dev22_int_I2b`, output
+b1report/i2b_eval.json (4389d895db423522). Comparator F_int22b, made 6 Dec (16:37 to 19:05), before the change of
+numpy on 14 Dec.
+- J1 met: status complete, both twins healthy, the summary's interface "I2", all 1,343 solved plan records with
+  stage_detail, the four versions.
+- J2 met: no logged minute with a monitored bus below 216 V.
+- J3 met: S 3,454.3 kWh against 3,448.2 kWh (+6.1; the smallest effect is 172.4).
+- J4 met: cost at equal end state $28,122.03 against $28,123.63 (-0.006 %).
+- J5 met: every re-plan issued with a forecast returned a plan (1,343; the 97 without a forecast fall in the warm-up
+  day, t 0 to 1440, as in every run); none stopped at a later tier; the longest took 16.1 s.
+Reported, not judged:
+- S by component: EV energy curtailed 1,112.6 against 1,013.4 kWh (+99.2); responsive load shed 2,341.7 against
+  2,434.8 kWh (-93.1). The floors acted in 90 minutes on the EV limit (91.8 kWh) and 9 minutes on the
+  demand-response state (3.0 kWh). The plans' own current-step cuts: EV 199.2 kWh, shed 4.8 kWh.
+- S by day: equal to F_int22b's on days 1 to 8, 13 and 14; +12.3, -7.5, +0.7 and +0.7 kWh on days 9 to 12.
+- L 219.58 V in both. Stored energy at the end 3,042.7 against 3,029.1 kWh. Import 247,743 kWh in both (rounded).
+- The HVAC side file is identical to F_int22b's (the same planned events).
+- Import envelope: over in 3 minutes, by 1.04 kW at most and 0.040 kWh in all, in the step-down of day 9 (F_int22b:
+  1 minute, 0.13 kW). No 5-minute interval is over in either run.
+- Median re-plan 4.8 s (F_int22b 5.1 s).
+The stated expectation of 3bm (S at or above F_int22b's, by at most about the plans' own cuts of 287.5 kWh) holds:
++6.1 kWh. The floors moved cuts from load shed to EV curtailment and left the total nearly unchanged.
+Limits: one fortnight of development data, one run in each arm; as in 3bm, single differences of S on D of the order
+of tens of kWh occur between runs for reasons other than the change tested.
+
+### The I2 run of 15 Dec under the PyPI build (description only, as fixed in 3bo)
+i2_eval.py with `--i2 DEV_C5_D7_EnvF_C5_dev22_int_I2`, output b1report/i2_pypi_descriptive.json (393f2513385210b7).
+It judges nothing. Against run 4, the same configuration under the other build: S 3,453.3 kWh (-1.0); EV curtailed
+-13.1 and load shed +12.1 kWh; cost at equal end state $28,121.35; the longest re-plan 38.0 s. By day the two runs
+differ by up to 29.6 kWh (day 5), on days on which run 4 equals F_int22b. In this configuration on D the build of
+numpy alone moves S by days by more than interface I2 does, and leaves the fortnight's S within 1 kWh.
+
+### Decision
+By the rule of 3bm, I2 becomes C5's interface if J1 to J5 are all met, and, if the N pair's I2 run is made, only if
+it meets them too. The F pair meets them. Whether the N pair's run is made is the author's decision.
+Consequences for the campaign build (not specified here): the campaign code passes the plan with I2;
+docs/C5_INTEGRATED_DESIGN.md Sections 1 and 2.2, which say that EV curtailment and load shed are "not in the main
+arm", are to be changed with it.
+
+### The N pair's I2 run (fixed here before it is run; made only if the author decides so)
+Run 5: launcher run5_I2_pairN.py (22082810d345fe5b), run 4's launcher with one step: `--dev-c5 D7 --label
+NoEnv_C5_dev22_int_I2` with interface I2 and the integrated levers, without the envelope and the evening reserve
+(N_int22b2's command of 3bf with `--interface I2`), giving DEV_C5_D7_NoEnv_C5_dev22_int_I2. No smoke check (run 4's
+smoke check covers the code path). Tested on a stand-in build.
+Evaluation: i2_eval.py unchanged, `--pair N`, against N_int22b2 (made before 14 Dec); marks J1 to J5 of 3bm, with
+J3's smallest effect computed from N_int22b2's S.
+Expectation, stated and not a mark (3bm): without the envelope the plans' current-step cuts are small (9.2 kWh of EV
+in N_int22b2), so the I2 run is expected to equal the I1 run until the first re-plan whose current-step cut is not
+zero and to differ little after. N_int22b2 stopped once at a later tier (minute 18540, tier C kept from the tiers
+above); a stop of this kind does not fail J5, which asks for a plan from every re-plan with a forecast.
+
+### Not done
+No build. The campaign build is not specified. Part 1b and the deck are not changed. The author's choices A to D on
+the proposal of 15 Dec are open.
+
 ## 4. Open design points
 - D-1. Tier B counts EV, load and PV energy lost but not storage losses. With a full battery under PV
   overvoltage the optimum cycles the battery to turn curtailed PV into losses (test T7: 71.3 kWh against
