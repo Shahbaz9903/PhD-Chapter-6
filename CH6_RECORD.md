@@ -3789,6 +3789,57 @@ above); a stop of this kind does not fail J5, which asks for a plan from every r
 No build. The campaign build is not specified. Part 1b and the deck are not changed. The author's choices A to D on
 the proposal of 15 Dec are open.
 
+## 3bq. Check I2 met on the N pair as well: interface I2 is adopted as C5's interface (17 Dec 2026; development)
+
+### Run 5
+The author started run5_I2_pairN.py (on the PC with the SHA-256 fixed in 3bp, 22082810d345fe5b) on 16 Dec at 21:50,
+after 3bp had been committed and pushed. Its own log shows numpy 2.3.0, pandas 2.3.2 and scipy 1.18.1 without
+scipy-stubs, numpy installed by conda with the record numpy-2.3.0-py312h3647826_0 and without pip's library folder.
+DEV_C5_D7_NoEnv_C5_dev22_int_I2 (N_I2): 21:50 to 00:07 (136.6 min). Files staged by exact name and hashed in
+b1report/i2n_inputs.sha256; the six files of N_int22b2 staged with them have the hashes recorded for it in
+dev22b2_druns_inputs.sha256. The run reports one failure dump (at minute 18540, see below); its files are on the PC
+and have not been staged or read.
+
+### Check I2 (N pair): result
+b1report/i2_eval.py (85ddf8b18c62f99f, unchanged), `--pair N`, output b1report/i2n_eval.json (5f82f4ac8342133d).
+Comparator N_int22b2, made before the change of numpy on 14 Dec.
+- J1 met: status complete, both twins healthy, the summary's interface "I2", all 1,343 solved plan records with
+  stage_detail, the four versions.
+- J2 met: no logged minute with a monitored bus below 216 V.
+- J3 met: S 2,956.0 kWh in both runs (smallest effect 147.8).
+- J4 met: cost at equal end state $28,194.13 in both runs.
+- J5 met: every re-plan issued with a forecast returned a plan (1,343); one stopped at tier C with the plan of the
+  tiers above it kept (minute 18540, as in N_int22b2); the longest took 18.0 s.
+Reported, not judged:
+- N_I2's results file has the SHA-256 of N_int22b2's (4d23419fb5362ea1), and its HVAC side file has N_int22b2's. Its
+  plan records equal N_int22b2's with the timing fields removed, the stop at minute 18540 included. The floors acted
+  in no minute (EV and demand-response floor minutes 0): the plans' current-step cuts (EV 9.2 kWh in all, shed
+  0.0002 kWh) never exceeded what C4 applied by itself. Interface I2 therefore made no difference on D without the
+  envelope, as the expectation of 3bm and 3bp said it might.
+- The stop at minute 18540 recurs at the same minute and tier in a run made ten days later with the same build of
+  numpy, which supports the finding of diagnosis D-C (3bl) that it follows from the problem posed and HiGHS, and not
+  from the timing of the machine.
+- Two integrated runs on D (N_int22b2 and N_I2) are identical in their results, the planner's 60 s budget and
+  milp's 10 s cap notwithstanding: no re-plan reached a limit in either. 3bm's limit (identity is not expected where
+  a solve ends on a time limit) still stands.
+
+### Decision
+By the rule of 3bm, every I2 run made meets J1 to J5 (the F pair in 3bp, the N pair here). Interface I2 becomes C5's
+interface. Consequences for the campaign build (not specified here): the campaign code passes the plan with I2, and
+docs/C5_INTEGRATED_DESIGN.md Sections 1 and 2.2 are changed to say that EV curtailment and load shed are passed to C4
+as floors in the main arm.
+Limits: one development fortnight, one run per arm. On D the floors acted only with the envelope (90 EV minutes and 9
+demand-response minutes in F_I2b) and changed S by +6.1 and 0.0 kWh.
+
+### On the author's paste of 17 Dec
+The text pasted with "Run complete" is PyCharm's console of run 4 (16 Dec, smoke check end and fortnight start), not
+of run 3 or run 5. It holds no line bearing on the clause of R2-a recorded as not checked in 3bo, which stays as
+recorded.
+
+### Not done
+No build. The campaign build is not specified. Part 1b and the deck are not changed. The author's choices A to D on
+the proposal of 15 Dec are open.
+
 ## 4. Open design points
 - D-1. Tier B counts EV, load and PV energy lost but not storage losses. With a full battery under PV
   overvoltage the optimum cycles the battery to turn curtailed PV into losses (test T7: 71.3 kWh against

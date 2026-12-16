@@ -473,3 +473,8 @@ Nothing is edited in place after a tag.
   minute below 216 V, cost at equal end state -0.006 %, every re-plan a plan. The floors moved cuts from load shed
   to EV curtailment. The I2 run of 15 Dec (PyPI build) read as a description of the build's effect. I2 becomes C5's
   interface unless the N pair's I2 run, fixed here and made only if the author decides so, fails a mark. No new build.
+
+## Record (17 Dec 2026): CH6_RECORD.md 3bq
+- Check I2 met on the N pair: the run with I2 and no envelope is identical to N_int22b2 in its results (the floors
+  never acted). Every I2 run made meets J1 to J5, so interface I2 is adopted as C5's interface; the campaign build is
+  to pass the plan with I2 and the design document is to be corrected with it. No new build.
