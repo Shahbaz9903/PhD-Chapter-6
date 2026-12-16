@@ -3677,6 +3677,50 @@ and before any run, the build of numpy is checked and not the version alone.
 No build. Check I2 is not evaluated. The campaign build is not specified. Part 1b and the deck are not changed.
 The author's choices A to D on the proposal of 15 Dec (review responses and the campaign build) are open.
 
+## 3bo. Check R2 met: N_off made again under the original build of numpy is identical to the original, byte for byte; the I2 run to be made again under that build, fixed before it is run (16 Dec 2026; development)
+
+### Check R2: result
+Run 3: DEV_C5_D7_NoEnv_C5_dev21_off_rep2, started by the author on 16 Dec (metadata: 04:29 to 06:20, 111.6 min) with
+run3_repeat_original_build.py; the file on the PC has the SHA-256 fixed in 3bn (8e4d0ee0a05cbc5b). Files staged by
+exact name and hashed in b1report/r2_inputs.sha256. Evaluation b1report/rep_identity_eval.py (0756ded52448dacd,
+unchanged) with `--rep DEV_C5_D7_NoEnv_C5_dev21_off_rep2`, output b1report/rep2_identity.json (630c7e1c3b4872d2).
+- R2-b met: the results file has SHA-256 ec97d592f37e8edf..., that of N_off.
+- R2-a: the run is valid (status complete, both twins healthy, Python 3.12.9, numpy 2.3.0, pandas 2.3.2, scipy
+  1.18.1). Its second clause, that the console log shows the launcher's line with numpy installed by conda, cannot
+  be checked as written: the launcher prints its own lines to PyCharm's console and writes only the run's output to
+  the log file (3bn specified a check the launcher could not supply; a fault of the specification). What stands in
+  its place: the launcher on the PC has the recorded hash, and it refuses to start the run unless numpy is installed
+  by conda with the record numpy-2.3.0-py312h3647826_0 and without pip's library folder; the run was made. The clause
+  is recorded as not checked, not as met. The author has been asked for PyCharm's console text if he still has it.
+Reported, not judged: the plan records are equal with the timing fields removed (1,440 records, 1,343 solved in
+each); the metadata are equal except the run's name, the times and C4's timing figures; the longest re-plan took
+12.8 s (2.8 s in N_off).
+By the reading fixed in 3bn: the build of numpy is the cause of R1's difference; the environment gives the results
+of 4 Dec again in this configuration (HVAC lever off, no envelope); the launcher's removal of PYTHONPATH and the
+longer wall time are without effect on this run. Simulation runs may be made again. Check R1 stays failed.
+
+### The I2 run made again under the original build (fixed here before it is run; made only if the author agrees)
+Run 4: launcher run4_I2_original_build.py (f09d206f31b59a41), which is run 2's launcher with three changes: the
+labels EnvF_C5_dev22_I2_smoke2 and EnvF_C5_dev22_int_I2b; the refusal of run 3's launcher unless numpy is the
+conda-forge build; and its own lines written also to DEV_C5_D7_EnvF_C5_dev22_int_I2b_launcher.log beside it. The
+commands are otherwise those fixed in 3bm (build dev22, interface I2, the flexible envelope, the integrated levers).
+Tested on a stand-in build (valid sequence; refusal under a pip build).
+Evaluation: b1report/i2_eval.py unchanged (85ddf8b18c62f99f), `--pair F --i2 DEV_C5_D7_EnvF_C5_dev22_int_I2b`,
+against F_int22b (made 7 Dec, before the change of numpy on 14 Dec). Marks J1 to J5 and the decision rule of 3bm
+apply unchanged. The smoke run is read for its status, twin check and interface only, as in 3bm.
+After run 4 has been evaluated, the I2 run of 15 Dec (DEV_C5_D7_EnvF_C5_dev22_int_I2, PyPI build) is evaluated with
+the same script and `--i2 DEV_C5_D7_EnvF_C5_dev22_int_I2`, written to a separate output, and reported as a
+description only: its difference from run 4 is the effect of the build of numpy alone in the integrated
+configuration. It judges nothing.
+
+### Standing
+The record's own evidence for a launcher's environment check is the launcher's log file from now on; a launcher
+writes its own lines there.
+
+### Not done
+No build. Check I2 is not evaluated. The campaign build is not specified. Part 1b and the deck are not changed.
+The author's choices A to D on the proposal of 15 Dec are open.
+
 ## 4. Open design points
 - D-1. Tier B counts EV, load and PV energy lost but not storage losses. With a full battery under PV
   overvoltage the optimum cycles the battery to turn curtailed PV into losses (test T7: 71.3 kWh against

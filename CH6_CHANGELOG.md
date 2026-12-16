@@ -461,3 +461,9 @@ Nothing is edited in place after a tag.
   conda's cache on 15 Dec at 22:00 and it was verified. Corrections to 3bl and 3bm (PyCharm, not PowerShell; the
   version was put back, not the build). Check R2 (N_off made again under the original build) fixed before its run.
   The I2 run of 15 Dec was made before R1 was evaluated and is set aside unread. No new build.
+
+## Record (16 Dec 2026): CH6_RECORD.md 3bo
+- Check R2 met: N_off made again under the original conda-forge build of numpy 2.3.0 is identical to the run of
+  4 Dec, byte for byte (results file ec97d592f37e...); the build of numpy was the cause of R1's difference. One clause
+  of R2-a (the launcher's line in the console log) could not be checked as written and is recorded as not checked.
+  The I2 run is to be made again under that build with new labels and judged by the marks of 3bm. No new build.
