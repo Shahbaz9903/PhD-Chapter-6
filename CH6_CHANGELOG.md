@@ -509,3 +509,8 @@ Nothing is edited in place after a tag.
   ch6_environment.json; the summary keeps the lever counts; a failure or stop writes the exact inputs (.pkl); each
   chosen HVAC event carries its plan-time estimate; a fixed reference solve is timed at a run's start and end.
 - ch6_planner.py unchanged. Tests: test_ch6_b2.py (new); test_ch6_c5.py and test_ch6_campaign.py follow the changes.
+
+## Record (17 Dec 2026): CH6_RECORD.md 3bu
+- Build CH6-R1.B2 made (a1cd514); check K1 met (46 mock runtimes in each tree, no file differing); release zip
+  CH6-R1_B2.zip (7dc39336996bb8df); the launcher of checks K2 and K3 (run6_k2_k3.py, 87dc13e7e0e72cd5) and their
+  evaluation script. Two points for Part 1b found while building.

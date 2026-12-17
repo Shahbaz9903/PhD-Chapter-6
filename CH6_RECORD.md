@@ -3998,6 +3998,83 @@ Part 1b is revised and the author decides on its deposit.
 ### Not done
 Nothing built. The test hook has not been run on any of this.
 
+## 3bu. Build CH6-R1.B2 made as specified in 3bt; check K1 met; the launcher of K2 and K3 (17 Dec 2026; development)
+
+### What was built (commit a1cd514, pushed; local tag CH6-R1.B2, VERSION CH6-R1.B2)
+Files changed: run_ch6.py, ch6_c5_campaign.py, ch6_c5.py, ch6_hvac.py, ch6_guard.py, ch6_runs.py, ch6_fortnights.py,
+tools/build_release.py, docs/C5_INTEGRATED_DESIGN.md; new: ch6_environment.json, test_ch6_b2.py; tests changed:
+test_ch6_c5.py (the failure dump now writes a .pkl), test_ch6_campaign.py (the integrated levers, I2, D1W, C4RE).
+ch6_planner.py is unchanged (SHA-256 80846f36483f5f54...). g2b_engine.py is not touched.
+- W1: `--dev-c5 D7w1` (the driver's January period with `--weeks 1`); the planner's history keeps 15 days (cfg
+  stop_min as in D7, already 15 days for every non-smoke development key), the FMUs the January stop of 15 days.
+- W2: `--dev-c5 D25w1`; with `--pv-cap` other than off it takes the measured PV columns of src25_pv9 from
+  ch6_pv_columns_R1.json (buses 11, 12 and 17). Its summary records the stand-ins: the 7 MVA import gains, and no
+  inverter check. Only D25w1 takes them: smoke25 and every existing key are unchanged.
+- W3: ch6_c5_campaign: interface I2 by default for the planner arms (the variants of the interface block keep their
+  own); C5 gets the PV cap as a planner lever (its cell's PV gain and measured PV columns) and, unless its variant is
+  `hvac_off`, the HVAC lever with the registered surface and profiles (campaign_c5 passes their paths and hashes as
+  dev_c5 does), with the cell's building gains at 9 and 25 MVA. The gains of those cells are read from the fit that
+  Part 1b Section 9 registers (ch6_import_gains_cells_R1.json, not computed yet): minus the coefficient of
+  pv_total_kw, and the coefficients of sbrc_bldg_kw and ent1_bldg_kw, as ch6_import_gains takes them at 7 MVA. The arm
+  C4RE: C4R's kept setting (ch6_c4r) installed below the envelope's minute hook, planner never on, at C4R's target.
+- W4: window D1W (2 to 8 Jan) in ch6_fortnights; the driver runs it as one week of D's period; the planner's history
+  keeps D's length. Phase 1's D is unchanged.
+- W5: the design document's Sections 1, 2 (table) and 2.2 now say what reaches the plant and what was exercised on D.
+- R1: the metadata of a development run gets a "ch6" block (version, commit, manifest hash, planner hash, the options
+  as given, the environment with numpy's installer and conda record, the reference solves); a campaign run's block
+  gains the planner hash, the environment and, for C4RE, C4R's record.
+- R2: ch6_environment.json fixes Python 3.12.9, numpy 2.3.0, pandas 2.3.2, scipy 1.18.1, numpy installed by conda,
+  conda record numpy-2.3.0-py312h3647826_0.json; tools/build_release.py writes it into the manifest's "requires"; the
+  guard refuses any difference, and refuses pip's numpy.libs folder beside numpy. Manifests built before B2 (scipy
+  only) are checked as before.
+- R3: the install record joins the summary without replacing a key; a key the summary has is kept as
+  "install_<key>".
+- R4: a failure or stop dump writes the .pkl of the planner's exact inputs (static record and dynamic inputs) beside
+  the .npz and .json, as plan and pass-1 dumps already did. The spec of 3bt said "the arrays passed to milp or
+  linprog"; the planner rebuilds those arrays from these inputs exactly (diagnosis D-C, 3bl), and this keeps
+  ch6_planner.py unchanged.
+- R5: each chosen HVAC event in a plan record carries "estimate": dP, band, onset and the payback energy (up, down,
+  mid) of the candidate as the plan used it. Per-stage solver status, method and time-limit status were already in
+  stage_detail. Not done: the interior point's crossover (review L3) is not recorded, because that needs a change
+  to ch6_planner.py, which this build does not make.
+- R6: before and after the run, one fixed linear programme (seeded; 4,000 columns, 3,000 rows; dual simplex) is
+  solved and timed; both times go to the summary and the metadata. The spec of 3bt said "one dumped state of D,
+  shipped with the build"; a seeded programme needs no shipped file and measures the same thing (the PC's speed).
+
+### Points for the revision of Part 1b found while building
+- The mechanism arm planner_alone is defined for interface I1 only (ch6_c5 refuses it otherwise); under the I2 default
+  it keeps I1.
+- 3bt gives the HVAC lever and the PV cap to C5 only. C5-NV (the planner without its voltage rows) then differs from C5
+  in its levers as well as its rows; whether C5-NV gets them too is for Part 1b.
+
+### Check K1 (workspace)
+Script b1report/k1_identity.py, final SHA-256 782e2dcfab83d811. Both trees carry dev22's copies of test_ch6_c5.py,
+test_ch6_hvac.py and test_ch6_pvcap.py (the dev22 tree is a worktree of 4819883; the B2 tree the build's files with
+those three replaced), so the same mock runs are made; every C5Runtime the tests create is registered and its plan
+records, summary, history record and HVAC side file written after each test (37 test functions).
+Result (k1_identity.json, 05cf0b254c78e20d): 46 runtimes compared in each tree; of their files, 100 equal byte for byte
+and 48 equal once the timing fields and B2's "estimate" field are removed; none differs; none is present in one tree
+only. One test fails under B2, as expected: dev22's copy of the failure-dump test expects no .pkl, which B2 writes
+(R4); it stops before its third runtime, so its 9 files are listed and not compared. K1 is met.
+Disclosed: the script's first comparison (k1_identity_first.json, 26a9a2c0db58ec94, script 52e8e671ec8223bb) gave
+"not passed" with no file differing, because it counted the runtimes of that expected failure (49 against 48). The
+count was corrected to leave that test out, as its files already were, and the comparison made again on the same
+captures. Before that, the script was changed once, before any comparison was made, to list and not compare the
+files of the expected failure.
+The full test hook passed on the build's commit (test_ch6_b2: 23 checks; test_ch6_campaign: 1,676).
+
+### Checks K2 and K3 (fixed in 3bt), made with
+Launcher run6_k2_k3.py (87dc13e7e0e72cd5), which installs the build from CH6-R1_B2.zip (SHA-256 7dc39336996bb8df; manifest 02fc318fb1077a0b, 158 files) into
+Downloads\ch6_R1_B2 if that folder is not there, then makes K2 (`--dev-c5 D7w1 --label NoEnv_C5_B2_I2_w1` with N_I2's
+options) and K3 (the same with `--envelope flexible --evening-reserve on`, label EnvF_C5_B2_I2_w1). Evaluation
+b1report/k23_eval.py (eb2e3b2da46613d8), tested on stand-in pairs (identical; differing from re-plan 1455; refusal to
+overwrite). It also requires the B2 run's metadata to show version CH6-R1.B2, the planner hash 80846f36483f5f54 and
+the conda build of numpy. Observed while testing it, reported and not judged: the first weeks of F_int22b (I1) and
+F_I2b (I2) are identical, so the floors first acted after 8 Jan.
+
+### Not done
+No campaign run. Part 1b is not revised; the calibrations of its Section 9 are not computed.
+
 ## 4. Open design points
 - D-1. Tier B counts EV, load and PV energy lost but not storage losses. With a full battery under PV
   overvoltage the optimum cycles the battery to turn curtailed PV into losses (test T7: 71.3 kWh against
