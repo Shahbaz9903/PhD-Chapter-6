@@ -117,6 +117,159 @@ def test_event_estimate():
        and ev[0]["start_step"] == 0 and ev[1]["start_step"] == 4, "the chosen events and their estimates")
 
 
+def test_measured_pv_columns():
+    """W2, W3: the measured PV columns are read by bus name into the matrix's bus order, and the runtime takes them."""
+    import ch6_c5
+    import ch6_kmap
+    import test_ch6_pvcap as TP
+    import test_ch6_vmodel as TV
+    rec = json.load(open(CC.PV_COLUMNS_FILE))["cells"]["src25_pv9"]["pv_k"]
+    kb = list(ch6_kmap.load(ch6_kmap.k_file(25, 9))["buses"])
+    pk = CC.measured_pv_k("src25_pv9", kb)
+    ok(sorted(pk) == ["11", "12", "17"] and all(
+        pk[b][i] == rec[b]["v_per_kw"][rec[b]["bus_order"].index(x)] for b in pk for i, x in enumerate(kb)),
+       "each value by bus name")
+    rev = list(reversed(kb))
+    pr = CC.measured_pv_k("src25_pv9", rev)
+    ok(all(pr[b] == list(reversed(pk[b])) for b in pk), "another bus order gives the same values by name")
+    ok(CC.measured_pv_k("src7_pv1", kb) is None and CC.measured_pv_k("src9_pv1", kb) is None,
+       "no measured columns where check P2 passed")
+    tmp = tempfile.mkdtemp()
+    try:
+        bad = os.path.join(tmp, "bad.json")
+        json.dump({"cells": {"x": {"pv_k": {"11": {"bus_order": ["2"], "v_per_kw": [0.1]}}}}}, open(bad, "w"))
+        try:
+            CC.measured_pv_k("x", kb, bad)
+            ok(False, "a column that does not cover the matrix's buses is refused")
+        except ValueError:
+            ok(True, "")
+        eng = TV._write(tmp, "eng.py", TV.FAKE_ENGINE)
+        cfg = {"engine_path": eng, "s": [0.0295] * 8 + [0.0351], "curve_v": list(TV.CURVE),
+               "k_file": ch6_kmap.k_file(25, 9), "switch_on_min": 0, "target_v": 222.0, "stop_min": 1440,
+               "time_budget_s": 30.0, "backoffs": {"lead_edges_h": [0, 1, 4, 24, 48], "tod_edges_h": [0, 6, 12, 18, 24],
+                                                   "beta_lo": [[1.0] * 4] * 4, "beta_hi": [[1.0] * 4] * 4},
+               "pv_cap": {"mode": "plan"}, "import_gain_pv": 0.98, "pv_k": pk}
+        rt = ch6_c5.C5Runtime(TP.make_cosim(), cfg)
+        ok(rt.kpv_src == {"11": "measured (pv_k)", "12": "measured (pv_k)", "17": "measured (pv_k)"}
+           and all(abs(rt.Kpv[:, j] - pk[b]).max() == 0.0 for j, b in enumerate(["11", "12", "17"])
+                   if [rt.units[i]["bus"] for i in rt.pv_u][j] == b),
+           "the runtime uses the measured columns (%s)" % rt.kpv_src)
+    finally:
+        import shutil
+        shutil.rmtree(tmp)
+
+
+def _stand_in(tmp, res, eng, seen):
+    """A stand-in for the Chapter 5 driver: binds the run-time layer on a stand-in engine and writes the metadata."""
+    import datetime
+    import test_ch6_pvcap as TP
+
+    class G:
+        @staticmethod
+        def load_manifest():
+            return {"inputs": {"Fb_Lookup_Table_v5.xlsx": {"sha256": "x"}}}
+
+        @staticmethod
+        def input_path(name, m):
+            return eng if name == "g2b_engine.py" else os.path.join(tmp, name)
+    r5 = types.SimpleNamespace()
+    cos = TP.make_cosim()
+    cos.OUTPUT_DIR = res
+    r5.load_module = lambda name, path: cos
+    r5.perturbed_k = lambda *a, **k: None
+
+    def main():
+        m = r5.load_module("g2b_engine", eng)
+        sys.modules["g2b_engine"] = m
+        seen["tou"] = m.BESSController.tou_step
+        seen["argv"] = list(sys.argv)
+        tag = r5.run_tag()
+        json.dump({"run": tag, "started": datetime.datetime.now().isoformat(timespec="seconds"), "status": "complete",
+                   "twin_check": {"fmu_dead": {"a": False}, "frozen_from": None}},
+                  open(os.path.join(res, tag + "_meta.json"), "w"))
+        open(os.path.join(res, tag + "_results.csv"), "w").write("minute\n")
+        return 0
+    r5.main = main
+    return G, r5
+
+
+def test_runner_end_to_end():
+    """The runner's B2 paths driven end to end on a stand-in driver: dev_c5 D7w1 and D25w1 (measured PV columns, the
+    metadata block), and campaign_c5 for C4RE (C4R's schedule wrapped by the run-time layer; the run's state) and for
+    C5 at 25 MVA (I2, the PV cap with measured columns, HVAC off in its variant)."""
+    import contextlib
+    import io
+    import shutil
+    import ch6_state
+    import test_ch6_campaign as TC
+    import test_ch6_vmodel as TV
+    if run_ch6.R18 not in sys.path:                     # as the real load_ch5 does
+        sys.path.insert(0, run_ch6.R18)
+    tmp = tempfile.mkdtemp()
+    saved = (run_ch6.load_ch5, ch6_guard.sha256, list(sys.argv), CC.BACKOFFS_FILE, CC.GAINS_CELLS_FILE, CC.EXPORT_FILE,
+             CC.QGUARD_FILE, sys.modules.get("g2b_engine"))
+    try:
+        res = os.path.join(tmp, "OpenDSS_CSV_Exports", "results")
+        os.makedirs(res)
+        eng = TV._write(tmp, "g2b_engine.py", TV.FAKE_ENGINE)
+        seen = {}
+        run_ch6.load_ch5 = lambda: _stand_in(tmp, res, eng, seen)
+        ch6_guard.sha256 = lambda p: "m" * 64 if p.endswith(ch6_guard.MANIFEST) else saved[1](p)
+        man = {"version": "CH6-R1.B2.1", "git_commit": "a" * 40}
+        with contextlib.redirect_stdout(io.StringIO()):
+            for which, pvcap in (("D7w1", "plan"), ("D25w1", "plan")):
+                rc = run_ch6.dev_c5(which, "t", interface="I2", pv_cap=pvcap, man=man, options={"x": 1})
+                tag = "DEV_C5_%s_t" % which
+                meta = json.load(open(os.path.join(res, tag + "_meta.json")))
+                summ = json.load(open(os.path.join(res, tag + "_c5_summary.json")))
+                ok(rc == 0 and seen["argv"][-2:] == ["--weeks", "1"] and meta["ch6"]["dev_key"] == which
+                   and meta["ch6"]["version"] == "CH6-R1.B2.1" and meta["ch6"]["options"] == {"x": 1}
+                   and meta["ch6"]["planner_sha256"] == run_ch6.planner_sha256()
+                   and set(meta["ch6"]["reference_solve"]) == {"start", "end"}, "%s: the run and its metadata" % which)
+                cols = summ["pv_cap"]["columns"]
+                if which == "D25w1":
+                    ok(cols == {"11": "measured (pv_k)", "12": "measured (pv_k)", "17": "measured (pv_k)"}
+                       and summ["cell_stand_ins"] is not None, "D25w1: measured PV columns, stand-ins recorded")
+                else:
+                    ok(all(v.startswith("battery column") for v in cols.values()) and "cell_stand_ins" not in summ,
+                       "D7w1: the battery columns, as dev22")
+                ok(summ["interface"] == "I2" and "install_interface" in summ and "install_pv_cap" in summ,
+                   "%s: the summary keeps the runtime's keys" % which)
+            files = TC.calib_files(tmp)
+            CC.BACKOFFS_FILE, CC.GAINS_CELLS_FILE, CC.EXPORT_FILE, CC.QGUARD_FILE = files[0], files[1], files[2], files[5]
+            sel = {"C4R": {"setting": 2, "target": 220}, "C4": {"target": 220}, "C5": {"setting": 1, "target": 222}}
+            json.dump(sel, open(os.path.join(res, run_ch6.SELECTION), "w"))
+            a = types.SimpleNamespace(part1b_deposited="t", part2_deposited="t", attempt=1)
+            r = dict(ch6_runs.by_name()["CH6R1_C4E_pv1_src7_D_uvsel_env_flexible"], arm="C4RE", name="TEST_C4RE")
+            rc = run_ch6.campaign_c5(r, a, man)
+            tag = ch6_runs.file_tag(r, 220, 1)
+            meta = json.load(open(os.path.join(res, tag + "_meta.json")))
+            inner = [c.cell_contents for c in (seen["tou"].__closure__ or ()) if callable(c.cell_contents)]
+            ok(rc == 0 and meta["ch6"]["c4r"]["setting"] == 2 and [f.__name__ for f in inner] == ["c4r_step"],
+               "C4RE: C4R's schedule is installed first and wrapped by the run-time layer")
+            ok(ch6_state.latest(r, res, sel)[0] == "complete"
+               and ch6_state.latest(r, res, dict(sel, C4R={"setting": 3, "target": 220}))[0].startswith("C4R schedule"),
+               "C4RE: its state, with C4R's setting checked")
+            r = dict(ch6_runs.by_name()["CH6R1_C5_pv9_src25_D_uv222"], variant="hvac_off", name="TEST_C5_25")
+            rc = run_ch6.campaign_c5(r, a, man)
+            tag = ch6_runs.file_tag(r, 222, 1)
+            meta = json.load(open(os.path.join(res, tag + "_meta.json")))
+            summ = json.load(open(os.path.join(res, tag + "_c5_summary.json")))
+            ok(rc == 0 and summ["interface"] == "I2" and summ["hvac"] is None
+               and summ["pv_cap"]["columns"] == {"11": "measured (pv_k)", "12": "measured (pv_k)", "17": "measured (pv_k)"}
+               and meta["ch6"]["c5"]["pv_cap"] is True and meta["ch6"]["c5"]["hvac"] is False
+               and meta["ch6"]["planner_sha256"] == run_ch6.planner_sha256() and meta["ch6"]["c4r"] is None,
+               "C5 at 25 MVA: I2, the PV cap with measured columns, HVAC off in its variant")
+    finally:
+        (run_ch6.load_ch5, ch6_guard.sha256, sys.argv[:], CC.BACKOFFS_FILE, CC.GAINS_CELLS_FILE, CC.EXPORT_FILE,
+         CC.QGUARD_FILE) = saved[:7]
+        if saved[7] is None:
+            sys.modules.pop("g2b_engine", None)
+        else:
+            sys.modules["g2b_engine"] = saved[7]
+        shutil.rmtree(tmp)
+
+
 def test_campaign_hook_arms():
     """W3: C4RE beside C4E."""
     ok(CC.HOOK_ARMS == ("C4E", "C4RE") and "C4RE" in ch6_runs.PLANNER_RUN_ARMS and ch6_runs.sel_key("C4RE") == "C4R",

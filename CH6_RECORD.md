@@ -4075,6 +4075,40 @@ F_I2b (I2) are identical, so the floors first acted after 8 Jan.
 ### Not done
 No campaign run. Part 1b is not revised; the calibrations of its Section 9 are not computed.
 
+## 3bv. Build CH6-R1.B2 reviewed again at the author's request: two errors found and corrected in CH6-R1.B2.1; K2 and K3 to be made with B2.1; B2's zip and launcher withdrawn unused (18 Dec 2026; development)
+
+The author asked (18 Dec, 02:16 AEDT) for the build to be checked again. The checks of 3bu (K1 and the test hook)
+exercise the run-time layer and the configuration functions, not the runner's new paths from start to end. The
+review drove those paths on a stand-in Chapter 5 driver (no engine): dev_c5 for D7w1 and D25w1, and campaign_c5 for
+C4RE and for C5 at 25 MVA. It found two errors. Neither touches K2 or K3 (D7w1 at 7 MVA, no C4RE).
+1. W2 and W3, the measured PV columns. ch6_pv_columns_R1.json stores each column as {"bus_order": [...],
+   "v_per_kw": [...]}; both new paths passed that record to the planner as if it were a list of values, so a D25w1
+   run with the PV cap, and any campaign C5 run at 25 MVA, would have stopped at start ("could not convert string to
+   float: 'bus_order'"). test_ch6_campaign compared only the buses' names and took the columns out before building the
+   runtime, so it did not see it. Corrected: ch6_c5_campaign.measured_pv_k reads each value by bus name into the
+   matrix's bus order and refuses a column that does not cover the matrix's buses; both paths use it.
+2. W3, the arm C4RE. campaign_c5 installed C4R's schedule after the run-time layer had wrapped the engine's battery
+   schedule (ch6_c5 keeps the schedule it finds and wraps it), so C4R's schedule replaced the wrapper. Corrected: C4R's
+   schedule is installed first, as in the drop A path, and the run-time layer wraps it.
+Also changed in the same review:
+3. ch6_state treats C4RE as a hook arm: no planner setting is asked of it, and C4R's setting in its metadata is
+   checked against the selection, as for C4R (before, a C4RE run would have been read without that check).
+4. The metadata of C4 and C4R campaign runs also records the environment (R1 asked it of every run; 3bu gave it to the
+   planner arms only).
+Tests: test_ch6_b2.py gains test_measured_pv_columns (values by bus name, another bus order, refusal, the runtime
+using the columns) and test_runner_end_to_end (the four paths above on the stand-in driver, with the metadata block,
+the summary keys, C4R's schedule wrapped and the C4RE run's state); 37 checks. The end-to-end test fails on B2's code
+with error 1. test_ch6_campaign now checks the columns' values and builds the runtime with the PV cap and pv_k on a
+stand-in with PV.
+K1 stands for B2.1: the files it compared (ch6_c5.py, ch6_hvac.py, ch6_planner.py) are unchanged since K1; the
+corrections are in run_ch6.py, ch6_c5_campaign.py and ch6_state.py.
+B2's zip (CH6-R1_B2.zip, in Downloads) and run6_k2_k3.py were delivered on 18 Dec and not run; both are withdrawn and
+left on the PC unchanged. Checks K2 and K3 of 3bt are made with B2.1 instead, with the same commands, comparators and
+marks; b1report/k23_eval.py now requires the version CH6-R1.B2.1 (SHA-256 a25595a5baebafe7). The launcher and the
+zip's hash are recorded in the next entry, before the runs.
+The review of the author's question on time: of the four hours, about three were the two test hooks and the mock
+comparison of K1; the runner's paths were not driven end to end before delivery, which is where both errors lay.
+
 ## 4. Open design points
 - D-1. Tier B counts EV, load and PV energy lost but not storage losses. With a full battery under PV
   overvoltage the optimum cycles the battery to turn curtailed PV into losses (test T7: 71.3 kWh against

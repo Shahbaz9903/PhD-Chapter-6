@@ -307,9 +307,10 @@ def dev_c5(which, attempt_label, interface="I1", width_mult=1.0, reference="idle
             cfg["pv_cap"].update({"window_h": [10.0, 14.0], "frac": 0.5})
         cfg["import_gain_pv"] = g_pv
         if which in DEV_PV_K:                                    # B2 (3bt W2): the measured PV columns of the cell
-            with open(PV_COLUMNS_FILE, "r", encoding="utf-8") as f:
-                pvc = json.load(f)["cells"][DEV_PV_K[which]]
-            cfg["pv_k"] = {str(b): list(v) for b, v in pvc["pv_k"].items()}
+            import ch6_c5_campaign
+            pk = ch6_c5_campaign.measured_pv_k(DEV_PV_K[which], ch6_kmap.load(cfg["k_file"])["buses"], PV_COLUMNS_FILE)
+            if pk:
+                cfg["pv_k"] = pk
     if hvac:
         import ch6_hvac_profiles
         cfg["hvac"] = {"surface": str(ch5_guard.input_path("Fb_Lookup_Table_v5.xlsx", man5)),
@@ -517,11 +518,11 @@ def campaign_c5(r, a, man):
             if os.path.normcase(os.path.abspath(mod.OUTPUT_DIR)) != os.path.normcase(os.path.abspath(out_dir)):
                 print("[ch6] ABORT: the engine writes to %s, not %s" % (mod.OUTPUT_DIR, out_dir))
                 raise SystemExit(2)
+            if c4r_params is not None:          # C4R's schedule first, so that the run-time layer wraps it (it keeps
+                holder["c4r"] = dict(ch6_c4r.install(mod, c4r_params), setting=c4r_setting)   # the schedule it finds)
             rt = ch6_c5.C5Runtime(mod, cfg)
             holder["rt"] = rt
             holder["rec"] = rt.install(ch5_adapter)
-            if c4r_params is not None:
-                holder["c4r"] = dict(ch6_c4r.install(mod, c4r_params), setting=c4r_setting)
             if env is not None:
                 import ch6_envelope
                 hk = ch6_envelope.EnvelopeHook(mod, rt.env, gains=cfg["import_gain"], margin_kw=float(env["margin_kw"]))
@@ -743,7 +744,7 @@ def main():
                            "matrix_name": r["name"], "arm": r["arm"], "block": r["block"],
                            "window": r["window"], "target_v": target, "stage": ch6_runs.stage(r) or ch6_runs.stage2(r),
                            "attempt": a.attempt,
-                           "c4r": c4r_rec, "ch5_args": argv,
+                           "c4r": c4r_rec, "ch5_args": argv, "environment": ch6_guard.environment(),   # B2 (3bt R1)
                            "selection_used": {k: selection.get(k) for k in ("C4", "C4R") if k in selection}}
             with open(mpath, "wb") as f:
                 f.write((json.dumps(meta, indent=1, default=str) + "\n").encode("utf-8"))

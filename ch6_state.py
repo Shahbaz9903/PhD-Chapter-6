@@ -46,7 +46,7 @@ def _one(r, out_dir, tag, attempt, setting):
             return "results file missing"
         if c6.get("matrix_name") != r["name"] or c6.get("attempt", 1) != attempt:
             return "no Chapter 6 record in the metadata"
-        if r["arm"] == "C4R" and (c6.get("c4r") or {}).get("setting") != setting:
+        if r["arm"] in ("C4R", "C4RE") and (c6.get("c4r") or {}).get("setting") != setting:   # C4RE: B2
             return "C4R schedule record missing or of another setting"
         if r["arm"] in ch6_runs.PLANNER_RUN_ARMS:
             sp = os.path.join(out_dir, tag + "_c5_summary.json")
@@ -57,9 +57,9 @@ def _one(r, out_dir, tag, attempt, setting):
                     dis = json.load(f).get("disabled")
             except Exception:
                 return "C5 summary unreadable"
-            if dis and r["arm"] != "C4E":                 # registration Part 1b Section 3, validity
+            if dis and r["arm"] not in ("C4E", "C4RE"):    # registration Part 1b Section 3, validity
                 return "planner disabled: %s" % dis
-            if r["arm"] != "C4E" and (c6.get("c5") or {}).get("setting") != setting:
+            if r["arm"] not in ("C4E", "C4RE") and (c6.get("c5") or {}).get("setting") != setting:
                 return "C5 record missing or of another setting"
         tw = meta.get("twin_check", {})
         if any(tw.get("fmu_dead", {"x": True}).values()) or tw.get("frozen_from", 0) is not None:
@@ -75,7 +75,7 @@ def latest(r, out_dir, selection):
     setting = None
     try:
         target = int(selection[ch6_runs.sel_key(r["arm"])]["target"]) if r["target"] == "sel" else int(r["target"])
-        if r["arm"] == "C4R":
+        if r["arm"] in ("C4R", "C4RE"):                 # C4RE (B2): C4R's kept setting below the hook
             setting = (int(r["variant"][len("setting"):]) if r["variant"].startswith("setting")
                        else int(selection["C4R"]["setting"]))
         elif r["arm"] in ("C5", "C5NV"):

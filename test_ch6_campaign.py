@@ -27,6 +27,7 @@ import ch6_runs                # noqa: E402
 import ch6_select              # noqa: E402
 import ch6_state               # noqa: E402
 import run_ch6                 # noqa: E402
+import test_ch6_pvcap as TP    # noqa: E402
 
 # B2 (3bt W3): the HVAC lever's inputs as campaign_c5 passes them (paths are not opened by config)
 HVAC_CFG = {"surface": "Fb_Lookup_Table_v5.xlsx", "surface_sha256": "s" * 64, "profiles": "ch6_hvac_payback_R1.json",
@@ -181,6 +182,11 @@ def test_config_every_run(tmp):
            and (cfg.get("pv_cap") in (None, {"mode": "plan"})) and meta["pv_cap"] == integ,
            "%s: B2, the PV cap and the HVAC lever for C5 (HVAC off in its variant)" % r["name"])
         if integ and int(r["src"]) == 25:
+            pvf = json.load(open(CC.PV_COLUMNS_FILE))["cells"]["src25_pv9"]["pv_k"]
+            kb = ch6_kmap.load(ch6_kmap.k_file(25, 9))["buses"]
+            want_pk = {b: [pvf[b]["v_per_kw"][pvf[b]["bus_order"].index(x)] for x in kb] for b in pvf}
+            ok(cfg.get("pv_k") == want_pk and all(len(v) == len(kb) for v in cfg["pv_k"].values()),
+               "%s: B2, the measured PV columns by bus name in the matrix's order" % r["name"])
             ok(sorted(cfg.get("pv_k", {})) == ["11", "12", "17"] and cfg["import_gain_pv"] == 0.98
                and cfg["hvac"]["import_gain"] == [0.75, 0.72], "%s: B2, the cell's PV columns and gains" % r["name"])
         if integ and (int(r["src"]), int(r["pv"])) == (7, 1):
@@ -243,8 +249,10 @@ def test_config_every_run(tmp):
         c["engine_path"] = eng
         if "perfect" in c:
             c.pop("perfect")
-        for k in ("hvac", "pv_cap", "pv_k", "import_gain_pv"):   # B2: their own tests build those levers
+        for k in ("hvac",):                                       # B2: the HVAC lever has its own tests
             c.pop(k, None)
+        if "pv_cap" in c:
+            cos = TP.make_cosim()                                 # B2: a stand-in with PV, for the PV cap and pv_k
         rt = ch6_c5.C5Runtime(cos, c)
         ok(rt.switch_on == cfg["switch_on_min"] and rt.interface == cfg["interface"], "%s: the runtime takes it" % r["name"])
     ok(made == sum(1 for r in ch6_runs.matrix() if r["phase"] == 2 and r["arm"] in ("C5", "C5NV", "C4E")) - 2,

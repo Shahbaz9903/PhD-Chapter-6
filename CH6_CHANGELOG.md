@@ -514,3 +514,11 @@ Nothing is edited in place after a tag.
 - Build CH6-R1.B2 made (a1cd514); check K1 met (46 mock runtimes in each tree, no file differing); release zip
   CH6-R1_B2.zip (7dc39336996bb8df); the launcher of checks K2 and K3 (run6_k2_k3.py, 87dc13e7e0e72cd5) and their
   evaluation script. Two points for Part 1b found while building.
+
+## CH6-R1.B2.1 (18 Dec 2026): two errors of B2 corrected (CH6_RECORD.md 3bv)
+- The measured PV columns are read by bus name into the matrix's bus order (ch6_c5_campaign.measured_pv_k), for D25w1
+  and for campaign C5 runs at 25 MVA; B2 passed the stored records as values and such a run would have stopped.
+- C4RE: C4R's schedule is installed before the run-time layer wraps the battery schedule (B2 installed it after,
+  replacing the wrapper). ch6_state checks C4R's setting for C4RE and asks no planner setting of it.
+- The metadata of C4 and C4R campaign runs also records the environment.
+- test_ch6_b2.py: the measured columns and the runner's new paths end to end on a stand-in driver (37 checks).

@@ -186,11 +186,24 @@ def pv_lever(src, pv):
         g = float(ch6_import_gains.pv_gain())
     else:
         g = _plausible(round(-float(cell_fit(src, pv)["pv_total_kw"]), 3), "the PV gain of %s" % cell)
-    cols = _json(PV_COLUMNS_FILE, "the measured PV columns (check P2)")["cells"].get(cell)
+    return g, measured_pv_k(cell, ch6_kmap.load(ch6_kmap.k_file(int(src), int(pv)))["buses"])
+
+
+def measured_pv_k(cell, buses, path=None):
+    """B2 (3bt W2, W3): pv_k for C5 ({bus: V/kW in the matrix's bus order}) from ch6_pv_columns_R1.json, where each
+    measured column is stored as {"bus_order": [...], "v_per_kw": [...]}; None where the cell has none (check P2
+    passed). Each value is taken by bus name, never by position."""
+    cols = _json(path or PV_COLUMNS_FILE, "the measured PV columns (check P2)")["cells"].get(cell)
     if cols is None:
         raise ValueError("no PV columns recorded for %s" % cell)
-    pv_k = {str(b): list(v) for b, v in (cols.get("pv_k") or {}).items()} or None
-    return g, pv_k
+    out = {}
+    for bus, rec in (cols.get("pv_k") or {}).items():
+        order = [str(b) for b in rec["bus_order"]]
+        vals = [float(v) for v in rec["v_per_kw"]]
+        if len(order) != len(vals) or sorted(order) != sorted(str(b) for b in buses):
+            raise ValueError("the PV column of bus %s in %s does not cover the matrix's buses" % (bus, cell))
+        out[str(bus)] = [vals[order.index(str(b))] for b in buses]
+    return out or None
 
 
 def building_gains(src, pv):
