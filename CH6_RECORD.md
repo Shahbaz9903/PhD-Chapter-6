@@ -3840,6 +3840,67 @@ recorded.
 No build. The campaign build is not specified. Part 1b and the deck are not changed. The author's choices A to D on
 the proposal of 15 Dec are open.
 
+## 3br. The author's decisions of 17 Dec: choices A1, B1, C1 and D1; runs of one week from now on, a deviation from the deposited Part 1a (17 Dec 2026; development)
+
+### Choices A to D (proposal of 15 Dec, project document claude/ch6_review_responses_and_campaign_build_proposal_2026-12-15.md)
+The author's words (17 Dec, 12:34 AEDT): "Go for your recommendation." Recorded as:
+- A1. Events taken for small gains in the target tier (review H2): the approved tier order stays; the limit is stated
+  in Part 1b with the reviewer's figures, and planned and executed comfort cost (K h) are reported per run.
+- B1. Planned events refused at execution (H3): no change to the controller; planned, executed and refused events are
+  reported per run.
+- C1. The rebound booked for C4's short HVAC episodes (M3): stated as a limit; no change now.
+- D1. The cell 25 MVA, PV x9 (H5): the campaign build lets a development run be made in that cell; one such run is
+  made before Part 1b is final, with its expectations fixed first; if it fails, the PV lever is switched off in that
+  cell and Part 1b says so.
+With A1 to C1 the controller stays as in dev22; the campaign build carries wiring and records only (3bm) and is
+judged by identity with dev22.
+
+### Runs of one week
+The author's words (same message): "Due to high computational cost, I have decided to move back to one week runs."
+Reading taken here, for the author to correct: every simulation run made from now on logs one week (7 days) where it
+would have logged a fortnight; the week is the first week of its window (D: Mon 2 to Sun 8 Jan 2023; U1 to U5: their
+first seven days; W is already one week; the smoke and gate windows are unchanged). The planner switches on 24 hours
+before the logged week as before, and every run keeps the FMU stop of its period under Chapter 5's Gate W rule (15
+days for January), so that a one-week run is expected to equal the first week of the fortnight run in the same
+configuration. That expectation is checked, not assumed: Gate W showed it for C4 in Chapter 5; for C5, whose 48-hour
+horizon reads forecasts beyond the logged week, it has not been shown. The first week is chosen so that the runs on
+D already made (14 days each) stay usable by their first week if the check holds.
+
+What this changes, stated before Part 1b is revised:
+1. Deviation from a deposited document. Part 1a (on OSF) fixes fortnights: the windows (Section 4), the scoring of
+   each "evaluation fortnight" (Section 7) and the phase 1 run list (Section 10). Runs of one week are a deviation
+   from Part 1a. It is decided before any planner run exists on W or on any evaluation window, so no evaluation
+   result informs it. It is to be declared as a deviation, with its reason, in Part 1b and in the chapter. OSF is
+   left alone for now, as the author asked; nothing is deposited or flagged.
+2. The 59 sealed runs of phase 1 are fortnights and stay sealed and unchanged. At Part 2 they would be scored on
+   their first week, which is only sound if the check above holds for C4 and C4R in this release (Gate W showed it
+   for C4 in Chapter 5).
+3. Part 1a's thresholds were set for fortnights: the materiality floor of 100 kWh for the comparator's S, the 10 kWh
+   floor of the smallest effect, and "fewer than three counted fortnights" for "not testable". The days are not
+   alike: on D the first week carries a small part of S (N_off 435.3 of 3,219.2 kWh; F_int22b 245.0 of 3,448.2 kWh;
+   computed from the S by day in b1report/rep_size.json and i2b_eval.json); most of D's cuts fall on days 8 to 12.
+   On one week the floor of 100 kWh therefore bites more often, and which week of a window is taken changes what is
+   tested. Whether the thresholds are kept or scaled, and whether the first week is the right one, are the author's
+   decisions in Part 1b; this entry changes none of them.
+4. The evidence per window halves. The review's H1 (one afternoon carried about 85 % of the fall of S on D) weighs
+   more on a week than on a fortnight. Chapter 5's second week, used there as a declared replication, has no
+   counterpart. This narrows what the campaign can show; it does not narrow the controller's scope (the levers,
+   services and arms are unchanged).
+5. PC hours are expected to fall by about half per run; the total is recomputed by script with the revision of
+   Part 1b, not here.
+
+### Consequences for the campaign build (to be specified in its own entry before it is built)
+- The development runner gets a one-week window on D (the code has `D7` = two logged weeks only) and the 25 MVA cell
+  (D1); the campaign runner logs one week per window.
+- Its identity check is made on one week: a one-week run of the build on D in a configuration already run with dev22,
+  compared with the first week of that dev22 run (logged minutes 1440 to 11519). Identity there shows both that the
+  build changes nothing with its new options off and that a one-week run equals the first week of a fortnight run in
+  that configuration. Where they differ, the first differing minute and re-plan are reported and the cause is located
+  before any campaign run.
+
+### Not done
+No build. The campaign build is not specified. Part 1b and the deck are not changed.
+
 ## 4. Open design points
 - D-1. Tier B counts EV, load and PV energy lost but not storage losses. With a full battery under PV
   overvoltage the optimum cycles the battery to turn curtailed PV into losses (test T7: 71.3 kWh against

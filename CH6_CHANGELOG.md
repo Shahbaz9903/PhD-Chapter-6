@@ -478,3 +478,10 @@ Nothing is edited in place after a tag.
 - Check I2 met on the N pair: the run with I2 and no envelope is identical to N_int22b2 in its results (the floors
   never acted). Every I2 run made meets J1 to J5, so interface I2 is adopted as C5's interface; the campaign build is
   to pass the plan with I2 and the design document is to be corrected with it. No new build.
+
+## Record (17 Dec 2026): CH6_RECORD.md 3br
+- The author's choices A1, B1, C1 and D1 on the proposal of 15 Dec (no change to the controller; limits stated; one
+  development run at 25 MVA before Part 1b is final). Runs of one week from now on, for computational cost: read as
+  the first week of each window, with the FMU stop of the period kept; a deviation from the deposited Part 1a, to be
+  declared in Part 1b. Its consequences for the sealed runs, Part 1a's thresholds and the campaign build are listed.
+  No new build.
