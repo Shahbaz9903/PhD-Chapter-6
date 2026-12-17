@@ -498,3 +498,14 @@ Nothing is edited in place after a tag.
   guard on the build of numpy, summary keys, exact inputs at a stop, event estimates and solver details in the plan
   record, a timed reference solve). Checks K1 (mock runs, bit identity with dev22) and K2, K3 (one week on D on the
   PC, identity with the first week of the dev22 I2 runs) with their pass marks. Nothing built.
+
+## CH6-R1.B2 (17 Dec 2026): the campaign build, wiring and records only (CH6_RECORD.md 3bt, 3bu)
+- Wiring: development keys D7w1 (one week of D) and D25w1 (one week at 25 MVA, PV x9, the cell's measured PV
+  columns); window D1W for phase 2 runs on D; in the campaign configuration interface I2 by default, the PV cap and
+  the HVAC lever for C5 (variant hvac_off without HVAC), the cell's own PV and building gains at 9 and 25 MVA, and the
+  arm C4RE (C4R below the envelope's minute hook). Design document Sections 1, 2 and 2.2 corrected.
+- Records: a "ch6" block in a development run's metadata (version, commit, planner hash, options, environment,
+  reference solves); the guard checks Python, numpy, pandas, scipy and the conda build of numpy from
+  ch6_environment.json; the summary keeps the lever counts; a failure or stop writes the exact inputs (.pkl); each
+  chosen HVAC event carries its plan-time estimate; a fixed reference solve is timed at a run's start and end.
+- ch6_planner.py unchanged. Tests: test_ch6_b2.py (new); test_ch6_c5.py and test_ch6_campaign.py follow the changes.

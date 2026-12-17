@@ -311,6 +311,7 @@ class HVACLever:
         for g in (0, 1):
             fix[:, g, :] = to_steps(self._projection(g, t, H), 0, edges)
         blk = [self._block(g, t) for g in (0, 1)]
+        self._est = {}                                           # B2 (3bt R5): each offered candidate's estimate
         for c, ty in enumerate(self.types):
             g, mode, dur = ty["g"], ty["mode"], ty["dur_min"]
             b = BUILDINGS[g]
@@ -351,6 +352,11 @@ class HVACLever:
                 lm = load_minutes(q["dP"], q["band"], q["onset"], dur, is_shed(b, mode), prof)
                 Ls[:, c, s, :] = to_steps(lm, 15 * s + 1, edges)
                 ok_[c, s] = 1.0
+                self._est[(c, s)] = {"dP_kw": float(q["dP"]), "band_kw": float(q["band"]),
+                                     "onset_min": float(q["onset"]),
+                                     "payback_kwh": None if prof is None else
+                                     {k: float(np.sum(prof[i]) * HP.BIN_MIN / 60.0)
+                                      for i, k in enumerate(("up", "down", "mid"))}}
                 codes["offered"] = codes.get("offered", 0) + 1
         for k_, v_ in codes.items():
             self.offered_codes[k_] = self.offered_codes.get(k_, 0) + v_
@@ -370,8 +376,10 @@ class HVACLever:
             self.n_ct["pass1_incomplete"] = self.n_ct.get("pass1_incomplete", 0) + 1
         if rf is not None and rf.get("pass1_T_method") == "ipm":              # dev22: tier T by interior point
             self.n_ct["pass1_T_ipm"] = self.n_ct.get("pass1_T_ipm", 0) + 1
+        est = getattr(self, "_est", {})
         return {"hvac_events": [{"type": int(c), "building": self.types[c]["building"], "mode": self.types[c]["mode"],
-                                 "dur_min": self.types[c]["dur_min"], "start_step": int(s)} for c, s in chosen],
+                                 "dur_min": self.types[c]["dur_min"], "start_step": int(s),
+                                 "estimate": est.get((int(c), int(s)))} for c, s in chosen],
                 "hvac_relax_fix": rf}
 
     # ------------------------------------------------------------------ execution, floors, episodes

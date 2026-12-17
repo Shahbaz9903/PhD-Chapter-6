@@ -31,9 +31,10 @@ def main():
         sys.exit("refused: HEAD is not tagged %s (tags here: %s)" % (version, tags or "none"))
     files = [f for f in git("ls-files").splitlines()
              if not f.startswith("tools/") and f not in (".gitignore", ".gitattributes")]
-    import scipy
+    with open(os.path.join(ROOT, "ch6_environment.json"), "r", encoding="utf-8") as fh:
+        envreq = {k: v for k, v in json.load(fh).items() if k != "what"}      # the PC's environment (3bt R2)
     man = {"release": "CH6-R1", "version": version, "git_commit": commit, "dev_build": version not in tags,
-           "requires": {"scipy": scipy.__version__},
+           "requires": envreq,
            "built_utc": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
            "files": {}}
     for f in files:

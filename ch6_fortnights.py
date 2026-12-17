@@ -10,6 +10,8 @@ EPOCH = date(2023, 1, 1)
 #        label: (first day, days, role, used before)
 _DEF = {
     "D":  (date(2023, 1, 2), 14, "development", "Chapter 5 development fortnight"),
+    # B2 (3bs, 3bt W4): the first week of D for the runs of phase 2 on D; phase 1's window D is unchanged
+    "D1W": (date(2023, 1, 2), 7, "development", "the first week of D"),
     "W":  (date(2023, 1, 16), 7, "tuning", "never evaluated"),
     "U1": (date(2023, 1, 23), 14, "evaluation", "Chapter 5 summer test"),
     "U2": (date(2023, 2, 20), 14, "evaluation", "never"),

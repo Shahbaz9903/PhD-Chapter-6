@@ -1170,7 +1170,9 @@ class C5Runtime:
 
     def _dump_failure(self, t, dyn, out, kind="fail"):
         """dev10: the inputs of a failed or stopped solve, for diagnosis after the run (cfg "fail_dir").
-        dev13: kind "plan" writes a solved plan's inputs at a listed minute (cfg "dump_at") under the name _plan_t."""
+        dev13: kind "plan" writes a solved plan's inputs at a listed minute (cfg "dump_at") under the name _plan_t.
+        B2 (3bt R4): a failure or stop also writes the exact inputs (static record and dynamic inputs, .pkl), from
+        which the planner rebuilds the solver's arrays as it built them in the run (shown by diagnosis D-C, 3bl)."""
         d_ = self.cfg.get("fail_dir")
         if not d_:
             return
@@ -1178,7 +1180,7 @@ class C5Runtime:
             arrs = {k: np.asarray(v) for k, v in dyn.items() if np.asarray(v).dtype.kind in "fiub"}
             base = os.path.join(d_, "%s_%s_t%d" % (self.cfg.get("fail_prefix", "C5"), kind, int(t)))
             np.savez_compressed(base + ".npz", **arrs)
-            if kind in ("plan", "pass1"):                        # dev17, gate 6 (a): the exact inputs, for re-solving
+            if kind in ("plan", "pass1", "fail"):        # dev17, gate 6 (a); B2 (3bt R4, review M6): a failure or stop too
                 import pickle
                 with open(base + ".pkl", "wb") as f:
                     pickle.dump({"t": int(t), "static": getattr(self, "_static_rec", None), "dyn": dict(dyn)}, f,

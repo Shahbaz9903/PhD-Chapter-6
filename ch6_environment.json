@@ -1,0 +1,9 @@
+{
+ "what": "The PC environment every Chapter 6 run is made in (CH6_RECORD.md 3bn, 3bo, 3bt R2). The guard refuses to start in any other.",
+ "python": "3.12.9",
+ "numpy": "2.3.0",
+ "pandas": "2.3.2",
+ "scipy": "1.18.1",
+ "numpy_installer": "conda",
+ "numpy_conda_record": "numpy-2.3.0-py312h3647826_0.json"
+}

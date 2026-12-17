@@ -27,6 +27,10 @@ import ch6_runs                # noqa: E402
 import ch6_select              # noqa: E402
 import ch6_state               # noqa: E402
 import run_ch6                 # noqa: E402
+
+# B2 (3bt W3): the HVAC lever's inputs as campaign_c5 passes them (paths are not opened by config)
+HVAC_CFG = {"surface": "Fb_Lookup_Table_v5.xlsx", "surface_sha256": "s" * 64, "profiles": "ch6_hvac_payback_R1.json",
+            "profiles_sha256": "p" * 64}
 import test_ch6_c5 as T5       # noqa: E402
 import test_ch6_vmodel as TV   # noqa: E402
 from ch6_fortnights import ALL  # noqa: E402
@@ -54,8 +58,11 @@ def calib_files(tmp):
     p = os.path.join(tmp, "ch6_backoffs_R1.json")
     json.dump(rec, open(p, "w"))
     gp = os.path.join(tmp, "ch6_import_gains_cells_R1.json")
-    json.dump({"cells": {"src9_pv1": {"gains": {"bess": 0.97, "ev": 0.86, "dr": 0.79}, "sha256": "a"},
-                         "src25_pv9": {"gains": {"bess": 0.98, "ev": 0.9, "dr": 0.8}, "sha256": "b"}}}, open(gp, "w"))
+    co = {"pv_total_kw": -0.97, "sbrc_bldg_kw": 0.75, "ent1_bldg_kw": 0.72}       # B2: the fit's other coefficients
+    json.dump({"cells": {"src9_pv1": {"gains": {"bess": 0.97, "ev": 0.86, "dr": 0.79}, "sha256": "a",
+                                      "stats": {"coefficients": co}},
+                         "src25_pv9": {"gains": {"bess": 0.98, "ev": 0.9, "dr": 0.8}, "sha256": "b",
+                                       "stats": {"coefficients": dict(co, pv_total_kw=-0.98)}}}}, open(gp, "w"))
     res = os.path.join(tmp, "res")
     os.makedirs(res)
     w = ALL["D"]
@@ -147,10 +154,11 @@ def test_config_every_run(tmp):
     for r in ch6_runs.matrix():
         if r["phase"] != 2 or r["arm"] not in CC.PLANNER_ARMS + CC.HOOK_ARMS:
             continue
-        setting = CC.run_setting(r, sel) if r["arm"] != "C4E" else CC.SETTING_FOR_GATE_RUNS
+        setting = CC.run_setting(r, sel) if r["arm"] not in CC.HOOK_ARMS else CC.SETTING_FOR_GATE_RUNS
         target = int(sel[ch6_runs.sel_key(r["arm"])]["target"]) if r["target"] == "sel" else int(r["target"])
         kw = dict(engine_path=eng, s=model["s_v_per_kvar"], curve_v=model["curve_v"], scale_s=1.0, out_dir=tmp,
-                  tag="X", pert_args=ch6_runs.pert_args(r), perturbed_k=run_ch5.perturbed_k, perfect_file=pf)
+                  tag="X", pert_args=ch6_runs.pert_args(r), perturbed_k=run_ch5.perturbed_k, perfect_file=pf,
+                  hvac_cfg=HVAC_CFG)
         if r["variant"] == "fc_ar1":
             try:
                 CC.config(r, target, setting, **kw)
@@ -164,10 +172,22 @@ def test_config_every_run(tmp):
         if r["variant"] == "gates_toggled":
             st["gates"] = not st["gates"]
         w = ALL[r["window"]]
-        planner = r["arm"] != "C4E"
-        ok(cfg["switch_on_min"] == (w["switch_on_min"] if planner else 10 ** 9) and cfg["stop_min"] == w["end_min"],
+        planner = r["arm"] not in CC.HOOK_ARMS
+        ok(cfg["switch_on_min"] == (w["switch_on_min"] if planner else 10 ** 9)
+           and cfg["stop_min"] == (ALL["D"]["end_min"] if r["window"] == "D1W" else w["end_min"]),
            "%s: switch-on 24 h before its window (planner arms), stop at the window's end" % r["name"])
-        ok(cfg["interface"] == CC.IFACE.get(r["variant"], ("I1", 1.0))[0] and cfg["reference"] == "idle"
+        integ = r["arm"] in CC.INTEGRATED_ARMS
+        ok(("pv_cap" in cfg) == integ and ("hvac" in cfg) == (integ and r["variant"] != "hvac_off")
+           and (cfg.get("pv_cap") in (None, {"mode": "plan"})) and meta["pv_cap"] == integ,
+           "%s: B2, the PV cap and the HVAC lever for C5 (HVAC off in its variant)" % r["name"])
+        if integ and int(r["src"]) == 25:
+            ok(sorted(cfg.get("pv_k", {})) == ["11", "12", "17"] and cfg["import_gain_pv"] == 0.98
+               and cfg["hvac"]["import_gain"] == [0.75, 0.72], "%s: B2, the cell's PV columns and gains" % r["name"])
+        if integ and (int(r["src"]), int(r["pv"])) == (7, 1):
+            ok("pv_k" not in cfg and "import_gain" not in cfg["hvac"], "%s: B2, 7 MVA columns and gains as dev22" % r["name"])
+        ok(cfg["interface"] == CC.IFACE.get(r["variant"], ("I1", 1.0) if r["variant"] == "planner_alone"
+                                            else CC.DEFAULT_INTERFACE)[0]
+           and CC.DEFAULT_INTERFACE == ("I2", 1.0) and cfg["reference"] == "idle"
            and cfg["tier_order"] == "services_first" and cfg["simultaneous"] == "allow" and cfg["time_budget_s"] == 60.0,
            "%s: the frozen design" % r["name"])
         ok(cfg["voltage_rows"] == (r["arm"] == "C5") and (cfg["hedge"] is not None) == (r["arm"] == "C5"),
@@ -215,7 +235,7 @@ def test_config_every_run(tmp):
         base_smoke = r["window"] == "SMOKE" and r["arm"] == "C5" and r["variant"] == "smoke" and not r["pert"]
         ok(cfg["dump_at"] == (list(range(1440, 2880, 15)) if base_smoke else []),
            "%s: plan dumps for gate 6 (a) in the two base C5 smoke runs only" % r["name"])
-        ok(cfg["pv_scale"] == float(r["pv"]) and (meta["setting"] is None) == (r["arm"] == "C4E"),
+        ok(cfg["pv_scale"] == float(r["pv"]) and (meta["setting"] is None) == (r["arm"] in CC.HOOK_ARMS),
            "%s: the run's PV scale; no setting recorded for C4E" % r["name"])
         # the runtime accepts the configuration (stand-in engine; the cell's own matrix)
         cos = T5.make_cosim()
@@ -223,6 +243,8 @@ def test_config_every_run(tmp):
         c["engine_path"] = eng
         if "perfect" in c:
             c.pop("perfect")
+        for k in ("hvac", "pv_cap", "pv_k", "import_gain_pv"):   # B2: their own tests build those levers
+            c.pop(k, None)
         rt = ch6_c5.C5Runtime(cos, c)
         ok(rt.switch_on == cfg["switch_on_min"] and rt.interface == cfg["interface"], "%s: the runtime takes it" % r["name"])
     ok(made == sum(1 for r in ch6_runs.matrix() if r["phase"] == 2 and r["arm"] in ("C5", "C5NV", "C4E")) - 2,

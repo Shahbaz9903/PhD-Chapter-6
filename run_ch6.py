@@ -156,14 +156,73 @@ def check(man):
 DEV_C5 = {"smoke7": ("7", "1", ["--smoke", "--period", "jan"]),
           "smoke25": ("25", "9", ["--smoke", "--period", "jan"]),
           "smoke7_c4only": ("7", "1", ["--smoke", "--period", "jan"]),     # the same run with the planner never on
-          "D7": ("7", "1", ["--weeks", "2"])}                                # the development fortnight D, logged 2 to 15 Jan
+          "D7": ("7", "1", ["--weeks", "2"]),                                # the development fortnight D, logged 2 to 15 Jan
+          "D7w1": ("7", "1", ["--weeks", "1"]),                              # B2 (3bt W1): the first week of D, 2 to 8 Jan
+          "D25w1": ("25", "9", ["--weeks", "1"])}                            # B2 (3bt W2): the first week of D at 25 MVA, PV x9
+# B2 (3bt W2): development keys at the 25 MVA, PV x9 cell whose PV cap uses the measured PV columns of check P2
+DEV_PV_K = {"D25w1": "src25_pv9"}
+PV_COLUMNS_FILE = os.path.join(ROOT, "ch6_pv_columns_R1.json")
+
+
+def planner_sha256():
+    return ch6_guard.sha256(os.path.join(ROOT, "ch6_planner.py"))
+
+
+def reference_solve():
+    """B2 (3bt R6): seconds HiGHS's dual simplex takes for one fixed linear programme (seeded, 4,000 columns and
+    3,000 rows, about 2 s in the workspace), timed at the start and the end of a run so that the PC's speed during
+    the run can be read. Its result is checked against itself only; it touches nothing of the run."""
+    import numpy as np
+    from scipy import sparse
+    from scipy.optimize import linprog
+    rng = np.random.default_rng(20261217)
+    n, m = 4000, 3000
+    A = sparse.random(m, n, density=0.002, random_state=rng, format="csr")
+    x0 = rng.uniform(0.0, 1.0, n)
+    b = A @ x0 + rng.uniform(0.0, 1.0, m)
+    c = -rng.uniform(0.0, 1.0, n)
+    t0 = time.perf_counter()
+    r = linprog(c, A_ub=A, b_ub=b, bounds=(0.0, 1.0), method="highs-ds")
+    return {"seconds": time.perf_counter() - t0, "status": int(r.status),
+            "objective": None if r.fun is None else float(r.fun), "n": n, "m": m}
+
+
+def merge_summary(summ, rec):
+    """B2 (3bt R3, review M5): the installation record joins the runtime's summary without replacing any of its keys;
+    a key the summary already has is kept under "install_<key>"."""
+    for k, v in (rec or {}).items():
+        summ["install_" + k if k in summ else k] = v
+    return summ
+
+
+def ch6_provenance(man, options=None):
+    """B2 (3bt R1): what a run's metadata says of the Chapter 6 build, the planner and the environment."""
+    return {"version": man.get("version"), "git_commit": man.get("git_commit"),
+            "manifest_sha256": (ch6_guard.sha256(os.path.join(ROOT, ch6_guard.MANIFEST))
+                                if os.path.isfile(os.path.join(ROOT, ch6_guard.MANIFEST)) else None),
+            "planner_sha256": planner_sha256(), "environment": ch6_guard.environment(), "options": options}
+
+
+def amend_meta(out_dir, tag, t_before, block):
+    """Write block under "ch6" into the metadata this run has just written (never an older run's)."""
+    mpath = os.path.join(out_dir, tag + "_meta.json")
+    if not os.path.isfile(mpath):
+        return False
+    with open(mpath, "r", encoding="utf-8") as f:
+        meta = json.load(f)
+    if meta.get("run") != tag or "ch6" in meta or str(meta.get("started", "")) < t_before:
+        return False
+    meta["ch6"] = block
+    with open(mpath, "wb") as f:
+        f.write((json.dumps(meta, indent=1, default=str) + "\n").encode("utf-8"))
+    return True
 
 
 def dev_c5(which, attempt_label, interface="I1", width_mult=1.0, reference="idle", tier_order="services_first",
            envelope=None, c4_only=False, voltage_rows=True, gains="measured", env_margin_kw=2.0,
            evening_reserve=False, eve_omega_factor=1.5, plan_traj=False, hedge=False, hedge_min_lead=1.0, dump_at=None,
            offset_decay=None, gate_ratio=None, gate_n_on=5, price_gate=None, price_gate_n_on=5, pv_cap="off",
-           hvac=False):
+           hvac=False, man=None, options=None):
     """A development run of C5 (not a campaign run): C4 at 222 V with the planner above it from minute 0.
     Its files are named DEV_C5_<which>_<label>, never a campaign name, and nothing is overwritten.
     envelope: None, "flexible" or "tight" (ch6_envelope.py): the planner's envelope rows and the minute hook.
@@ -247,6 +306,10 @@ def dev_c5(which, attempt_label, interface="I1", width_mult=1.0, reference="idle
         if pv_cap == "test":
             cfg["pv_cap"].update({"window_h": [10.0, 14.0], "frac": 0.5})
         cfg["import_gain_pv"] = g_pv
+        if which in DEV_PV_K:                                    # B2 (3bt W2): the measured PV columns of the cell
+            with open(PV_COLUMNS_FILE, "r", encoding="utf-8") as f:
+                pvc = json.load(f)["cells"][DEV_PV_K[which]]
+            cfg["pv_k"] = {str(b): list(v) for b, v in pvc["pv_k"].items()}
     if hvac:
         import ch6_hvac_profiles
         cfg["hvac"] = {"surface": str(ch5_guard.input_path("Fb_Lookup_Table_v5.xlsx", man5)),
@@ -279,8 +342,12 @@ def dev_c5(which, attempt_label, interface="I1", width_mult=1.0, reference="idle
     run_ch5.load_module = load_module
     run_ch5.run_tag = lambda *x, **k: tag
     sys.argv = [os.path.join(R18, "run_ch5.py"), "--controller", "C4", "--source", src, "--pv-scale", pv] + extra
+    import datetime
+    ref0 = reference_solve()
+    t_before = datetime.datetime.now().isoformat(timespec="seconds")
     t0 = time.time()
     rc = run_ch5.main()
+    ref1 = reference_solve()
     rt = holder.get("rt")
     if rt is not None:
         rt.write(os.path.join(out_dir, tag + "_c5_plans.jsonl"))
@@ -290,9 +357,13 @@ def dev_c5(which, attempt_label, interface="I1", width_mult=1.0, reference="idle
             rt.pvcap.write(os.path.join(out_dir, tag + "_pvcap.jsonl"))
         if rt.hv is not None:
             rt.write_hvac(os.path.join(out_dir, tag + "_c5_hvac.jsonl"))
-        summ = rt.summary()
-        summ.update(holder.get("rec", {}))
+        summ = merge_summary(rt.summary(), holder.get("rec", {}))
         summ["wall_seconds"] = time.time() - t0
+        summ["reference_solve"] = {"start": ref0, "end": ref1}
+        summ["dev_key"] = which
+        if which in DEV_PV_K:
+            summ["cell_stand_ins"] = {"import_gains": "the 7 MVA gains (ch6_import_gains_R1.json); the cell's own are "
+                                      "a calibration of Part 1b Section 9", "inverter_check": "not made"}
         summ["c4_only"] = bool(c4_only)
         summ["import_gains"] = g_rec
         summ["evening_reserve"] = cfg["evening_reserve"]
@@ -302,6 +373,9 @@ def dev_c5(which, attempt_label, interface="I1", width_mult=1.0, reference="idle
         with open(os.path.join(out_dir, tag + "_c5_summary.json"), "w", encoding="utf-8") as f:
             json.dump(summ, f, indent=1, default=str)
         print("[ch6] DEV C5 summary: %s" % json.dumps(summ, default=str))
+    if man is not None:
+        amend_meta(out_dir, tag, t_before, dict(ch6_provenance(man, options), dev_key=which,
+                                                reference_solve={"start": ref0, "end": ref1}))
     return rc
 
 
@@ -351,10 +425,9 @@ def _write_c5_files(holder, out_dir, tag, r, c5meta, t0):
     rt.write(os.path.join(out_dir, tag + "_c5_plans.jsonl"))
     if rt.gating:
         rt.write_gate(os.path.join(out_dir, tag + "_c5_gate.jsonl"))
-    if r["arm"] != "C4E":
+    if r["arm"] not in ("C4E", "C4RE"):
         rt.write_hist(os.path.join(out_dir, tag + "_c5_hist.npz"))
-    summ = rt.summary()
-    summ.update(holder.get("rec", {}))
+    summ = merge_summary(rt.summary(), holder.get("rec", {}))
     summ.update({"wall_seconds": time.time() - t0, "arm": r["arm"], "c5": c5meta})
     if holder.get("hook") is not None:
         summ["envelope_hook_counts"] = holder["hook"].summary()
@@ -386,7 +459,12 @@ def campaign_c5(r, a, man):
     selection = read_selection(out_dir)
     try:
         target = int(selection[ch6_runs.sel_key(r["arm"])]["target"]) if r["target"] == "sel" else int(r["target"])
-        setting = CC.run_setting(r, selection) if r["arm"] != "C4E" else CC.SETTING_FOR_GATE_RUNS
+        setting = CC.run_setting(r, selection) if r["arm"] not in CC.HOOK_ARMS else CC.SETTING_FOR_GATE_RUNS
+        c4r_params, c4r_setting = None, None
+        if r["arm"] == "C4RE":                                 # B2 (3bt W3): C4R's kept setting below the hook
+            import ch6_c4r
+            c4r_setting = int(selection["C4R"]["setting"])
+            c4r_params = ch6_c4r.params_for("src%d_pv%d" % (r["src"], r["pv"]), c4r_setting)
     except Exception as e:
         print("[ch6] ABORT: %s needs a selection that is not written yet (%s); run ch6_select.py first" % (r["name"], e))
         return 2
@@ -415,10 +493,17 @@ def campaign_c5(r, a, man):
     kc = ch6_kmap.load(ch6_kmap.k_file(int(r["src"]), int(r["pv"])))["K"]
     scale = float(abs(kc).mean() / abs(k7).mean())
     pert = ch6_runs.pert_args(r)
+    hvac_cfg = None
+    if r["arm"] in CC.INTEGRATED_ARMS:                         # B2 (3bt W3): the HVAC lever's registered inputs
+        import ch6_hvac_profiles
+        man5 = ch5_guard.load_manifest()
+        hvac_cfg = {"surface": str(ch5_guard.input_path("Fb_Lookup_Table_v5.xlsx", man5)),
+                    "surface_sha256": man5["inputs"]["Fb_Lookup_Table_v5.xlsx"]["sha256"],
+                    "profiles": ch6_hvac_profiles.DATA_FILE, "profiles_sha256": ch6_hvac_profiles.DATA_SHA256}
     try:
         cfg, env, c5meta = CC.config(r, target, setting, engine_path=str(eng), s=model["s_v_per_kvar"],
                                      curve_v=model["curve_v"], scale_s=scale, out_dir=out_dir, tag=tag, pert_args=pert,
-                                     perturbed_k=run_ch5.perturbed_k, perfect_file=perfect_file)
+                                     perturbed_k=run_ch5.perturbed_k, perfect_file=perfect_file, hvac_cfg=hvac_cfg)
     except (ValueError, LookupError, FileNotFoundError) as e:
         print("[ch6] ABORT: %s" % e)
         return 2
@@ -435,6 +520,8 @@ def campaign_c5(r, a, man):
             rt = ch6_c5.C5Runtime(mod, cfg)
             holder["rt"] = rt
             holder["rec"] = rt.install(ch5_adapter)
+            if c4r_params is not None:
+                holder["c4r"] = dict(ch6_c4r.install(mod, c4r_params), setting=c4r_setting)
             if env is not None:
                 import ch6_envelope
                 hk = ch6_envelope.EnvelopeHook(mod, rt.env, gains=cfg["import_gain"], margin_kw=float(env["margin_kw"]))
@@ -472,6 +559,8 @@ def campaign_c5(r, a, man):
                            "matrix_name": r["name"], "arm": r["arm"], "block": r["block"], "window": r["window"],
                            "target_v": target, "stage": ch6_runs.stage2(r), "attempt": a.attempt,
                            "c5": c5meta, "ch5_args": argv, "deposit_given": {need: when},
+                           "planner_sha256": planner_sha256(), "environment": ch6_guard.environment(),
+                           "c4r": holder.get("c4r"),
                            "selection_used": {k: selection.get(k) for k in ("C4", "C4R", "C5", "C5NV") if k in selection}}
             with open(mpath, "wb") as f:
                 f.write((json.dumps(meta, indent=1, default=str) + "\n").encode("utf-8"))
@@ -552,12 +641,12 @@ def main():
     if a.dev_c5:
         if a.run or a.check:
             ap.error("--dev-c5 is given alone")
-        ch6_guard.verify()
+        man = ch6_guard.verify()
         return dev_c5(a.dev_c5, a.label, a.interface, a.width, a.reference, a.tier_order, a.envelope, a.c4_only,
                       not a.no_voltage_rows, a.gains, a.env_margin, a.evening_reserve == "on", a.eve_omega_factor,
                       a.plan_traj == "on", a.hedge == "on", a.hedge_min_lead,
                       [int(x) for x in a.dump_at.split(",") if x.strip()], a.offset_decay, a.gate_ratio, a.gate_n_on,
-                      a.price_gate, a.price_gate_n_on, a.pv_cap, a.hvac == "on")
+                      a.price_gate, a.price_gate_n_on, a.pv_cap, a.hvac == "on", man=man, options=vars(a))
     if bool(a.run) == bool(a.check):
         ap.error("give exactly one of --run or --check")
     man = ch6_guard.verify()
@@ -577,7 +666,7 @@ def main():
     if r["arm"] not in ch6_runs.DROP_A_ARMS:
         print("[ch6] ABORT: arm %s belongs to drop B2, which this build does not hold" % r["arm"])
         return 2
-    if r["window"] not in _LABEL and r["window"] not in ("G7B", "SMOKE"):
+    if r["window"] not in _LABEL and r["window"] not in ("G7B", "SMOKE", "D1W"):
         print("[ch6] ABORT: window %s is not a window of this build" % r["window"])
         return 2
     if r["phase"] == 2 and not a.part1b_deposited:

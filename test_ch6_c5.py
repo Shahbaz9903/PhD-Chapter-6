@@ -461,10 +461,16 @@ def test_failure_dump():
         ok(js["t"] == 1234 and js["stopped_at"] == "C" and js["scalars"]["m"] == 7.0 and "label" in js["other_keys"],
            "the stop and the scalars are written")
         ok(rt.n["failure_dumps"] == 1, "the dump is counted")
+        import pickle
+        pk = pickle.load(open(os.path.join(out_dir, "TEST_fail_t1234.pkl"), "rb"))
+        ok(pk["t"] == 1234 and set(pk["dyn"]) == set(dyn) and pk["dyn"]["label"] == "x"
+           and np.allclose(pk["dyn"]["V0"], 221.0) and "static" in pk,
+           "B2 (3bt R4): a failure also writes the exact inputs, static and dynamic (.pkl)")
         rt2, tmp2 = runtime(cos, 0, 1440)
         rt2._dump_failure(5, dyn, out)
         ok(rt2.n.get("failure_dumps", 0) == 0 and sorted(os.listdir(out_dir)) == ["TEST_fail_t1234.json",
-                                                                                 "TEST_fail_t1234.npz"],
+                                                                                 "TEST_fail_t1234.npz",
+                                                                                 "TEST_fail_t1234.pkl"],
            "without fail_dir nothing is written")
         shutil.rmtree(tmp2)
         rt3, tmp3 = runtime(cos, 0, 1440, fail_dir=os.path.join(out_dir, "missing", "deeper"))

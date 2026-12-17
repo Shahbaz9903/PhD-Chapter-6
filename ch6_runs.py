@@ -174,12 +174,13 @@ def phase1(stage_name=None):
     return sorted(rows, key=lambda r: (order[stage(r)], ALL[r["window"]]["sim_days"], r["name"]))
 
 
-PLANNER_RUN_ARMS = ("C5", "C5NV", "C4E")      # made through C5's run-time layer (C4E: the envelope hook, no planner)
+PLANNER_RUN_ARMS = ("C5", "C5NV", "C4E", "C4RE")   # made through C5's run-time layer (C4E, C4RE: the envelope hook,
+#                                                    no planner; C4RE is C4R's schedule with the hook, B2 3bt W3)
 
 
 def sel_key(arm):
     """The arm whose selection a run's 'sel' target takes: C4E runs at C4's, the OFO arms at C5's."""
-    return {"C4E": "C4", "OFO": "C5", "C5_OFO": "C5"}.get(arm, arm)
+    return {"C4E": "C4", "C4RE": "C4R", "OFO": "C5", "C5_OFO": "C5"}.get(arm, arm)
 
 
 def driver_window(window):
@@ -189,6 +190,8 @@ def driver_window(window):
         return ["--smoke", "--period", "jan"]
     if window in ("W", "G7B"):
         return ["--weeks", "1", "--period", "W"]
+    if window == "D1W":                          # B2 (3bt W4): one week in D's period, so the FMU stop stays D's
+        return ["--weeks", "1", "--period", "D"]
     return ["--weeks", "2", "--period", window]
 
 

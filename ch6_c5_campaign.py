@@ -44,7 +44,10 @@ MECH = ("planner_alone", "beta0", "alpha001", "h24_notail", "no_reserve", "fc_pe
 IFACE = {"I2_floors": ("I2", 1.0), "I3_width1": ("I3", 1.0), "I3_width0": ("I3", 0.0), "I3_width2": ("I3", 2.0)}
 ENV = {"env_flexible": "flexible", "env_tight": "tight", "env_export": "export"}
 PLANNER_ARMS = ("C5", "C5NV")
-HOOK_ARMS = ("C4E",)
+HOOK_ARMS = ("C4E", "C4RE")                             # B2 (3bt W3): C4RE is C4R's schedule with the minute hook
+DEFAULT_INTERFACE = ("I2", 1.0)                         # B2 (3bt W3): interface I2 adopted (CH6_RECORD.md 3bq)
+INTEGRATED_ARMS = ("C5",)                               # B2 (3bt W3): the arms with the HVAC lever and the PV cap
+PV_COLUMNS_FILE = os.path.join(ROOT, "ch6_pv_columns_R1.json")
 DUMP_DAY_SMOKE = 1                                      # gate 6 (a): every re-plan of the smoke runs' second day
 
 
@@ -158,8 +161,49 @@ def barred(r):
     return None
 
 
+def cell_fit(src, pv):
+    """B2 (3bt W3): the registered import fit's coefficients of a cell other than 7 MVA, PV x1 (Part 1b Section 9)."""
+    reg = _json(GAINS_CELLS_FILE, "the import gains at 9 and 25 MVA")
+    cell = "src%d_pv%d" % (int(src), int(pv))
+    c = reg.get("cells", {}).get(cell, {}).get("stats", {}).get("coefficients")
+    if not c:
+        raise ValueError("no import fit registered for %s" % cell)
+    return c
+
+
+def _plausible(x, what):
+    if not 0.3 <= x <= 1.2:
+        raise ValueError("%s = %s is outside the plausible range" % (what, x))
+    return x
+
+
+def pv_lever(src, pv):
+    """B2 (3bt W3): the PV cap as a planner lever in a cell: (import gain of PV, measured PV columns or None). The gain
+    is minus the fit's coefficient of pv_total_kw, as ch6_import_gains.pv_gain takes it at 7 MVA."""
+    cell = "src%d_pv%d" % (int(src), int(pv))
+    if (int(src), int(pv)) == (7, 1):
+        import ch6_import_gains
+        g = float(ch6_import_gains.pv_gain())
+    else:
+        g = _plausible(round(-float(cell_fit(src, pv)["pv_total_kw"]), 3), "the PV gain of %s" % cell)
+    cols = _json(PV_COLUMNS_FILE, "the measured PV columns (check P2)")["cells"].get(cell)
+    if cols is None:
+        raise ValueError("no PV columns recorded for %s" % cell)
+    pv_k = {str(b): list(v) for b, v in (cols.get("pv_k") or {}).items()} or None
+    return g, pv_k
+
+
+def building_gains(src, pv):
+    """B2 (3bt W3): kW of import per kW of building load at SBRC and Enterprise 1 in a cell; None at 7 MVA, PV x1, where
+    the runtime takes ch6_import_gains.building_gains() itself."""
+    if (int(src), int(pv)) == (7, 1):
+        return None
+    c = cell_fit(src, pv)
+    return [_plausible(round(float(c[k]), 3), "the building gain %s" % k) for k in ("sbrc_bldg_kw", "ent1_bldg_kw")]
+
+
 def config(r, target, setting, *, engine_path, s, curve_v, scale_s, out_dir, tag, pert_args=(), perturbed_k=None,
-           perfect_file=None):
+           perfect_file=None, hvac_cfg=None):
     """(cfg for ch6_c5.C5Runtime, envelope dict or None for the minute hook, the record of the configuration written to
     the run's metadata). Raises for an arm or variant that this build does not make (fc_ar1 and the OFO arms belong to
     drop B2), for a 25 MVA planner run whose inverter check (Part 1b Section 9) is missing or failed, and for an export
@@ -185,12 +229,15 @@ def config(r, target, setting, *, engine_path, s, curve_v, scale_s, out_dir, tag
         bk = zero_backoffs()
     else:
         bk = backoffs(st["decay_h"], "0.01" if v == "alpha001" else "0.05")
-    iface, width = IFACE.get(v, ("I1", 1.0))
+    # B2: the mechanism arm planner_alone is defined for I1 only (ch6_c5); it keeps I1 under the I2 default
+    iface, width = IFACE.get(v, ("I1", 1.0) if v == "planner_alone" else DEFAULT_INTERFACE)
     planner = arm in PLANNER_ARMS
     cfg = {"engine_path": engine_path, "s": s, "curve_v": curve_v, "k_file": ch6_kmap.k_file(int(r["src"]), int(r["pv"])),
            "switch_on_min": int(w["switch_on_min"]) if planner else 10 ** 9, "target_v": float(target),
            "backoffs": {k: bk[k] for k in ("lead_edges_h", "tod_edges_h", "beta_lo", "beta_hi")},
-           "voltage_rows": arm == "C5", "time_budget_s": TIME_BUDGET_S, "stop_min": int(w["end_min"]),
+           "voltage_rows": arm == "C5", "time_budget_s": TIME_BUDGET_S,
+           # B2 (3bt W1, W4): a one-week window on D keeps D's history length, so that it equals D's first week
+           "stop_min": int(ALL["D"]["end_min"] if r["window"] == "D1W" else w["end_min"]),
            "scale_s": float(scale_s), "simultaneous": "allow", "interface": iface, "width_mult": float(width),
            "reference": "idle", "tier_order": "services_first", "import_gain": dict(g_imp),
            "fail_dir": out_dir, "fail_prefix": tag, "plan_trajectories": False,
@@ -202,6 +249,20 @@ def config(r, target, setting, *, engine_path, s, curve_v, scale_s, out_dir, tag
            "gate": dict(GATE) if (st["gates"] and planner) else None,
            "price_gate": dict(PRICE_GATE) if (st["gates"] and arm == "C5") else None,
            "envelope": None, "evening_reserve": None}
+    integrated = arm in INTEGRATED_ARMS and v != "hvac_off"
+    if arm in INTEGRATED_ARMS:                                    # B2 (3bt W3): the integrated levers
+        g_pv, pv_k = pv_lever(r["src"], r["pv"])
+        cfg["pv_cap"] = {"mode": "plan"}
+        cfg["import_gain_pv"] = g_pv
+        if pv_k:
+            cfg["pv_k"] = pv_k
+        if v != "hvac_off":
+            if not hvac_cfg:
+                raise ValueError("%s needs the HVAC lever's configuration (surface and profiles)" % r["name"])
+            cfg["hvac"] = dict(hvac_cfg)
+            bg = building_gains(r["src"], r["pv"])
+            if bg is not None:
+                cfg["hvac"]["import_gain"] = bg
     if v == "planner_alone":
         cfg["planner_alone"] = True
     if v == "h24_notail":
@@ -234,7 +295,7 @@ def config(r, target, setting, *, engine_path, s, curve_v, scale_s, out_dir, tag
     elif arm in HOOK_ARMS:
         raise ValueError("%s: the C4E arm runs only with an envelope" % r["name"])
     meta = {"setting": int(setting) if planner else None, "setting_def": SETTINGS[int(setting)] if planner else None,
-            "variant": v, "interface": iface,
+            "variant": v, "interface": iface, "hvac": bool(integrated), "pv_cap": arm in INTEGRATED_ARMS,
             "width_mult": float(width), "backoffs": bk["source"], "import_gains": g_rec, "envelope": env,
             "perfect_file": os.path.basename(perfect_file) if v == "fc_perfect" else None,
             "pert_args": list(pert_args)}

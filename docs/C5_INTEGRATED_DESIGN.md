@@ -21,13 +21,20 @@ the surface, EV and load service, energy cost). Every lever's plan reaches the p
 EV curtailment, shed and the HVAC event as floors that C4 may deepen and not relax, and the PV cap directly. C4 keeps
 correcting every minute from measured voltage.
 
+As run on D (corrected at build CH6-R1.B2, CH6_RECORD.md 3bq and 3bt W5): battery power reaches C4 as its schedule,
+EV curtailment and load shed reach it as floors (interface I2, adopted in 3bq after check I2 on both pairs of D), and
+HVAC events as floors on C4's HVAC mode. On D the floors acted only with the envelope (90 EV minutes and 9
+demand-response minutes in one run); without it they never acted. The PV cap is a planner lever that has not acted on
+D, and no pre-cooling event has been executed on D. "Integrated" in this document means that every lever is planned
+in one optimisation and its plan reaches the plant; how much each lever was exercised is reported per run.
+
 ## 2. Levers and how each is modelled
 
 | Lever | Plan variable | Voltage effect in the rows | Reaches the plant | State |
 |---|---|---|---|---|
 | Batteries (7) | power and energy per step | M1 (matrix plus inverter response), form L2 | C4's schedule (I1), with the battery gates | built |
-| EV curtailment | kW per step, at most 80 % of the forecast | matrix column `ev` | floor on C4's EV limit (I2) | built (I2), not in the main arm |
-| Load shed | kW per step, at most the responsive fraction | matrix column `resp_dr` | floor on C4's demand-response state (I2) | built (I2), not in the main arm |
+| EV curtailment | kW per step, at most 80 % of the forecast | matrix column `ev` | floor on C4's EV limit (I2) | built (I2), in the main arm since B2 (3bq) |
+| Load shed | kW per step, at most the responsive fraction | matrix column `resp_dr` | floor on C4's demand-response state (I2) | built (I2), in the main arm since B2 (3bq) |
 | HVAC events, SBRC and Enterprise 1 | binary event starts by mode and duration | matrix columns `sbrc_hvac`, `ent1_hvac` | floor on C4's HVAC mode | new |
 | PV output cap | kW cap per PV bus per step | a PV column per PV bus (Section 2.3) | run-time cap on available PV | built (dev19), checks P1 and P2 pending |
 
@@ -69,10 +76,11 @@ correcting every minute from measured voltage.
 ### 2.2 EV and load shed
 
 The plan's EV curtailment and shed of the current step become floors on C4's EV limit and demand-response state
-(interface I2, built in dev7). C4 may deepen them for voltage and may not relax them. I2 alone has not been run on D;
-I3F (the corridor with I2's floors) cut 18 % more than I1 on dev8 (5,508 against 4,670 kWh) and 16 % more on dev14.
-The integrated hand-over is therefore tested on D before it is adopted (Section 6), and the result is reported
-whichever way it falls.
+(interface I2, built in dev7). C4 may deepen them for voltage and may not relax them. I3F (the corridor with I2's
+floors) cut 18 % more than I1 on dev8 (5,508 against 4,670 kWh) and 16 % more on dev14. I2 with the integrated levers
+was tested on D in December 2026 (check I2, CH6_RECORD.md 3bm, 3bp, 3bq): against I1, S changed by +6.1 kWh with the
+flexible envelope and by 0.0 kWh without it (the run without it equals the I1 run), with no minute below 216 V and the
+same cost in both. I2 is the main arm's interface from build CH6-R1.B2.
 
 ### 2.3 PV output cap
 
