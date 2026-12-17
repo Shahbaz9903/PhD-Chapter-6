@@ -3901,6 +3901,103 @@ What this changes, stated before Part 1b is revised:
 ### Not done
 No build. The campaign build is not specified. Part 1b and the deck are not changed.
 
+## 3bs. The author's decision on run length, replacing the reading of 3br: one week on D only; the evaluation windows stay fortnights (17 Dec 2026; development)
+
+After 3br the author was shown, by script and at Part 1b's rates (estimates, not measurements), that a run's PC time is
+mostly its simulation from 1 January to the end of its window, so that logging one week instead of two saves about
+47 % per run on D, 32 to 36 % on U1 and 8 to 14 % on U4 and U5; and that the first week of D carries 7 to 14 % of
+the fortnight's S in the three D runs (N_off 435.3 of 3,219.2 kWh; F_int22b 245.0 of 3,448.2; N_int22b2 199.8 of
+2,956.0), most cuts falling on 10 to 13 January. Asked to choose, the author chose (17 Dec, 13:38 AEDT, on a question
+card): "One week on D only (Recommended): development and gate runs on D log one week; the evaluation windows U1 to
+U5 stay fortnights, as Part 1a fixes them."
+
+This replaces the reading of 3br. In force:
+1. Runs on D made from now on (development runs, the campaign build's checks, and the gate runs of Part 1b on D) log
+   one week. Every run keeps the FMU stop of its period under Gate W (15 days for January).
+2. U1 to U5 stay fortnights. The windows, scoring and run list of Part 1a are unchanged for them, so the deviation
+   from Part 1a described in 3br does not arise there. W (one week), the smoke windows and gate 7b's window are
+   unchanged.
+3. Points open for Part 1b, not decided here: which week of D is logged (the first week is the reading for now; it
+   keeps the runs already made comparable by their first week, and it holds few cuts; the second week holds most of
+   them, but a run logging it still simulates 15 days and saves only the re-plans of the first week); and how runs
+   of Part 1b on D are compared with the sealed runs of phase 1 on D (robustness at 222 V and 9 MVA, fortnights
+   under Part 1a), by their first week or otherwise.
+4. 3br's items on the sealed runs' scoring and on Part 1a's thresholds for the evaluation windows no longer apply.
+   Its consequences for the campaign build stand: the development runner gets a one-week window on D and the 25 MVA
+   cell (D1), and the build's identity check is a one-week run on D compared with the first week of a dev22 run.
+
+### Not done
+No build. The campaign build is not specified. Part 1b and the deck are not changed.
+
+## 3bt. The campaign build specified before it is built: CH6-R1.B2 (wiring and records, no change to the controller), its checks K1 to K3 and their pass marks (17 Dec 2026; development)
+
+Basis: the author's decisions of 15 Dec (3bm: a campaign build as a class of its own, wiring and records only, judged
+by identity with dev22), the adoption of interface I2 (3bq), choices A1 to D1 (3br) and one-week runs on D (3bs).
+The controller's code paths are those of dev22 (planner hash 80846f36483f5f54): no change to ch6_planner.py, and in
+ch6_c5.py, ch6_hvac.py and ch6_pvcap.py only additions to what is recorded and written, behind no new behaviour.
+Every change below either adds an option that is off unless set, or adds to a record. g2b_engine.py is not touched.
+
+### What the build contains
+Wiring:
+- W1. A one-week window on D for development runs: `--dev-c5 D7w1` (source 7 MVA, PV x1; the driver's January
+  period with `--weeks 1`, logged minutes 1440 to 11519). The planner's history arrays keep the fortnight's length
+  (cfg stop_min of 15 days) and the FMUs keep the January stop of 15 days (Gate W), so that nothing but the end of
+  the run differs from `D7`.
+- W2. The 25 MVA, PV x9 cell for development runs on D (D1): `--dev-c5 D25w1`, one week, with the measured PV columns
+  of that cell from ch6_pv_columns_R1.json (check P2). The import gains and the inverter check of that cell are
+  calibrations of Part 1b Section 9 that do not exist yet (ch6_import_gains_cells_R1.json, ch6_qguard_R1.json); the
+  development run uses the 7 MVA gains, as the existing `smoke25` does, and says so in its metadata. The run's
+  expectations, and what this stand-in limits, are fixed in their own entry before it is made.
+- W3. The campaign configuration (ch6_c5_campaign.py) gains what the development runner already has: the HVAC lever
+  (version-5 surface, measured payback profiles, tier T) and the PV cap as a planner lever, on for the arm C5; the
+  interface I2 for C5 and C5-NV (3bq); a variant `hvac_off` (C5 with the HVAC lever off, decision B1 of 3bm); and the
+  arm C4R-E (C4R with the envelope's minute hook). Which runs use them is fixed by the revision of Part 1b, not here.
+- W4. A phase 2 window D1W (Mon 2 to Sun 8 Jan, the first week of D, period January, FMU stop 15 days) for the runs
+  of Part 1b on D (3bs). Phase 1's window D and its sealed runs are not changed.
+- W5. docs/C5_INTEGRATED_DESIGN.md Sections 1 and 2.2 corrected: EV curtailment and load shed reach C4 as floors in
+  the main arm (I2); the PV cap is a planner lever that has not acted on D; pre-cooling has not been executed on D.
+Records:
+- R1. Every development and campaign run's metadata carries the Chapter 6 version, git commit, the planner's hash,
+  the options as given, and Python, numpy, pandas and scipy with the build of numpy (installer, conda record).
+- R2. The guard (ch6_guard.py) refuses to start unless Python, numpy, pandas and scipy have the versions in the
+  manifest and numpy is installed by conda with the record numpy-2.3.0-py312h3647826_0 (3bn), and says which differs.
+- R3. The run's C5 summary keeps the planner's HVAC and PV cap counts under their own keys; the install record is kept
+  under "install" and no longer overwrites them (review M5).
+- R4. A failure or stop dump writes the solve's exact inputs (the arrays passed to milp or linprog, as dc_diag.py had
+  to rebuild them) beside the existing files (review M6).
+- R5. Each plan record keeps, for a chosen HVAC event, the plan-time estimate of its change of import, its band and
+  the rebound energy (review M4), and for every stage the solver's status, method and time limit hit (review L3).
+- R6. A fixed reference solve (one dumped state of D, shipped with the build) is timed at the start and the end of
+  every run and written to the summary, so the PC's speed during a run can be read (review H4).
+
+### Checks, fixed here before the build is made
+- K1 (workspace, mock runs). With every new option off, the build gives dev22's outputs bit for bit on the mock runs
+  of the test suite: each test that compares a run's outputs is run on dev22 and on the build, and every output file
+  of each pair has the same SHA-256, except the files R1, R3, R5 and R6 add to and the keys they add, which are
+  compared with those keys removed. Pass: no other difference. Plus the full test hook, with new tests for W1 to W4
+  and R1 to R6, including the guard refusing the PyPI build of numpy.
+- K2 (the PC, one week on D, interface I2, no envelope). `--dev-c5 D7w1` with N_I2's command (3bq), compared with the
+  first week of DEV_C5_D7_NoEnv_C5_dev22_int_I2 (logged minutes 1440 to 11519): every value of every column of the
+  results file in those minutes, and the plan records issued before minute 11520 with their timing fields and the
+  fields R5 adds removed. Pass: all equal. If not all equal, the first differing minute and re-plan are located; the
+  check is still passed only if everything before is equal and the first differing re-plan had, in either run, a
+  stage that ended on a time limit (stage status 1; N_I2 has one, at minute 5115). Otherwise failed, and no campaign
+  run is made until the cause is found.
+- K3 (the PC, one week on D, interface I2, flexible envelope). The same with F_I2b's command (3bp), against the first
+  week of DEV_C5_D7_EnvF_C5_dev22_int_I2b, with the same pass mark (F_I2b has stages that ended on a time limit at
+  minutes 5100, 5115 and 6885). This run exercises the floors and the minute hook, which K2 does not.
+K2 and K3 also show, if passed, that a one-week run equals the first week of a fortnight run in these configurations
+(3br, 3bs). They are made with launchers that write their own log (3bo) and refuse to start unless the build of numpy
+is the conda-forge one. Estimated PC time (not measured): about 1 to 1.5 hours each.
+
+### Not in this build
+No change to how the planner decides (A1, B1, C1). The calibration files of Part 1b Section 9 are not computed here.
+The run list (ch6_runs.py) is not changed until Part 1b is revised. No campaign run is made with this build until
+Part 1b is revised and the author decides on its deposit.
+
+### Not done
+Nothing built. The test hook has not been run on any of this.
+
 ## 4. Open design points
 - D-1. Tier B counts EV, load and PV energy lost but not storage losses. With a full battery under PV
   overvoltage the optimum cycles the battery to turn curtailed PV into losses (test T7: 71.3 kWh against

@@ -485,3 +485,16 @@ Nothing is edited in place after a tag.
   the first week of each window, with the FMU stop of the period kept; a deviation from the deposited Part 1a, to be
   declared in Part 1b. Its consequences for the sealed runs, Part 1a's thresholds and the campaign build are listed.
   No new build.
+
+## Record (17 Dec 2026): CH6_RECORD.md 3bs
+- The author's decision on run length, replacing 3br's reading: runs on D log one week; the evaluation windows U1 to
+  U5 stay fortnights as Part 1a fixes them, so no deviation from Part 1a arises there. Which week of D is logged is
+  left to Part 1b. No new build.
+
+## Record (17 Dec 2026): CH6_RECORD.md 3bt
+- The campaign build CH6-R1.B2 specified before it is built: wiring (one-week D window, 25 MVA development cell, the
+  integrated levers and I2 in the campaign configuration, a C5 arm with the HVAC lever off, C4R-E, a phase 2 window
+  for the first week of D, the design document corrected) and records (provenance and package builds in metadata, a
+  guard on the build of numpy, summary keys, exact inputs at a stop, event estimates and solver details in the plan
+  record, a timed reference solve). Checks K1 (mock runs, bit identity with dev22) and K2, K3 (one week on D on the
+  PC, identity with the first week of the dev22 I2 runs) with their pass marks. Nothing built.
