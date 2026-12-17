@@ -4109,6 +4109,19 @@ zip's hash are recorded in the next entry, before the runs.
 The review of the author's question on time: of the four hours, about three were the two test hooks and the mock
 comparison of K1; the runner's paths were not driven end to end before delivery, which is where both errors lay.
 
+## 3bw. CH6-R1.B2.1 released for checks K2 and K3; the launcher fixed before the runs (18 Dec 2026; development)
+
+Build: commit 49bb8b5 (pushed; local tag CH6-R1.B2.1), test hook passed. Release zip CH6-R1_B2_1.zip, SHA-256
+09268851005e344e1d2515a9d056676f30ba71d6144ff5e45e75d3205a900d06 (manifest 215e4749060909e0, 158 files; folder
+ch6_R1_B2_1). Unpacked in the workspace: the guard verifies every file; ch6_planner.py has SHA-256 80846f36483f5f54...;
+test_ch6_b2.py passes from the release folder (37 checks).
+Launcher: run7_k2_k3_b21.py, SHA-256 21e1a94c205afa1a (in Downloads\ch6_runs_2026-12-15): run6_k2_k3.py with the
+build, version, folder and zip of B2.1. It installs the build from the zip if its folder is absent (hash checked),
+refuses to start unless numpy is the conda-forge build, writes its own log, and makes K2 then K3 with the commands of
+3bu (labels NoEnv_C5_B2_I2_w1 and EnvF_C5_B2_I2_w1, files DEV_C5_D7w1_<label>; the labels keep "B2", since no B2 run
+was made under them). Tested on a stand-in run (install from the zip, both steps, the arguments as fixed).
+Evaluation: b1report/k23_eval.py (a25595a5baebafe7, requiring version CH6-R1.B2.1), marks of 3bt unchanged.
+
 ## 4. Open design points
 - D-1. Tier B counts EV, load and PV energy lost but not storage losses. With a full battery under PV
   overvoltage the optimum cycles the battery to turn curtailed PV into losses (test T7: 71.3 kWh against

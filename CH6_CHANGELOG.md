@@ -522,3 +522,7 @@ Nothing is edited in place after a tag.
   replacing the wrapper). ch6_state checks C4R's setting for C4RE and asks no planner setting of it.
 - The metadata of C4 and C4R campaign runs also records the environment.
 - test_ch6_b2.py: the measured columns and the runner's new paths end to end on a stand-in driver (37 checks).
+
+## Record (18 Dec 2026): CH6_RECORD.md 3bw
+- CH6-R1.B2.1 released (CH6-R1_B2_1.zip, 0926885100...) and the launcher of checks K2 and K3 (run7_k2_k3_b21.py)
+  fixed before the runs. No new build.
