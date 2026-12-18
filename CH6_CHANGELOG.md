@@ -553,3 +553,7 @@ Nothing is edited in place after a tag.
   docs/C5_INTEGRATED_DESIGN.md Section 5 sets, so that C5 against C5-NV differs only in the voltage rows.
 - test_ch6_b2.py: the stand-in engine takes the run's PV scale and the planner's must equal it; C5-NV with the HVAC
   lever on a simulated day (41 checks).
+
+## Record (19 Dec 2026): CH6_RECORD.md 3cb
+- B2.2: KC1 met; KC2 not met by a fault of its script (paths holding the tree's folder); KC2r fixed in its place;
+  the release (CH6-R1_B2_2.zip, d06ff092b2...) and the launcher of D1's second attempt recorded. No new build.

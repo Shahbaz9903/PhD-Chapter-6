@@ -4269,6 +4269,30 @@ If only D1-e is not met, the fix has an effect not foreseen: it is reported and 
 (the 7 MVA gains; no inverter check). PC time: C4 alone about 15 min (13.4 min in 3bz); C5 about 1.5 to 2 hours, an
 estimate from K2 and K3 at 7 MVA (101.6 and 108.3 min), not a measurement at 25 MVA.
 
+## 3cb. Build CH6-R1.B2.2: KC1 met; KC2 not met by a fault of its script (the matrix file's path holds the tree's folder); KC2r fixed in its place; release and launcher of D1's second attempt recorded (19 Dec 2026; development)
+
+KC1 met: the build commit c624a2c passed the full test hook (local tag CH6-R1.B2.2; pushed without the tag).
+KC2 not met as fixed in 3ca. b1report/kc2_dump.py (835f2a61b6469128) was run on worktrees of tags CH6-R1.B2.1
+(/tmp/b21) and CH6-R1.B2.2 (/tmp/b22); kc2_compare.py (7dbf64dfe2b9682d) gave KC2-a met and KC2-b, KC2-c and KC2-d
+not met (kc2_eval.json 8bdb6cf7ebfebb83; dumps kc2_b21.json 371b89fef02f3e83, kc2_b22.json edaceeabff4dbf06; 105
+campaign runs, 8 development cases). Cause: cfg "k_file" is the matrix file's absolute path, which begins with the
+tree's own folder, so every configuration differs by that text; the dump's docstring says paths are made the same by
+a fixed folder, which holds for the engine and output paths only. An error of mine in the check script, not of the
+build. Also, the two dumps were written inside the worktrees, because a relative output path was given and the
+script changes to the tree's folder; they were moved to b1report unchanged.
+Disclosed: before fixing the replacement check I looked at the differences of three campaign runs (C4E D flexible,
+C5 D 218 V, C5-NV D 218 V) and of the development case D7: k_file's folder in each; for C5-NV also hvac, pv_cap,
+import_gain_pv and meta hvac and pv_cap; for D7 also pv_scale 1.0. Ninety-one runs of other arms differ.
+KC2r replaces KC2 (KC2 stays not met): b1report/kc2r_normalise.py (3234dca042e15b8c) writes copies of the two dumps
+with the tree's folder replaced by "<tree>" in every text value and hashes every file so named in both trees; marks
+KC2r-f every such file exists in both trees with the same SHA-256; KC2r-a to KC2r-d the marks KC2-a to KC2-d of 3ca,
+by kc2_compare.py unchanged on the copies. If any is not met, B2.2 is not released.
+Release (made now from the tagged worktree, delivered only if KC2r is met): dist CH6-R1_B2_2.zip, SHA-256
+d06ff092b2b6dceaed9af9a766dadf94b24f8c7aa72ee5a3e737e15c33e8b1bb, manifest 2d513497eca729cf, 158 files, commit
+c624a2c. Launcher of D1's second attempt b1report/run9_d1_25mva_b22.py, SHA-256 0d03b7776e372604, the template of
+3ca with only the zip's SHA-256 filled in. D1's second attempt keeps the marks and rule of 3ca; evaluation d1b_eval.py
+(ff3d5cc4c3996804).
+
 ## 4. Open design points
 - D-1. Tier B counts EV, load and PV energy lost but not storage losses. With a full battery under PV
   overvoltage the optimum cycles the battery to turn curtailed PV into losses (test T7: 71.3 kWh against
