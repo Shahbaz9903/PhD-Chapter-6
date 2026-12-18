@@ -540,3 +540,8 @@ Nothing is edited in place after a tag.
 - Run D1 not met: the development runner does not pass the run's PV scale, so at PV x9 the planner disabled itself at
   its first minute (D1-b: no plan in 768 re-plans); the PV lever was not exercised. The author's decision on the
   rule of 3by is asked. No new build.
+
+## Record (18 Dec 2026): CH6_RECORD.md 3ca
+- The author's decisions on 3bz: D1 is made again from a corrected build as a declared second attempt; C5-NV gets the
+  integrated levers. Build CH6-R1.B2.2 specified (the development runner passes the PV scale; C5-NV's levers), with
+  checks KC1 and KC2 and the second attempt's marks D1-a to D1-e. No new build.

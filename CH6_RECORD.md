@@ -4207,6 +4207,68 @@ Part 1b says so. D1 is recorded as not met. Whether that consequence is applied,
 or whether D1 is made again after the runner is corrected (a second attempt, this one staying failed in the record),
 is the author's decision; it is put to him with this entry. Nothing is changed until he answers.
 
+## 3ca. The author's decisions on 3bz; build CH6-R1.B2.2 specified (the PV scale of development runs; C5-NV's levers); its checks KC1 and KC2 and the second attempt at run D1 fixed with their marks (18 Dec 2026; development)
+
+The author's decisions (18 Dec, on 3bz and on decision 3 of the Part 1b revision plan):
+- D1: the runner is corrected and D1 is made again, as a declared second attempt with the same runs and marks. The
+  first attempt stays not met (3bz). If the second attempt does not meet its marks, the rule of 3by is applied (the
+  PV lever is switched off for C5 in the cell 25 MVA, PV x9, and Part 1b says so); there is no third attempt.
+- C5-NV gets the integrated levers (the HVAC lever and the PV cap), so that C5 against C5-NV differs only in the
+  voltage rows. This was already the design: docs/C5_INTEGRATED_DESIGN.md Section 5 keeps C5-NV "with the HVAC and PV
+  levers kept". Build B2 set the integrated arms to C5 alone, against that text; 3bu reported the difference as a
+  Part 1b point without noting that the design document had settled it. That is a second error of B2's wiring.
+
+Build CH6-R1.B2.2 (from CH6-R1.B2.1; planner ch6_planner.py unchanged, 80846f36483f5f54):
+- X1 run_ch6.dev_c5 passes the run's PV scale to the run-time layer (cfg "pv_scale" = the development key's PV scale),
+  as ch6_c5_campaign.config does. Root cause of 3bz, confirmed by comparing the keys that ch6_c5.C5Runtime reads with
+  those each path sets: "pv_scale" is the only key the runtime reads that the campaign sets and the development path
+  does not, other than the keys of the campaign's own variants (horizon, k_factor, omega, perfect, planner_alone,
+  telemetry).
+- X2 ch6_c5_campaign.INTEGRATED_ARMS = ("C5", "C5NV"): every C5-NV run gets the PV cap (mode plan, the cell's PV import
+  gain and, at 25 MVA, its measured PV columns) and the HVAC lever with the cell's building gains, as C5. The registered
+  C5-NV runs are all at 7 MVA, PV x1.
+- Tests (test_ch6_b2.py): the stand-in driver's engine takes the run's PV scale from the driver's arguments, as the
+  Chapter 5 driver does, and the summary's PV scale must equal it for D7w1 and D25w1 (this check fails on B2.1: 1.0
+  against 9.0, the error of 3bz, reproduced before the fix); the integrated arms are C5 and C5-NV; a new simulated check
+  runs C5-NV (no voltage rows) with the HVAC lever for 11 hours: every re-plan with a forecast returns a plan and every
+  plan has tier T. Found in writing it: with voltage_rows False the planner keeps the stage A with its slacks bounded
+  at 0 (ch6_planner, bounds), so A is 0 in every C5-NV plan; the module text says the rows and tier A are dropped. The
+  behaviour is that of every C5-NV run so far; the planner is not edited and the wording is noted here.
+- VERSION CH6-R1.B2.2; CH6_CHANGELOG.md.
+Expected, from the planner's tiers and not verified by a run: C5-NV has no voltage rows, so no tier above C asks for
+an HVAC event or a PV cap except the envelope's rows; without the envelope I expect C5-NV with the levers to plan no
+event and no cap (test_ch6_hvac test_planner_cost_only: no event for energy cost alone), and to equal C5-NV without
+them. A difference would be reported, not judged.
+
+Checks of B2.2, marks fixed now:
+- KC1: the build commit passes the full test hook, with the checks above.
+- KC2 (configuration identity, here, after the build commit; scripts b1report/kc2_dump.py 835f2a61b6469128 run on a
+  worktree of tag CH6-R1.B2.1 and one of B2.2's commit, and b1report/kc2_compare.py 7dbf64dfe2b9682d):
+  KC2-a the same registered runs and the same refusals; KC2-b every run of an arm other than C5-NV has the same
+  (cfg, envelope, meta); KC2-c every C5-NV run's cfg is B2.1's with exactly pv_cap, import_gain_pv and hvac added (and
+  pv_k where measured columns exist), each equal to the C5 run's of its cell, its meta differing only in hvac and
+  pv_cap, now true; KC2-d every development case (each key with default options; D25w1 also with run D1's options for
+  C5 without the HVAC lever, and for C4 alone) runs in both trees with the same exit code and B2.2's cfg is B2.1's with
+  the one key pv_scale added, equal to the key's PV scale. kc2_dump.py was tried once on the B2.1 tree alone, for
+  errors in the script (105 campaign runs, 8 development cases, all ran); nothing was compared.
+  KC2 replaces a repeat of K1 to K3 on the PC: only configuration changes, and C5 and C4 runs keep theirs.
+If KC1 or KC2 is not met, B2.2 is not released and the fault is reported.
+
+Run D1, second attempt (on the PC, after KC1 and KC2 are met and B2.2 is released): the two runs of 3by from B2.2,
+labels C4only_B22_w1 and C5int_B22_w1, the same options (I2, hedge, offset decay 2 h, plan trajectories, gate ratio
+0.15, price gate 1.0, PV cap plan, HVAC on). Launcher b1report/run9_d1_25mva_b22.py, from the template
+run9_d1_25mva_b22_template.py (4105aaed0924fa27) with only the zip's SHA-256 filled in; it now also stops and says so
+if C5's summary records a reason for disabling the planner. Its SHA-256 and the zip's are recorded with the release.
+Evaluation b1report/d1b_eval.py (ff3d5cc4c3996804), marks:
+ D1-a both runs valid (as 3by, with CH6-R1.B2.2); D1-b every C5 re-plan with a forecast returns a plan, none over
+ 60 s; D1-c C5 N216 = 0 and N253 no more than C4 alone's; D1-d C5's planner live: no reason for disabling it, PV
+ scale 9 in its model and in the engine; D1-e C4 alone from B2.2 has the results file of C4 alone from B2.1 (SHA-256
+ ce30251f3c3b1e25b0e563198008587234c6db0803475dcee5cc8427bbedd04d), since X1 changes nothing that C4 alone runs.
+D1-d and D1-e are new and are added for this attempt. If D1-a, D1-b, D1-c or D1-d is not met, the rule of 3by applies.
+If only D1-e is not met, the fix has an effect not foreseen: it is reported and the author decides. Stand-ins as 3by
+(the 7 MVA gains; no inverter check). PC time: C4 alone about 15 min (13.4 min in 3bz); C5 about 1.5 to 2 hours, an
+estimate from K2 and K3 at 7 MVA (101.6 and 108.3 min), not a measurement at 25 MVA.
+
 ## 4. Open design points
 - D-1. Tier B counts EV, load and PV energy lost but not storage losses. With a full battery under PV
   overvoltage the optimum cycles the battery to turn curtailed PV into losses (test T7: 71.3 kWh against
