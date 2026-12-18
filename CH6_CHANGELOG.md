@@ -531,3 +531,7 @@ Nothing is edited in place after a tag.
 - Checks K2 and K3 met on the PC: one week of D with B2.1 equals the first week of dev22's I2 runs, without and with
   the envelope (all results rows equal; one plan record differs only in the text of a time-limited solver message).
   No new build.
+
+## Record (18 Dec 2026): CH6_RECORD.md 3by
+- Run D1 fixed before it is made: one week of D at 25 MVA, PV x9 from B2.1, C4 alone and the integrated C5; marks
+  D1-a to D1-c and the decision rule on the PV lever. No new build.

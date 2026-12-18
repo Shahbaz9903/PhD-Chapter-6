@@ -4149,6 +4149,36 @@ of K3, so the PC's speed changed within and between the runs; K2 took 101.6 min,
 The development run in the 25 MVA, PV x9 cell (D1 of 3br), with its expectations to be fixed in their own entry before
 it is made; then the revision of Part 1b.
 
+## 3by. Run D1 in the cell 25 MVA, PV x9 fixed before it is made: one week of D, C4 alone and the integrated C5, build CH6-R1.B2.1, with its marks (18 Dec 2026; development)
+
+The author accepted the marks proposed on 18 Dec ("Continue", 12:41 AEDT). This carries out choice D1 of 3br.
+Runs, both from CH6-R1.B2.1 (3bw), one week of D (logged minutes 1440 to 11519), 25 MVA source, PV x9, the cell's
+matrix (K_probe_src25_pv9.json), no envelope:
+1. `--dev-c5 D25w1 --label C4only_B21_w1 --c4-only`: C4 at 222 V, the planner never on (DEV_C5_D25w1_C4only_B21_w1).
+2. `--dev-c5 D25w1 --label C5int_B21_w1` with the options of K2: `--interface I2 --hedge on --offset-decay 2
+   --plan-traj on --gate-ratio 0.15 --price-gate 1.0 --pv-cap plan --hvac on` (DEV_C5_D25w1_C5int_B21_w1). The PV
+   cap uses the cell's measured PV columns for buses 11, 12 and 17 (W2).
+Launcher run8_d1_25mva.py (SHA-256 88c47578504c09ce; in Downloads\ch6_runs_2026-12-15): run7's launcher with these two
+steps; it installs B2.1 from its zip if needed, refuses any other build of numpy and writes its own log. Tested on a
+stand-in run.
+Evaluation: b1report/d1_eval.py (SHA-256 8b510aa5b8508ca3), tested on stand-in runs.
+- D1-a: both runs valid (status complete, both twins healthy, metadata with CH6-R1.B2.1, the planner's SHA-256
+  80846f36483f5f54..., Python 3.12.9, numpy 2.3.0 installed by conda with its record, pandas 2.3.2, scipy 1.18.1).
+- D1-b: in C5, every re-plan issued with a forecast returned a plan, and none took more than 60 s.
+- D1-c: C5 has no logged minute with a monitored bus below 216 V, and no more minutes with one above 253 V than C4
+  alone.
+Decision rule (3br, D1): if any mark is not met, the planner's PV lever is switched off for C5 in this cell and Part
+1b says so; a cause found in the run is reported.
+Reported, not judged: S and its parts, N253 and the highest voltage, PV removed by volt-watt and by the cap, comfort
+(K h, occupied hours), cost at the TOU prices, import and export, stops by tier, re-plan seconds, the reference
+solves, event starts in the plans.
+Limits, stated before the run: the cell's own import gains and inverter check are calibrations of Part 1b Section 9
+not made yet, so the run uses the 7 MVA gains in the planner's feeder-head balance and for the HVAC lever, and no
+inverter check (recorded in the run's summary as stand-ins); one week of development data, one run per arm; the first
+week of D carries few cuts at 7 MVA (3bs) and its behaviour at 25 MVA, PV x9 is not known.
+Expectation, stated and not a mark: at PV x9 the planner's cap may act on afternoons with high PV; whether it does
+in this week is not known.
+
 ## 4. Open design points
 - D-1. Tier B counts EV, load and PV energy lost but not storage losses. With a full battery under PV
   overvoltage the optimum cycles the battery to turn curtailed PV into losses (test T7: 71.3 kWh against
