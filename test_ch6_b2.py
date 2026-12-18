@@ -183,6 +183,8 @@ def _stand_in(tmp, res, eng, seen):
         sys.modules["g2b_engine"] = m
         seen["tou"] = m.BESSController.tou_step
         seen["argv"] = list(sys.argv)
+        if "--pv-scale" in sys.argv:                    # B2.2: as the Chapter 5 driver, the engine takes the run's scale
+            m.PV_SCALE = float(sys.argv[sys.argv.index("--pv-scale") + 1])
         tag = r5.run_tag()
         json.dump({"run": tag, "started": datetime.datetime.now().isoformat(timespec="seconds"), "status": "complete",
                    "twin_check": {"fmu_dead": {"a": False}, "frozen_from": None}},
@@ -191,6 +193,12 @@ def _stand_in(tmp, res, eng, seen):
         return 0
     r5.main = main
     return G, r5
+
+
+def cos_seen(seen):
+    """The PV scale the stand-in engine took from the driver's arguments (1 when none was given)."""
+    a = seen["argv"]
+    return a[a.index("--pv-scale") + 1] if "--pv-scale" in a else 1.0
 
 
 def test_runner_end_to_end():
@@ -235,6 +243,9 @@ def test_runner_end_to_end():
                        "D7w1: the battery columns, as dev22")
                 ok(summ["interface"] == "I2" and "install_interface" in summ and "install_pv_cap" in summ,
                    "%s: the summary keeps the runtime's keys" % which)
+                pv = float(run_ch6.DEV_C5[which][1])
+                ok(summ["pv_scale"] == pv and float(cos_seen(seen)) == pv,
+                   "%s: B2.2, the planner's PV scale is the run's (%s; engine %s)" % (which, summ["pv_scale"], pv))
             files = TC.calib_files(tmp)
             CC.BACKOFFS_FILE, CC.GAINS_CELLS_FILE, CC.EXPORT_FILE, CC.QGUARD_FILE = files[0], files[1], files[2], files[5]
             sel = {"C4R": {"setting": 2, "target": 220}, "C4": {"target": 220}, "C5": {"setting": 1, "target": 222}}
@@ -274,7 +285,31 @@ def test_campaign_hook_arms():
     """W3: C4RE beside C4E."""
     ok(CC.HOOK_ARMS == ("C4E", "C4RE") and "C4RE" in ch6_runs.PLANNER_RUN_ARMS and ch6_runs.sel_key("C4RE") == "C4R",
        "C4RE is a hook arm made through the run-time layer, at C4R's selected target")
-    ok(CC.DEFAULT_INTERFACE == ("I2", 1.0) and CC.INTEGRATED_ARMS == ("C5",), "I2 and the integrated levers for C5")
+    ok(CC.DEFAULT_INTERFACE == ("I2", 1.0) and CC.INTEGRATED_ARMS == ("C5", "C5NV"),
+       "I2; the integrated levers for C5 and, from B2.2, for C5-NV")
+
+
+def test_c5nv_with_hvac():
+    """B2.2: C5-NV (no voltage rows) with the HVAC lever plans on a simulated day: every plan has tier T. With voltage_rows False the planner keeps the stage A with its slacks bounded at 0 (ch6_planner, bounds), so
+    A is 0 in every plan."""
+    import contextlib
+    import io
+    import shutil
+    import test_ch6_hvac as TH
+    import test_ch6_c5 as T5
+    cos = T5.make_cosim()
+    adm = TH.hv_adapter_module(lambda m: (3, 1))
+    rt, tmp = TH.hv_runtime(cos, 2 * 1440, switch_on=1440, voltage_rows=False)
+    rec = rt.install(adm)
+    with contextlib.redirect_stdout(io.StringIO()):
+        TH.sim_hv(cos, adm, 1440 + 11 * 60, rt)
+    shutil.rmtree(tmp)
+    oks = [p for p in rt.plans if p["ok"]]
+    fc = [p for p in rt.plans if p["ok"] or not str(p["reason"]).startswith("no forecast")]
+    ok(rec["hvac"]["types"] == 18 and len(oks) > 30 and len(oks) == len(fc),
+       "C5-NV with HVAC: every re-plan with a forecast returns a plan (%d of %d)" % (len(oks), len(fc)))
+    ok(all("T" in p["tiers"] and p["tiers"]["A"] == 0.0 and p["tiers"]["H1"] == 0.0 and "hvac_events" in p
+           for p in oks), "C5-NV with HVAC: tier T in every plan; tiers H1 and A, with no voltage rows, are 0")
 
 
 if __name__ == "__main__":

@@ -545,3 +545,11 @@ Nothing is edited in place after a tag.
 - The author's decisions on 3bz: D1 is made again from a corrected build as a declared second attempt; C5-NV gets the
   integrated levers. Build CH6-R1.B2.2 specified (the development runner passes the PV scale; C5-NV's levers), with
   checks KC1 and KC2 and the second attempt's marks D1-a to D1-e. No new build.
+
+## CH6-R1.B2.2 (18 Dec 2026): two wiring errors of B2 corrected (CH6_RECORD.md 3bz, 3ca)
+- run_ch6.dev_c5 passes the run's PV scale to the run-time layer (cfg "pv_scale"), as the campaign does. Under B2 and
+  B2.1 a development run at PV x9 (D25w1, smoke25) had its planner disabled at the first minute (run D1, 3bz).
+- ch6_c5_campaign.INTEGRATED_ARMS = ("C5", "C5NV"): C5-NV has the HVAC lever and the PV cap, as
+  docs/C5_INTEGRATED_DESIGN.md Section 5 sets, so that C5 against C5-NV differs only in the voltage rows.
+- test_ch6_b2.py: the stand-in engine takes the run's PV scale and the planner's must equal it; C5-NV with the HVAC
+  lever on a simulated day (41 checks).

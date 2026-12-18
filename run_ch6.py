@@ -291,6 +291,7 @@ def dev_c5(which, attempt_label, interface="I1", width_mult=1.0, reference="idle
            "backoffs": {"lead_edges_h": bk["lead_edges_h"], "tod_edges_h": bk["tod_edges_h"],
                         "beta_lo": bk["alpha_0.05"]["beta_lo"], "beta_hi": bk["alpha_0.05"]["beta_hi"]},
            "voltage_rows": bool(voltage_rows), "time_budget_s": 60.0, "stop_min": (2 if "--smoke" in extra else 15) * 1440, "scale_s": scale,
+           "pv_scale": float(pv),                               # B2.2 (3ca): the run's PV scale, as the campaign's
            "simultaneous": "allow", "interface": interface, "width_mult": float(width_mult),
            "reference": reference, "tier_order": tier_order,
            "envelope": {"level": envelope} if envelope else None,

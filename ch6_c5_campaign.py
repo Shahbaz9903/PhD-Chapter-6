@@ -46,7 +46,7 @@ ENV = {"env_flexible": "flexible", "env_tight": "tight", "env_export": "export"}
 PLANNER_ARMS = ("C5", "C5NV")
 HOOK_ARMS = ("C4E", "C4RE")                             # B2 (3bt W3): C4RE is C4R's schedule with the minute hook
 DEFAULT_INTERFACE = ("I2", 1.0)                         # B2 (3bt W3): interface I2 adopted (CH6_RECORD.md 3bq)
-INTEGRATED_ARMS = ("C5",)                               # B2 (3bt W3): the arms with the HVAC lever and the PV cap
+INTEGRATED_ARMS = ("C5", "C5NV")                        # B2 (3bt W3), B2.2 (3ca): the arms with the HVAC lever and the PV cap
 PV_COLUMNS_FILE = os.path.join(ROOT, "ch6_pv_columns_R1.json")
 DUMP_DAY_SMOKE = 1                                      # gate 6 (a): every re-plan of the smoke runs' second day
 
