@@ -535,3 +535,8 @@ Nothing is edited in place after a tag.
 ## Record (18 Dec 2026): CH6_RECORD.md 3by
 - Run D1 fixed before it is made: one week of D at 25 MVA, PV x9 from B2.1, C4 alone and the integrated C5; marks
   D1-a to D1-c and the decision rule on the PV lever. No new build.
+
+## Record (18 Dec 2026): CH6_RECORD.md 3bz
+- Run D1 not met: the development runner does not pass the run's PV scale, so at PV x9 the planner disabled itself at
+  its first minute (D1-b: no plan in 768 re-plans); the PV lever was not exercised. The author's decision on the
+  rule of 3by is asked. No new build.

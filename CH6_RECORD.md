@@ -4179,6 +4179,34 @@ week of D carries few cuts at 7 MVA (3bs) and its behaviour at 25 MVA, PV x9 is 
 Expectation, stated and not a mark: at PV x9 the planner's cap may act on afternoons with high PV; whether it does
 in this week is not known.
 
+## 3bz. Run D1 not met: the planner disabled itself at its first minute because the development runner does not pass the run's PV scale; the PV lever was not exercised; the author's decision on the rule is asked (18 Dec 2026; development)
+
+The author ran run8_d1_25mva.py (on the PC with the SHA-256 of 3by, 88c47578504c09ce) on 18 Dec: C4 alone 14:07 to
+14:21, C5 14:21 to 14:31, both complete with healthy twins. The launcher was started a second time later that day and
+stopped at once ("exists already; nothing is overwritten"), as designed. Files staged by exact name and hashed in
+b1report/d1_inputs.sha256. Evaluation b1report/d1_eval.py (8b510aa5b8508ca3), output d1_eval.json
+(1123c1f4ddbd9741).
+- D1-a met: both runs valid (B2.1, planner 80846f36483f5f54, the four versions, numpy by conda with its record).
+- D1-b not met: none of C5's 768 re-plans returned a plan. Every one gives the reason "the PV scale in force (9) is
+  not the model's (1)": at its first minute the run-time layer compared the engine's PV_SCALE (9) with its cfg
+  "pv_scale" and, finding them different, disabled the planner for the whole run (ch6_c5, dev18's safety check). C5
+  ran as C4 with the planner off; its results file has the SHA-256 of C4 alone's (ce30251f3c3b1e25).
+- D1-c met trivially: no minute below 216 V or above 253 V in either run.
+Cause: run_ch6.dev_c5 never sets cfg "pv_scale"; the campaign configuration does (ch6_c5_campaign.config,
+"pv_scale": the run's PV scale, checked by test_ch6_campaign). So every development key at PV x9 (D25w1 of B2 and
+smoke25, which dates from before B2 and has not been run) has the planner disabled. This is an error of build B2's
+wiring of W2 (3bt), not of the planner or of the PV lever, which was never exercised (no plan, no cap set). The
+end-to-end test of 3bv did not see it: its stand-in engine has PV_SCALE 1. The safety check worked as it was built
+to: it refused to plan with a model whose PV ratings did not match the engine's.
+Reported, not judged (both runs, one week of D at 25 MVA, PV x9, C4 at 222 V): S 0.0 kWh; no minute below 216 V or
+above 253 V; lowest 234.61 V, highest 247.67 V; PV removed by the inverters' volt-watt 3,123.9 kWh; import 97,196 kWh,
+export 4,461 kWh; cost $10,883.75. In this week and cell nothing is curtailed for voltage; the inverters' volt-watt
+withholds 3.1 MWh of PV. C4 alone took 13.4 min, C5 (planner disabled) 10.1 min.
+The rule fixed in 3by says: if any mark is not met, the planner's PV lever is switched off for C5 in this cell and
+Part 1b says so. D1 is recorded as not met. Whether that consequence is applied, given that the PV lever never ran,
+or whether D1 is made again after the runner is corrected (a second attempt, this one staying failed in the record),
+is the author's decision; it is put to him with this entry. Nothing is changed until he answers.
+
 ## 4. Open design points
 - D-1. Tier B counts EV, load and PV energy lost but not storage losses. With a full battery under PV
   overvoltage the optimum cycles the battery to turn curtailed PV into losses (test T7: 71.3 kWh against
