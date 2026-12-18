@@ -526,3 +526,8 @@ Nothing is edited in place after a tag.
 ## Record (18 Dec 2026): CH6_RECORD.md 3bw
 - CH6-R1.B2.1 released (CH6-R1_B2_1.zip, 0926885100...) and the launcher of checks K2 and K3 (run7_k2_k3_b21.py)
   fixed before the runs. No new build.
+
+## Record (18 Dec 2026): CH6_RECORD.md 3bx
+- Checks K2 and K3 met on the PC: one week of D with B2.1 equals the first week of dev22's I2 runs, without and with
+  the envelope (all results rows equal; one plan record differs only in the text of a time-limited solver message).
+  No new build.

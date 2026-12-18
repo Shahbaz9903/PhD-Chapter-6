@@ -4122,6 +4122,33 @@ refuses to start unless numpy is the conda-forge build, writes its own log, and 
 was made under them). Tested on a stand-in run (install from the zip, both steps, the arguments as fixed).
 Evaluation: b1report/k23_eval.py (a25595a5baebafe7, requiring version CH6-R1.B2.1), marks of 3bt unchanged.
 
+## 3bx. Checks K2 and K3 met: CH6-R1.B2.1 gives dev22's results on one week of D, with and without the envelope (18 Dec 2026; development)
+
+The author ran run7_k2_k3_b21.py (on the PC with the SHA-256 of 3bw, 21e1a94c205afa1a) on 18 Dec. Its log: numpy
+installed by conda with its record, no pip library folder; the build installed from CH6-R1_B2_1.zip with its hash
+checked; K2 06:05 to 07:48, K3 07:48 to 09:37, both complete with healthy twins. Files staged by exact name and hashed
+in b1report/k23_inputs.sha256. Evaluation b1report/k23_eval.py (a25595a5baebafe7), outputs k2_eval.json
+(73929900d710199d) and k3_eval.json (7e3bf8492f65266b).
+- K2 (no envelope, against the first week of DEV_C5_D7_NoEnv_C5_dev22_int_I2): valid (CH6-R1.B2.1, planner
+  80846f36483f5f54, the four versions and the conda build of numpy in the metadata); all 10,080 rows of the results
+  file equal as written, and all 768 plan records issued before minute 11520 equal without their timing fields and
+  the estimate field. Met, by identity.
+- K3 (flexible envelope, against the first week of DEV_C5_D7_EnvF_C5_dev22_int_I2b): valid; all 10,080 rows equal.
+  Of the 768 plan records, one differs, that of minute 6885, in one field only: the text of HiGHS's message for
+  tier T's milp, which ended on its 10 s time limit in both runs (stage status 1), "primal_status is None" in B2.1
+  against "primal_status is Infeasible" in dev22. Both then solved tier T by interior point with the same result;
+  every other field and every later record are equal. Met: the only difference follows a re-plan whose stage ended
+  on a time limit, as the mark allows.
+Conclusions as fixed in 3bt: B2.1 changes nothing in the controller's behaviour in these two configurations, and a
+one-week run on D equals the first week of the fortnight run in them. The guard, the metadata block and the event
+estimates worked on the PC (376 and 380 planned events, each with its estimate).
+Reported, not judged: the reference solve took 0.86 s at the start and 1.55 s at the end of K2, and 1.43 s and 1.62 s
+of K3, so the PC's speed changed within and between the runs; K2 took 101.6 min, K3 108.3 min.
+
+### Next, not yet fixed
+The development run in the 25 MVA, PV x9 cell (D1 of 3br), with its expectations to be fixed in their own entry before
+it is made; then the revision of Part 1b.
+
 ## 4. Open design points
 - D-1. Tier B counts EV, load and PV energy lost but not storage losses. With a full battery under PV
   overvoltage the optimum cycles the battery to turn curtailed PV into losses (test T7: 71.3 kWh against
